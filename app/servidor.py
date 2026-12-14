@@ -1,0 +1,416 @@
+"""Servidor web y API JSON (solo biblioteca estándar de Python)."""
+from __future__ import annotations
+
+import collections
+import json
+import logging
+import mimetypes
+import os
+import re
+import threading
+import time
+import urllib.parse
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import __version__, acceso, avisos, operaciones, planificador
+from .configuracion import Configuracion
+from .historial import Historial
+from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
+from .tmdb import TMDB, ErrorTMDB
+
+log = logging.getLogger("web")
+ESTATICOS = os.path.join(os.path.dirname(__file__), "estaticos")
+SECRETOS = ("tmdb_clave", "telegram_token", "plex_token")
+
+
+class RegistroEnMemoria(logging.Handler):
+    """Guarda las últimas líneas del registro para verlas en la web."""
+
+    def __init__(self, maximo: int = 400):
+        super().__init__()
+        self.lineas: collections.deque = collections.deque(maxlen=maximo)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lineas.append({"fecha": record.created, "nivel": record.levelname, "texto": record.getMessage()})
+
+
+class ErrorHTTP(Exception):
+    def __init__(self, codigo: int, mensaje: str):
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
+class App:
+    def __init__(self, config: Configuracion, historial: Historial, motor: Motor,
+                 registro: RegistroEnMemoria | None = None):
+        self.config, self.historial, self.motor = config, historial, motor
+        self.sesiones = acceso.Sesiones()
+        self.registro = registro or RegistroEnMemoria()
+        self.resultados: dict[str, dict] = {}
+
+    # ---------------------------------------------------------------- tareas
+    def _tarea(self, id_: str) -> dict:
+        tarea = self.config.tarea(id_)
+        if not tarea:
+            raise ErrorHTTP(404, "Esa tarea no existe.")
+        return tarea
+
+    def _en_segundo_plano(self, tarea: dict, funcion, *args) -> None:
+        if self.motor.en_curso:
+            raise ErrorHTTP(409, "Ya hay otra tarea en marcha; espera a que termine.")
+
+        def trabajo():
+            try:
+                self.resultados[tarea["id"]] = {"fin": time.time(), "resumen": funcion(*args)}
+            except (ErrorTarea, operaciones.ErrorOperacion, ErrorTMDB) as e:
+                self.resultados[tarea["id"]] = {"fin": time.time(), "error": str(e)}
+            except Exception as e:  # noqa: BLE001
+                log.exception("Error ejecutando la tarea")
+                self.resultados[tarea["id"]] = {"fin": time.time(), "error": f"Error inesperado: {e}"}
+            finally:
+                self.motor.en_curso = None
+
+        # Marcamos «en curso» ya, para que la web lo vea al momento.
+        self.motor.en_curso = {"tarea": tarea["nombre"], "inicio": time.time(), "total": 0, "hechos": 0,
+                               "preparando": True}
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def resumen(self) -> dict:
+        ahora = time.time()
+        tareas = []
+        for t in self.config.tareas():
+            ultima = self.historial.ultima_ejecucion(t["id"])
+            prox = planificador.proxima(t, self.historial.ultima_programada(t["id"]), ahora)
+            tareas.append({**t, "descripcion_programa": planificador.describir(t["programacion"]),
+                           "proxima": prox, "ultima": ultima, "resultado": self.resultados.get(t["id"])})
+        return {"tareas": tareas, "en_curso": self.motor.en_curso, "raices": raices_permitidas(),
+                "recientes": self.historial.lista(8),
+                "avisos": self._avisos_configuracion()}
+
+    def _avisos_configuracion(self) -> list[str]:
+        avisos_ = []
+        if not self.config.get("tmdb_clave"):
+            avisos_.append("Añade tu clave de TMDB en Ajustes para que los títulos se identifiquen solos.")
+        if not self.config.tareas():
+            avisos_.append("Aún no hay tareas. Crea una para decir de dónde a dónde se ordenan los archivos.")
+        return avisos_
+
+    # --------------------------------------------------------------- carpetas
+    @staticmethod
+    def carpetas(ruta: str) -> dict:
+        raices = raices_permitidas()
+        if not ruta:
+            return {"ruta": "", "padre": None, "carpetas": [{"nombre": r, "ruta": r} for r in raices if os.path.isdir(r)]}
+        ruta = os.path.abspath(ruta)
+        if not dentro_de_raices(ruta):
+            raise ErrorHTTP(403, "Esa carpeta está fuera de las permitidas.")
+        if not os.path.isdir(ruta):
+            raise ErrorHTTP(404, "Esa carpeta no existe.")
+        try:
+            nombres = sorted((n for n in os.listdir(ruta) if not n.startswith((".", "@", "#"))), key=str.lower)
+        except OSError as e:
+            raise ErrorHTTP(403, f"No se puede leer la carpeta: {e.strerror}") from e
+        lista = [{"nombre": n, "ruta": os.path.join(ruta, n)} for n in nombres if os.path.isdir(os.path.join(ruta, n))]
+        padre = os.path.dirname(ruta)
+        return {"ruta": ruta, "padre": padre if dentro_de_raices(padre) else "", "carpetas": lista}
+
+    # ------------------------------------------------------------ enrutado
+    RUTAS = [
+        ("GET", r"/api/estado", "estado", False),
+        ("POST", r"/api/primera-vez", "primera_vez", False),
+        ("POST", r"/api/entrar", "entrar", False),
+        ("POST", r"/api/salir", "salir", False),
+        ("GET", r"/api/resumen", "api_resumen", True),
+        ("GET", r"/api/ajustes", "ajustes", True),
+        ("PUT", r"/api/ajustes", "guardar_ajustes", True),
+        ("POST", r"/api/ajustes/contrasena", "cambiar_contrasena", True),
+        ("POST", r"/api/probar/(tmdb|telegram|plex)", "probar", True),
+        ("POST", r"/api/tareas", "guardar_tarea", True),
+        ("DELETE", r"/api/tareas/([\w-]+)", "borrar_tarea", True),
+        ("POST", r"/api/tareas/([\w-]+)/vista-previa", "vista_previa", True),
+        ("POST", r"/api/tareas/([\w-]+)/recalcular", "recalcular", True),
+        ("POST", r"/api/tareas/([\w-]+)/aplicar", "aplicar", True),
+        ("POST", r"/api/tareas/([\w-]+)/ejecutar", "ejecutar", True),
+        ("GET", r"/api/buscar", "buscar", True),
+        ("GET", r"/api/historial", "historial_", True),
+        ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
+        ("GET", r"/api/carpetas", "api_carpetas", True),
+        ("POST", r"/api/carpetas", "crear_carpeta", True),
+        ("GET", r"/api/registro", "api_registro", True),
+    ]
+
+    def estado(self, ctx, cuerpo, q):
+        return {"configurada": bool(self.config.get("contrasena")), "sesion": ctx["sesion_valida"],
+                "version": __version__}
+
+    def _validar_contrasena(self, contrasena: str) -> None:
+        if len(contrasena or "") < 6:
+            raise ErrorHTTP(400, "La contraseña debe tener al menos 6 caracteres.")
+
+    def primera_vez(self, ctx, cuerpo, q):
+        if self.config.get("contrasena"):
+            raise ErrorHTTP(403, "La contraseña ya está configurada.")
+        self._validar_contrasena(cuerpo.get("contrasena"))
+        self.config.poner_contrasena(acceso.hash_contrasena(cuerpo["contrasena"]))
+        ctx["nueva_sesion"] = self.sesiones.crear()
+        return {"ok": True}
+
+    def entrar(self, ctx, cuerpo, q):
+        if self.sesiones.bloqueado(ctx["ip"]):
+            raise ErrorHTTP(429, "Demasiados intentos. Espera unos minutos.")
+        if not acceso.comprobar(cuerpo.get("contrasena", ""), self.config.get("contrasena", "")):
+            self.sesiones.fallo(ctx["ip"])
+            time.sleep(0.8)
+            raise ErrorHTTP(401, "Contraseña incorrecta.")
+        ctx["nueva_sesion"] = self.sesiones.crear()
+        return {"ok": True}
+
+    def salir(self, ctx, cuerpo, q):
+        self.sesiones.cerrar(ctx["token"])
+        ctx["borrar_sesion"] = True
+        return {"ok": True}
+
+    def api_resumen(self, ctx, cuerpo, q):
+        return self.resumen()
+
+    def ajustes(self, ctx, cuerpo, q):
+        return self.config.publicos()
+
+    def guardar_ajustes(self, ctx, cuerpo, q):
+        cambios = {}
+        for clave, valor in cuerpo.items():
+            if clave in SECRETOS:
+                if valor is None:
+                    cambios[clave] = ""
+                elif isinstance(valor, str) and valor.strip():
+                    cambios[clave] = valor.strip()
+            elif clave in ("incluir_calidad", "incluir_titulo_episodio"):
+                cambios[clave] = bool(valor)
+            elif clave == "confianza_minima":
+                cambios[clave] = max(40, min(100, int(valor)))
+            elif clave in ("telegram_chat", "plex_url", "idioma", "carpeta_temporada"):
+                cambios[clave] = str(valor or "").strip()
+        self.config.actualizar(cambios)
+        return self.config.publicos()
+
+    def cambiar_contrasena(self, ctx, cuerpo, q):
+        if not acceso.comprobar(cuerpo.get("actual", ""), self.config.get("contrasena", "")):
+            raise ErrorHTTP(400, "La contraseña actual no es correcta.")
+        self._validar_contrasena(cuerpo.get("nueva"))
+        self.config.poner_contrasena(acceso.hash_contrasena(cuerpo["nueva"]))
+        self.sesiones.cerrar_todas()
+        ctx["nueva_sesion"] = self.sesiones.crear()
+        return {"ok": True}
+
+    def probar(self, ctx, cuerpo, q, servicio):
+        valor = lambda c: (cuerpo.get(c) or "").strip() or self.config.get(c, "")  # noqa: E731
+        try:
+            if servicio == "tmdb":
+                TMDB(valor("tmdb_clave"), self.config.get("idioma", "es-ES")).probar()
+                return {"mensaje": "TMDB responde correctamente."}
+            if servicio == "telegram":
+                avisos.telegram(valor("telegram_token"), valor("telegram_chat"),
+                                "👋 Prueba del <b>Organizador de medios</b>: los avisos llegarán aquí.")
+                return {"mensaje": "Mensaje de prueba enviado. Míralo en Telegram."}
+            n = avisos.plex_actualizar(valor("plex_url"), valor("plex_token"))
+            return {"mensaje": f"Plex responde. Se han actualizado {n} biblioteca(s)."}
+        except (ErrorTMDB, avisos.ErrorAviso) as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def guardar_tarea(self, ctx, cuerpo, q):
+        tarea = dict(cuerpo)
+        for campo in ("origen", "destino_peliculas", "destino_peliculas_4k", "destino_series"):
+            tarea[campo] = os.path.abspath(tarea[campo].strip()) if (tarea.get(campo) or "").strip() else ""
+        if tarea.get("modo") not in operaciones.MODOS:
+            raise ErrorHTTP(400, "Elige qué hacer con los archivos.")
+        if not (tarea.get("nombre") or "").strip():
+            raise ErrorHTTP(400, "Ponle un nombre a la tarea.")
+        try:
+            self.motor.validar_tarea(tarea)
+        except ErrorTarea as e:
+            raise ErrorHTTP(400, str(e)) from e
+        if tarea.get("id") and not self.config.tarea(tarea["id"]):
+            tarea.pop("id")
+        return self.config.guardar_tarea(tarea)
+
+    def borrar_tarea(self, ctx, cuerpo, q, id_):
+        if not self.config.borrar_tarea(id_):
+            raise ErrorHTTP(404, "Esa tarea no existe.")
+        return {"ok": True}
+
+    def vista_previa(self, ctx, cuerpo, q, id_):
+        try:
+            return self.motor.vista_previa(self._tarea(id_))
+        except ErrorTarea as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def recalcular(self, ctx, cuerpo, q, id_):
+        tarea = self._tarea(id_)
+        origen = cuerpo.get("origen", "")
+        if not dentro(origen, tarea["origen"]) or not os.path.isfile(origen):
+            raise ErrorHTTP(400, "Ese archivo ya no está en la carpeta de origen.")
+        return self.motor.preparar(tarea, origen, os.path.getsize(origen), forzar=cuerpo.get("forzar") or {})
+
+    def aplicar(self, ctx, cuerpo, q, id_):
+        tarea = self._tarea(id_)
+        items = [i for i in cuerpo.get("items", []) if isinstance(i, dict)]
+        if not items:
+            raise ErrorHTTP(400, "No has marcado ningún archivo.")
+        self._en_segundo_plano(tarea, self.motor.aplicar, tarea, items, "manual")
+        return {"en_marcha": True}
+
+    def ejecutar(self, ctx, cuerpo, q, id_):
+        tarea = self._tarea(id_)
+        self._en_segundo_plano(tarea, self.motor.ejecutar, tarea, "manual")
+        return {"en_marcha": True}
+
+    def buscar(self, ctx, cuerpo, q):
+        tipo = q.get("tipo", "pelicula")
+        anio = q.get("anio")
+        try:
+            return {"resultados": self.motor.tmdb().buscar(tipo, q.get("q", ""), int(anio) if anio else None)}
+        except ErrorTMDB as e:
+            raise ErrorHTTP(400, str(e)) from e
+        except ValueError as e:
+            raise ErrorHTTP(400, "El año no es válido.") from e
+
+    def historial_(self, ctx, cuerpo, q):
+        antes = q.get("antes")
+        return {"operaciones": self.historial.lista(100, int(antes) if antes else None, q.get("texto", ""))}
+
+    def deshacer(self, ctx, cuerpo, q, id_):
+        if self.motor.en_curso:
+            raise ErrorHTTP(409, "Espera a que termine la tarea en marcha.")
+        try:
+            return self.motor.deshacer(int(id_))
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def api_carpetas(self, ctx, cuerpo, q):
+        return self.carpetas(q.get("ruta", ""))
+
+    def crear_carpeta(self, ctx, cuerpo, q):
+        padre = os.path.abspath(cuerpo.get("ruta", ""))
+        nombre = (cuerpo.get("nombre") or "").strip()
+        if not nombre or "/" in nombre or nombre in (".", ".."):
+            raise ErrorHTTP(400, "Nombre de carpeta no válido.")
+        if not dentro_de_raices(padre) or not os.path.isdir(padre):
+            raise ErrorHTTP(403, "No se puede crear ahí.")
+        nueva = os.path.join(padre, nombre)
+        try:
+            os.makedirs(nueva, exist_ok=True)
+        except OSError as e:
+            raise ErrorHTTP(400, f"No se pudo crear: {e.strerror}") from e
+        return self.carpetas(nueva)
+
+    def api_registro(self, ctx, cuerpo, q):
+        return {"lineas": list(self.registro.lineas)[-200:]}
+
+
+def crear_manejador(app: App):
+    rutas = [(m, re.compile(f"^{p}$"), getattr(app, f), auth) for m, p, f, auth in App.RUTAS]
+
+    class Manejador(BaseHTTPRequestHandler):
+        server_version = "OrganizadorMedios"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, formato, *args):  # silencio: ya registramos lo importante
+            pass
+
+        def _token(self) -> str | None:
+            galleta = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+            return galleta["sesion"].value if "sesion" in galleta else None
+
+        def _enviar(self, codigo: int, cuerpo: bytes, tipo: str, extra: dict | None = None):
+            self.send_response(codigo)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; img-src 'self' data: https://image.tmdb.org; "
+                             "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(cuerpo)
+
+        def _json(self, codigo: int, datos, extra: dict | None = None):
+            self._enviar(codigo, json.dumps(datos, ensure_ascii=False).encode(), "application/json; charset=utf-8",
+                         {"Cache-Control": "no-store", **(extra or {})})
+
+        def _estatico(self, ruta: str):
+            if ruta in ("/", "/index.html"):
+                ruta = "/index.html"
+            elif not ruta.startswith("/estaticos/"):
+                ruta = "/index.html"
+            else:
+                ruta = ruta[len("/estaticos"):]
+            fichero = os.path.abspath(os.path.join(ESTATICOS, ruta.lstrip("/")))
+            if not fichero.startswith(ESTATICOS + os.sep) or not os.path.isfile(fichero):
+                return self._json(404, {"error": "No encontrado"})
+            with open(fichero, "rb") as f:
+                datos = f.read()
+            tipo = mimetypes.guess_type(fichero)[0] or "application/octet-stream"
+            if tipo.startswith("text/") or tipo in ("application/javascript", "image/svg+xml"):
+                tipo += "; charset=utf-8"
+            self._enviar(200, datos, tipo, {"Cache-Control": "no-cache"})
+
+        def _atender(self):
+            url = urllib.parse.urlsplit(self.path)
+            if not url.path.startswith("/api/"):
+                if self.command in ("GET", "HEAD"):
+                    return self._estatico(url.path)
+                return self._json(405, {"error": "Método no permitido"})
+            q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
+            token = self._token()
+            ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token)}
+            for metodo, patron, funcion, requiere in rutas:
+                m = patron.match(url.path)
+                if not m or metodo != self.command:
+                    continue
+                try:
+                    if requiere and not ctx["sesion_valida"]:
+                        raise ErrorHTTP(401, "Inicia sesión para continuar.")
+                    cuerpo = {}
+                    if self.command in ("POST", "PUT", "DELETE"):
+                        # Exigir JSON evita que otra web envíe formularios en tu nombre.
+                        if "application/json" not in self.headers.get("Content-Type", ""):
+                            raise ErrorHTTP(415, "Se esperaba JSON.")
+                        longitud = int(self.headers.get("Content-Length") or 0)
+                        if longitud > 5 * 1024 * 1024:
+                            raise ErrorHTTP(413, "Petición demasiado grande.")
+                        crudo = self.rfile.read(longitud) if longitud else b"{}"
+                        try:
+                            cuerpo = json.loads(crudo or b"{}")
+                        except json.JSONDecodeError as e:
+                            raise ErrorHTTP(400, "JSON no válido.") from e
+                        if not isinstance(cuerpo, dict):
+                            raise ErrorHTTP(400, "JSON no válido.")
+                    respuesta = funcion(ctx, cuerpo, q, *m.groups())
+                    extra = {}
+                    if ctx.get("nueva_sesion"):
+                        extra["Set-Cookie"] = (f"sesion={ctx['nueva_sesion']}; Path=/; HttpOnly; SameSite=Strict; "
+                                               f"Max-Age={acceso.DURACION_SESION}")
+                    if ctx.get("borrar_sesion"):
+                        extra["Set-Cookie"] = "sesion=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+                    return self._json(200, respuesta, extra)
+                except ErrorHTTP as e:
+                    return self._json(e.codigo, {"error": str(e)})
+                except Exception as e:  # noqa: BLE001
+                    log.exception("Error en %s %s", self.command, url.path)
+                    return self._json(500, {"error": f"Error inesperado: {e}"})
+            return self._json(404, {"error": "No encontrado"})
+
+        do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = _atender
+
+    return Manejador
+
+
+def crear_servidor(app: App, host: str = "0.0.0.0", puerto: int = 8765) -> ThreadingHTTPServer:
+    servidor = ThreadingHTTPServer((host, puerto), crear_manejador(app))
+    servidor.daemon_threads = True
+    return servidor

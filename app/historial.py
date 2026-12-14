@@ -1,0 +1,120 @@
+"""Historial de lo que se ha hecho (para consultarlo y poder deshacerlo)."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS operaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha REAL NOT NULL,
+    tarea_id TEXT,
+    tarea TEXT,
+    origen TEXT NOT NULL,
+    destino TEXT,
+    modo TEXT,
+    tipo TEXT,
+    titulo TEXT,
+    tamano INTEGER,
+    estado TEXT NOT NULL,          -- hecho | deshecho | error
+    mensaje TEXT,
+    extras TEXT,                   -- JSON: subtítulos, carpeta base…
+    deshecho_en REAL
+);
+CREATE INDEX IF NOT EXISTS idx_op_origen ON operaciones(origen, tamano);
+CREATE TABLE IF NOT EXISTS ejecuciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tarea_id TEXT NOT NULL,
+    inicio REAL NOT NULL,
+    fin REAL,
+    disparo TEXT,                  -- programada | manual
+    resumen TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ej_tarea ON ejecuciones(tarea_id, inicio);
+"""
+
+
+class Historial:
+    def __init__(self, ruta: str):
+        os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+        self._con = sqlite3.connect(ruta, check_same_thread=False)
+        self._con.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            self._con.executescript(ESQUEMA)
+            self._con.commit()
+
+    def _filas(self, sql: str, params=()) -> list[dict]:
+        with self._lock:
+            filas = [dict(f) for f in self._con.execute(sql, params).fetchall()]
+        for f in filas:
+            if f.get("extras"):
+                f["extras"] = json.loads(f["extras"])
+            if f.get("resumen"):
+                f["resumen"] = json.loads(f["resumen"])
+        return filas
+
+    def _ejecutar(self, sql: str, params=()) -> int:
+        with self._lock:
+            cur = self._con.execute(sql, params)
+            self._con.commit()
+            return cur.lastrowid
+
+    def registrar(self, *, tarea: dict | None, origen: str, destino: str | None, modo: str | None,
+                  tipo: str | None, titulo: str | None, tamano: int | None, estado: str,
+                  mensaje: str = "", extras: dict | None = None) -> int:
+        return self._ejecutar(
+            "INSERT INTO operaciones (fecha, tarea_id, tarea, origen, destino, modo, tipo, titulo, tamano,"
+            " estado, mensaje, extras) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (time.time(), tarea and tarea.get("id"), tarea and tarea.get("nombre"), origen, destino, modo,
+             tipo, titulo, tamano, estado, mensaje, json.dumps(extras or {}, ensure_ascii=False)))
+
+    def ya_procesado(self, origen: str, tamano: int) -> bool:
+        """Evita repetir un archivo que sigue en Descargas (enlace duro, copia…)."""
+        with self._lock:
+            fila = self._con.execute(
+                "SELECT 1 FROM operaciones WHERE origen=? AND tamano=? AND estado='hecho' LIMIT 1",
+                (origen, tamano)).fetchone()
+        return fila is not None
+
+    def operacion(self, id_: int) -> dict | None:
+        filas = self._filas("SELECT * FROM operaciones WHERE id=?", (id_,))
+        return filas[0] if filas else None
+
+    def marcar_deshecho(self, id_: int) -> None:
+        self._ejecutar("UPDATE operaciones SET estado='deshecho', deshecho_en=? WHERE id=?", (time.time(), id_))
+
+    def lista(self, limite: int = 200, desde_id: int | None = None, texto: str = "") -> list[dict]:
+        sql, params = "SELECT * FROM operaciones WHERE 1=1", []
+        if desde_id:
+            sql += " AND id < ?"
+            params.append(desde_id)
+        if texto:
+            sql += " AND (titulo LIKE ? OR origen LIKE ? OR destino LIKE ?)"
+            params += [f"%{texto}%"] * 3
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limite)
+        return self._filas(sql, params)
+
+    # ---- Ejecuciones de tareas ---------------------------------------
+    def empezar_ejecucion(self, tarea_id: str, disparo: str) -> int:
+        return self._ejecutar("INSERT INTO ejecuciones (tarea_id, inicio, disparo) VALUES (?,?,?)",
+                              (tarea_id, time.time(), disparo))
+
+    def terminar_ejecucion(self, id_: int, resumen: dict) -> None:
+        self._ejecutar("UPDATE ejecuciones SET fin=?, resumen=? WHERE id=?",
+                       (time.time(), json.dumps(resumen, ensure_ascii=False), id_))
+
+    def ultima_ejecucion(self, tarea_id: str) -> dict | None:
+        filas = self._filas("SELECT * FROM ejecuciones WHERE tarea_id=? ORDER BY inicio DESC LIMIT 1", (tarea_id,))
+        return filas[0] if filas else None
+
+    def ultima_programada(self, tarea_id: str) -> float | None:
+        with self._lock:
+            fila = self._con.execute(
+                "SELECT MAX(inicio) FROM ejecuciones WHERE tarea_id=? AND disparo='programada'",
+                (tarea_id,)).fetchone()
+        return fila[0] if fila else None

@@ -1,0 +1,109 @@
+"""Ejecuta las tareas a su hora, dentro del propio contenedor."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import threading
+import time
+
+log = logging.getLogger("planificador")
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _hora(texto: str) -> tuple[int, int]:
+    try:
+        h, m = (int(x) for x in (texto or "03:00").split(":")[:2])
+        return max(0, min(23, h)), max(0, min(59, m))
+    except ValueError:
+        return 3, 0
+
+
+def intervalo_segundos(prog: dict) -> int:
+    cada = max(1, int(prog.get("cada") or 15))
+    return cada * (3600 if prog.get("unidad") == "horas" else 60)
+
+
+def proxima(tarea: dict, ultima: float | None, ahora: float | None = None) -> float | None:
+    """Momento (epoch) de la próxima ejecución, o None si es manual/inactiva."""
+    if not tarea.get("activa", True):
+        return None
+    prog = tarea.get("programacion") or {}
+    ahora = ahora if ahora is not None else time.time()
+    referencia = ultima or tarea.get("creada") or ahora
+    tipo = prog.get("tipo", "manual")
+    if tipo == "intervalo":
+        return referencia + intervalo_segundos(prog)
+    if tipo == "diaria":
+        h, m = _hora(prog.get("hora"))
+        dias = [int(d) for d in prog.get("dias") or []] or list(range(7))
+        momento = dt.datetime.fromtimestamp(referencia)
+        candidato = momento.replace(hour=h, minute=m, second=0, microsecond=0)
+        if candidato.timestamp() <= referencia:
+            candidato += dt.timedelta(days=1)
+        for _ in range(8):
+            if candidato.weekday() in dias:
+                return candidato.timestamp()
+            candidato += dt.timedelta(days=1)
+    return None
+
+
+def describir(prog: dict) -> str:
+    tipo = prog.get("tipo", "manual")
+    if tipo == "intervalo":
+        cada = int(prog.get("cada") or 15)
+        unidad = prog.get("unidad", "minutos")
+        if cada == 1:
+            unidad = "hora" if unidad == "horas" else "minuto"
+            return f"Cada {unidad}"
+        return f"Cada {cada} {unidad}"
+    if tipo == "diaria":
+        dias = sorted(int(d) for d in prog.get("dias") or [])
+        hora = prog.get("hora", "03:00")
+        if not dias or len(dias) == 7:
+            return f"Todos los días a las {hora}"
+        if dias == [0, 1, 2, 3, 4]:
+            return f"De lunes a viernes a las {hora}"
+        if dias == [5, 6]:
+            return f"Fines de semana a las {hora}"
+        return f"{', '.join(DIAS[d] for d in dias).capitalize()} a las {hora}"
+    return "Solo cuando lo pidas"
+
+
+class Planificador(threading.Thread):
+    def __init__(self, config, historial, motor, paso: float = 20):
+        super().__init__(name="planificador", daemon=True)
+        self.config, self.historial, self.motor = config, historial, motor
+        self.paso = paso
+        self._parar = threading.Event()
+
+    def parar(self) -> None:
+        self._parar.set()
+
+    def revisar(self, ahora: float | None = None) -> list[str]:
+        """Lanza las tareas que tocan. Devuelve los id ejecutados."""
+        ahora = ahora if ahora is not None else time.time()
+        lanzadas = []
+        for tarea in self.config.tareas():
+            momento = proxima(tarea, self.historial.ultima_programada(tarea["id"]), ahora)
+            if momento is None or momento > ahora:
+                continue
+            if self.motor.en_curso:
+                break  # otra tarea está trabajando; se reintenta en la próxima vuelta
+            try:
+                resumen = self.motor.ejecutar(tarea, "programada")
+                if resumen["hechos"] or resumen["errores"]:
+                    log.info("Tarea «%s»: %s hechos, %s errores", tarea["nombre"], resumen["hechos"], resumen["errores"])
+            except Exception as e:  # noqa: BLE001 - el planificador nunca debe morir
+                log.warning("Tarea «%s» no se pudo ejecutar: %s", tarea["nombre"], e)
+                id_ = self.historial.empezar_ejecucion(tarea["id"], "programada")
+                self.historial.terminar_ejecucion(id_, {"hechos": 0, "errores": 1, "errores_detalle": [str(e)]})
+            lanzadas.append(tarea["id"])
+        return lanzadas
+
+    def run(self) -> None:
+        log.info("Planificador en marcha")
+        while not self._parar.wait(self.paso):
+            try:
+                self.revisar()
+            except Exception:  # noqa: BLE001
+                log.exception("Error en el planificador")

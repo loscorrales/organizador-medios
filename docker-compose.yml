@@ -1,0 +1,23 @@
+# Ejemplo para el NAS (stack de Portainer).
+# Monta cada disco con LA MISMA ruta dentro y fuera del contenedor: así las
+# rutas que ves en la web son las del NAS, los accesos directos funcionan y
+# los enlaces duros son posibles dentro de cada disco.
+services:
+  organizador-medios:
+    image: ghcr.io/loscorrales/organizador-medios:latest
+    pull_policy: always
+    container_name: organizador-medios
+    restart: unless-stopped
+    user: "1026:100"            # el mismo usuario que Plex y FileBot
+    ports:
+      - "8765:8765"
+    environment:
+      - TZ=Europe/Madrid
+    volumes:
+      - organizador-config:/config  # ajustes e historial
+      - /volume1/Disco1:/volume1/Disco1
+      - /volume4/Disco4:/volume4/Disco4
+      - /volume5/Disco5:/volume5/Disco5
+
+volumes:
+  organizador-config:

@@ -1,0 +1,50 @@
+"""Arranque: python -m app"""
+import logging
+import os
+import signal
+import sys
+
+from . import __version__
+from .configuracion import Configuracion, DIR_CONFIG
+from .historial import Historial
+from .motor import Motor, raices_permitidas
+from .planificador import Planificador
+from .servidor import App, RegistroEnMemoria, crear_servidor
+
+
+def main() -> None:
+    registro = RegistroEnMemoria()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
+                        stream=sys.stdout)
+    logging.getLogger().addHandler(registro)
+    log = logging.getLogger("organizador")
+
+    config = Configuracion(DIR_CONFIG)
+    historial = Historial(os.path.join(DIR_CONFIG, "historial.db"))
+    motor = Motor(config, historial)
+    app = App(config, historial, motor, registro)
+    planificador = Planificador(config, historial, motor)
+    planificador.start()
+
+    puerto = int(os.environ.get("PUERTO", "8765"))
+    servidor = crear_servidor(app, "0.0.0.0", puerto)
+
+    def al_recibir_sigterm(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, al_recibir_sigterm)
+    log.info("Organizador de medios %s en el puerto %s. Carpetas permitidas: %s",
+             __version__, puerto, ", ".join(raices_permitidas()))
+    if not config.get("contrasena"):
+        log.info("Primera vez: abre la web para crear la contraseña.")
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        log.info("Parando…")
+    finally:
+        planificador.parar()
+        servidor.server_close()
+
+
+if __name__ == "__main__":
+    main()
