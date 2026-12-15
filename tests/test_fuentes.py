@@ -284,6 +284,17 @@ def test_musica_completa(entorno):  # noqa: F811
     assert (descargas / "disco" / "01 pista.flac").exists() and not (base / "Musica" / "Paco de Lucía").exists()
 
 
+def test_musica_el_album_del_archivo_manda():
+    a, m = servicios_musica(clave="")
+    etiquetas = {"artista": "Paco de Lucía", "titulo": "Entre dos aguas"}
+    c, aviso = musica.identificar("/x/01.flac", etiquetas, a, m)
+    assert c.album == "Fuente y caudal" and c.confianza <= 70 and "suposición" in aviso
+    c, aviso = musica.identificar("/x/01.flac", {**etiquetas, "album": "Fuente y Caudal"}, a, m)
+    assert (c.fuente, c.confianza, c.anio, aviso) == ("musicbrainz", 100, 1973, "")
+    c, aviso = musica.identificar("/x/01.flac", {**etiquetas, "album": "En directo en Tokio"}, a, m)
+    assert (c.fuente, c.album) == ("etiquetas", "En directo en Tokio")
+
+
 def test_musica_a_mano_y_sin_red(entorno):  # noqa: F811
     base, descargas, motor, tarea = entorno
     tarea = motor.config.guardar_tarea({**tarea, "destino_musica": str(base / "Musica")})

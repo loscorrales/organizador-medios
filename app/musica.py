@@ -157,29 +157,38 @@ class MusicBrainz(ClienteJSON):
             return None
         limpio = lambda t: re.sub(r'[\\"]', " ", t)  # noqa: E731
         consulta = f'recording:"{limpio(pista.titulo)}" AND artist:"{limpio(pista.artista)}"'
-        r = self.pedir_json(self.API + "/recording", {"query": consulta, "fmt": "json", "limit": 10})
-        mejor, nota = None, 0.0
-        for g in r.get("recordings") or []:
+        candidatos = []
+        if pista.album:  # primero, en ese álbum concreto
+            candidatos = self._grabaciones(f'{consulta} AND release:"{limpio(pista.album)}"')
+        candidatos = candidatos or self._grabaciones(consulta)
+        mejor, mejor_orden, nota = None, None, 0.0
+        for g in candidatos:
             n = 0.5 * parecido(pista.titulo, g.get("title") or "") \
                 + 0.5 * parecido(pista.artista, self._artistas(g.get("artist-credit")))
-            if pista.album and any(normalizar(pista.album) == normalizar(x.get("title") or "")
-                                   for x in g.get("releases") or []):
-                n += 0.05
-            if n > nota:
-                mejor, nota = g, n
+            # A igualdad, la grabación más antigua: suele ser la del álbum original.
+            orden = (-round(n, 2), g.get("first-release-date") or "9999")
+            if mejor is None or orden < mejor_orden:
+                mejor, mejor_orden, nota = g, orden, n
         if not mejor:
             return None
         return self.por_id(mejor["id"], pista, min(100, round(nota * 100)))
 
+    def _grabaciones(self, consulta: str) -> list[dict]:
+        return self.pedir_json(self.API + "/recording", {"query": consulta, "fmt": "json", "limit": 25}) \
+            .get("recordings") or []
+
     def _cancion(self, r: dict, pista: Cancion, confianza: int) -> Cancion:
+        artista = self._artistas(r.get("artist-credit")) or pista.artista
+
         def orden(edicion: dict):
             grupo = edicion.get("release-group") or {}
+            suyo = self._artistas(edicion.get("artist-credit"))
             return (-round(parecido(pista.album, edicion.get("title") or ""), 1) if pista.album else 0,
                     edicion.get("status") != "Official",
+                    bool(suyo) and parecido(suyo, artista) < 0.6,  # discos de varios artistas
                     bool(grupo.get("secondary-types")),          # recopilatorios y directos, al final
                     grupo.get("primary-type") != "Album",
                     edicion.get("date") or "9999")
-        artista = self._artistas(r.get("artist-credit")) or pista.artista
         generos = sorted(r.get("genres") or [], key=lambda g: -(g.get("count") or 0))
         c = Cancion(artista, artista, pista.album, r.get("title") or pista.titulo, pista.pista, pista.disco, pista.anio,
                     generos[0]["name"].capitalize() if generos else pista.genero, confianza, "musicbrainz")
@@ -198,6 +207,21 @@ class MusicBrainz(ClienteJSON):
         return c
 
 
+def _contrastar(c: Cancion, pista: Cancion, por_sonido: bool) -> tuple[Cancion, str]:
+    """El álbum es lo más fácil de equivocar: una canción sale en muchos discos."""
+    if pista.album:
+        if parecido(pista.album, c.album) >= 0.6:
+            return c, ""
+        if pista.confianza >= 90:
+            return pista, ""          # las etiquetas completas saben más
+        c.confianza = min(c.confianza, 60)
+        return c, f"El archivo dice que es del álbum «{pista.album}». Compruébalo."
+    if not por_sonido:
+        c.confianza = min(c.confianza, 70)
+        return c, "El álbum es una suposición. Compruébalo."
+    return c, ""
+
+
 def identificar(ruta: str, etiquetas: dict | None, acoustid: AcoustID, musicbrainz: MusicBrainz,
                 fuente: str = "acoustid") -> tuple[Cancion, str]:
     """Devuelve (canción, aviso). Prueba la huella, luego el texto y, si no, las etiquetas."""
@@ -211,14 +235,14 @@ def identificar(ruta: str, etiquetas: dict | None, acoustid: AcoustID, musicbrai
                 c = musicbrainz.por_id(hallado[0], pista, hallado[1])
                 if c:
                     c.fuente = "acoustid"
-                    return c, aviso
+                    return _contrastar(c, pista, True)
     except ErrorFuente as e:
         aviso = str(e)
         log.warning("%s", e)
     try:
         c = musicbrainz.por_texto(pista)
-        if c and c.confianza >= pista.confianza:
-            return c, ""
+        if c and c.confianza >= min(pista.confianza, 75):
+            return _contrastar(c, pista, False)
     except ErrorFuente as e:
         aviso = str(e)
     return pista, aviso
