@@ -8,11 +8,14 @@ import os
 import threading
 import time
 
-from . import avisos, nombres, operaciones
-from .analizador import EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
-from .configuracion import Configuracion
+from . import avisos, formatos, mediainfo, musica, nombres, operaciones, subtitulos
+from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
+from .comparar import Coincidencia
+from .configuracion import DESTINOS, Configuracion
+from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
 from .historial import Historial
-from .tmdb import TMDB, ErrorTMDB
+from .red import ErrorFuente
+from .tmdb import TMDB
 
 log = logging.getLogger("motor")
 
@@ -49,37 +52,86 @@ class Motor:
         self._lock = threading.Lock()
         self.en_curso: dict | None = None
         self._revisar_avisados: set[str] = set()
+        self._servicios: dict[str, tuple[tuple, object]] = {}
+
+    # ---- fuentes ---------------------------------------------------------
+    def _servicio(self, clase, *claves: str, **extra):
+        """Conserva cada servicio (con su caché) mientras no cambien sus ajustes."""
+        valores = tuple(self.config.get(c, "") for c in claves)
+        guardado = self._servicios.get(clase.__name__)
+        if not guardado or guardado[0] != valores:
+            guardado = (valores, clase(*valores, **extra))
+            self._servicios[clase.__name__] = guardado
+        return guardado[1]
+
+    def tmdb(self) -> TMDB:
+        return self._servicio(TMDB, "tmdb_clave", "idioma")
+
+    def fuente(self, nombre: str) -> Fuente:
+        if nombre == "tvdb":
+            return self._servicio(TVDB, "tvdb_clave", "tvdb_pin", "idioma", "orden_tvdb")
+        if nombre == "tvmaze":
+            return self._servicio(TVmaze, "idioma")
+        if nombre == "omdb":
+            return self._servicio(OMDb, "omdb_clave", "idioma")
+        if nombre == "anidb":
+            return self._servicio(AniDB, "anidb_cliente", "anidb_version", "idioma",
+                                  carpeta=os.path.join(self.config.carpeta, "anidb"))
+        return self.tmdb()
+
+    def acoustid(self) -> musica.AcoustID:
+        return self._servicio(musica.AcoustID, "acoustid_clave", "acoustid_usuario")
+
+    def musicbrainz(self) -> musica.MusicBrainz:
+        return self._servicio(musica.MusicBrainz)
+
+    def opensubtitles(self) -> subtitulos.OpenSubtitles:
+        return self._servicio(subtitulos.OpenSubtitles, "opensubtitles_clave", "opensubtitles_usuario",
+                              "opensubtitles_contrasena")
+
+    def fuentes_para(self, info: Analisis) -> list[Fuente]:
+        """La fuente elegida y, si se ha pedido, las demás configuradas como respaldo."""
+        ajuste = "fuente_anime" if info.anime else "fuente_series" if info.tipo == "serie" else "fuente_peliculas"
+        elegidas = [self.config.get(ajuste, "tmdb")]
+        if self.config.get("probar_otras_fuentes"):
+            elegidas += [n for n in ("tmdb", "tvdb", *(("anidb",) if info.anime else ()), "tvmaze", "omdb")
+                         if n not in elegidas]
+        fuentes = [self.fuente(n) for n in elegidas]
+        fuentes = [f for f in fuentes if info.tipo in f.tipos]
+        return fuentes[:1] + [f for f in fuentes[1:] if f.configurado]
+
+    def media(self, ruta: str) -> dict:
+        return mediainfo.leer(ruta) if self.config.get("leer_mediainfo", True) else {}
 
     # ---- utilidades ------------------------------------------------------
-    def tmdb(self) -> TMDB:
-        return TMDB(self.config.get("tmdb_clave", ""), self.config.get("idioma", "es-ES"))
 
     def validar_tarea(self, tarea: dict) -> None:
         if not tarea.get("origen"):
             raise ErrorTarea("Falta la carpeta de origen (dónde están las descargas).")
-        for campo, texto in (("origen", "de origen"), ("destino_peliculas", "de películas"),
-                             ("destino_peliculas_4k", "de películas 4K"), ("destino_series", "de series")):
+        for campo, texto in {"origen": "de origen", **DESTINOS}.items():
             ruta = tarea.get(campo)
             if ruta and not dentro_de_raices(ruta):
                 raise ErrorTarea(f"La carpeta {texto} está fuera de las carpetas permitidas "
                                  f"({', '.join(raices_permitidas())}).")
-        if not any(tarea.get(c) for c in ("destino_peliculas", "destino_peliculas_4k", "destino_series")):
+        if not any(tarea.get(c) for c in DESTINOS):
             raise ErrorTarea("Indica al menos una carpeta de destino.")
-        for campo in ("destino_peliculas", "destino_peliculas_4k", "destino_series"):
+        for campo in DESTINOS:
             if tarea.get(campo) and (dentro(tarea[campo], tarea["origen"]) or dentro(tarea["origen"], tarea[campo])):
                 raise ErrorTarea("El origen y el destino no pueden estar uno dentro del otro.")
 
     @staticmethod
     def _base_destino(tarea: dict, info: Analisis) -> str:
+        if info.tipo == "musica":
+            return tarea.get("destino_musica") or ""
         if info.tipo == "serie":
-            return tarea.get("destino_series") or ""
+            return (info.anime and tarea.get("destino_anime")) or tarea.get("destino_series") or ""
         if info.es_4k and tarea.get("destino_peliculas_4k"):
             return tarea["destino_peliculas_4k"]
         return tarea.get("destino_peliculas") or ""
 
     # ---- escaneo ---------------------------------------------------------
     def archivos_candidatos(self, tarea: dict) -> tuple[list[tuple[str, int]], list[dict]]:
-        """Devuelve (vídeos listos, vídeos que aún se están descargando)."""
+        """Devuelve (archivos listos, archivos que aún se están descargando)."""
         origen = tarea["origen"]
         if not os.path.isdir(origen):
             raise ErrorTarea(f"La carpeta de origen no existe: {origen}")
@@ -93,15 +145,16 @@ class Motor:
             for nombre in sorted(archivos):
                 ruta = os.path.join(raiz, nombre)
                 ext = os.path.splitext(nombre)[1].lower()
-                if ext not in EXT_VIDEO or os.path.islink(ruta):
+                es_audio = ext in EXT_AUDIO and bool(tarea.get("destino_musica"))
+                if (ext not in EXT_VIDEO and not es_audio) or os.path.islink(ruta):
                     continue
                 try:
                     st = os.stat(ruta)
                 except OSError:
                     continue
-                if st.st_size < minimo:
+                if not es_audio and st.st_size < minimo:
                     continue
-                if ("sample" in nombre.lower() or "muestra" in nombre.lower()) and st.st_size < 300 * 1024 * 1024:
+                if not es_audio and ("sample" in nombre.lower() or "muestra" in nombre.lower()) and st.st_size < 300 * 1024 * 1024:
                     continue
                 if self.historial.ya_procesado(ruta, st.st_size):
                     continue
@@ -111,102 +164,270 @@ class Motor:
                 listos.append((ruta, st.st_size))
         return listos, esperando
 
-    def preparar(self, tarea: dict, ruta: str, tamano: int, tmdb: TMDB | None = None,
-                 forzar: dict | None = None) -> dict:
+    def preparar(self, tarea: dict, ruta: str, tamano: int, forzar: dict | None = None) -> dict:
         """Calcula qué es el archivo y dónde quedaría.
 
-        `forzar` permite corregir a mano: {"tipo", "tmdb_id", "temporada", "episodio"}.
+        `forzar` permite corregir a mano: {"tipo", "id", "fuente", "temporada",
+        "episodio"}; en música, {"artista", "album", "titulo", "pista", "anio"}.
         """
-        tmdb = tmdb or self.tmdb()
         carpeta = os.path.dirname(ruta)
         carpeta_nombre = os.path.basename(carpeta) if os.path.abspath(carpeta) != os.path.abspath(tarea["origen"]) else None
         nombre = os.path.basename(ruta)
-        info = analizar(nombre, carpeta_nombre)
         item = {
-            "id": hashlib.sha1(ruta.encode()).hexdigest()[:12],
+            "id": hashlib.sha1(ruta.encode("utf-8", "surrogateescape")).hexdigest()[:12],
             "origen": ruta,
             "nombre": nombre,
             "carpeta": os.path.relpath(carpeta, tarea["origen"]) if carpeta != tarea["origen"] else "",
             "tamano": tamano,
-            "analisis": info.a_dict(),
+            "analisis": None,
             "coincidencia": None,
             "titulo_episodio": None,
             "destino": None,
             "estado": "revisar",
             "motivo": "",
         }
-        coincidencia = None
-        try:
-            if forzar:
-                if forzar.get("tipo") in ("pelicula", "serie"):
-                    info.tipo = forzar["tipo"]
-                if info.tipo == "serie":
-                    if forzar.get("temporada") is not None:
-                        info.temporada = int(forzar["temporada"])
-                    if forzar.get("episodio") is not None:
-                        info.episodios = [int(forzar["episodio"])]
-                    info.temporada = info.temporada if info.temporada is not None else 1
-                    info.episodios = info.episodios or [1]
-                item["analisis"] = info.a_dict()
-                if forzar.get("tmdb_id"):
-                    d = tmdb.detalle(info.tipo, int(forzar["tmdb_id"]))
-                    from .tmdb import Coincidencia
-                    coincidencia = Coincidencia(d["tmdb_id"], info.tipo, d["titulo"], d["anio"], 100,
-                                                d["poster"], d["titulo_original"])
-            elif tmdb.configurado and info.titulo:
-                coincidencia = tmdb.identificar(info)
-        except ErrorTMDB as e:
-            item["motivo"] = str(e)
+        if os.path.splitext(nombre)[1].lower() in EXT_AUDIO:
+            return self._preparar_musica(tarea, item, forzar)
+
+        info = analizar(nombre, carpeta_nombre, bool(tarea.get("solo_anime")))
+        coincidencia, fuente, detalle = self._identificar(info, item, forzar)
+        if coincidencia and coincidencia.anime and tarea.get("destino_anime"):
+            info.anime = True
+        if not info.resolucion and info.tipo == "pelicula" and tarea.get("destino_peliculas_4k"):
+            info.resolucion = self.media(ruta).get("resolucion")
+        item["analisis"] = info.a_dict()
 
         titulo, anio = info.titulo, info.anio
         if coincidencia:
             item["coincidencia"] = coincidencia.a_dict()
             titulo, anio = coincidencia.titulo, coincidencia.anio
-        elif not item["motivo"]:
-            item["motivo"] = ("No se encontró en TMDB; revisa el título." if tmdb.configurado
-                              else "Sin comprobar: falta la clave de TMDB en Ajustes.")
-
-        base = self._base_destino(tarea, info)
         if not titulo:
             item.update(estado="error", motivo="No se ha podido sacar un título del nombre del archivo.")
             return item
+        base = self._base_destino(tarea, info)
         if not base:
             que = "series" if info.tipo == "serie" else "películas"
             item.update(estado="sin_destino", motivo=f"Esta tarea no tiene carpeta para {que}.")
             return item
 
-        ext = os.path.splitext(nombre)[1]
-        if info.tipo == "serie":
-            if coincidencia and len(info.episodios) == 1 and self.config.get("incluir_titulo_episodio", True):
-                item["titulo_episodio"] = tmdb.titulo_episodio(coincidencia.tmdb_id, info.temporada or 0, info.episodios[0])
-            destino = nombres.ruta_episodio(base, titulo, anio, info.temporada or 0, info.episodios or [1], ext,
-                                            item["titulo_episodio"], self.config.get("carpeta_temporada", "Temporada"),
-                                            self.config.get("incluir_titulo_episodio", True))
-        else:
-            destino = nombres.ruta_pelicula(base, titulo, anio, ext, info.resolucion,
-                                            self.config.get("incluir_calidad", True))
-        item["destino"] = destino
+        clase = "anime" if info.anime else info.tipo
+        try:
+            formato = formatos.Formato(self.config.get(f"formato_{clase}"))
+            episodio, dudoso = self._episodio(info, coincidencia, fuente, formato.variables)
+            item["analisis"] = info.a_dict()
+            item["titulo_episodio"] = episodio.get("titulo")
+            datos = self._datos_nombre(ruta, info, titulo, anio, coincidencia, fuente, detalle, episodio)
+            item["destino"] = nombres.ruta(base, formato.aplicar(datos), os.path.splitext(nombre)[1])
+        except formatos.ErrorFormato as e:
+            item.update(estado="error", motivo=f"Formato de nombre: {e}")
+            return item
+        return self._decidir(tarea, item, coincidencia and coincidencia.confianza, dudoso)
 
+    def _identificar(self, info: Analisis, item: dict, forzar: dict | None):
+        """Devuelve (coincidencia, fuente, función que da el detalle)."""
+        if forzar:
+            if forzar.get("tipo") in ("pelicula", "serie"):
+                info.tipo = forzar["tipo"]
+            if info.tipo == "serie":
+                if forzar.get("temporada") is not None:
+                    info.temporada = int(forzar["temporada"])
+                if forzar.get("episodio") is not None:
+                    info.episodios = [int(forzar["episodio"])]
+                    info.absoluto = info.fecha = None
+            id_ = forzar.get("id") or forzar.get("tmdb_id")
+            if id_:
+                fuente = self.fuente(forzar.get("fuente") or "tmdb")
+                try:
+                    d = fuente.detalle(info.tipo, id_)
+                except ErrorFuente as e:
+                    item["motivo"] = str(e)
+                    return None, None, dict
+                info.anime = info.tipo == "serie" and (info.anime or bool(d.get("anime")))
+                return Coincidencia(id_, fuente.nombre, info.tipo, d["titulo"], d["anio"], 100, d["poster"],
+                                    d["titulo_original"], bool(d.get("anime"))), fuente, lambda: d
+        if not info.titulo:
+            return None, None, dict
         minima = int(self.config.get("confianza_minima", 75))
-        if os.path.lexists(destino):
+        mejor, mejor_fuente, motivo, configuradas = None, None, "", 0
+        for fuente in self.fuentes_para(info):
+            if not fuente.configurado:
+                motivo = f"Sin comprobar: falta la clave de {fuente.servicio} en Ajustes."
+                continue
+            configuradas += 1
+            try:
+                c = fuente.identificar(info)
+            except ErrorFuente as e:
+                motivo = str(e)
+                continue
+            if c and (not mejor or c.confianza > mejor.confianza):
+                mejor, mejor_fuente = c, fuente
+            if mejor and mejor.confianza >= minima:
+                break
+        if not mejor:
+            item["motivo"] = motivo or ("No se encontró en ninguna fuente; revisa el título." if configuradas > 1
+                                        else "No se encontró; revisa el título o prueba otra fuente.")
+            return None, None, dict
+
+        guardado: dict = {}
+
+        def detalle() -> dict:
+            if not guardado:
+                try:
+                    guardado.update(mejor_fuente.detalle(info.tipo, mejor.id))
+                except ErrorFuente as e:
+                    log.warning("%s", e)
+                    guardado["error"] = True
+            return guardado
+        return mejor, mejor_fuente, detalle
+
+    def _episodio(self, info: Analisis, coincidencia, fuente, variables: set[str]) -> tuple[dict, str]:
+        """Completa temporada y episodio. Devuelve (datos del episodio, motivo de duda)."""
+        if info.tipo != "serie":
+            return {}, ""
+        sin_numero = info.absoluto is not None or bool(info.fecha)
+        renumera = fuente is not None and (fuente.nombre == "anidb"
+                                           or (fuente.nombre == "tvdb" and fuente.orden != "official"))
+        datos: dict = {}
+        duda = ""
+        if coincidencia and (sin_numero or renumera or variables & {"t", "d", "absoluto"}):
+            try:
+                if sin_numero:
+                    datos = fuente.episodio(coincidencia.id, absoluto=info.absoluto, fecha=info.fecha) or {}
+                else:
+                    numeros = info.episodios or [1]
+                    hallados = [fuente.episodio(coincidencia.id, temporada=info.temporada or 0, episodio=n)
+                                for n in (numeros if renumera else numeros[:1])]
+                    datos = hallados[0] or {}
+                    if renumera and all(hallados):
+                        info.temporada = datos["temporada"]
+                        info.episodios = [h["episodio"] for h in hallados]
+                    elif renumera:
+                        duda = f"{fuente.servicio} no tiene ese episodio. Compruébalo."
+            except ErrorFuente as e:
+                log.warning("%s", e)
+                duda = str(e) if sin_numero or renumera else ""
+        if sin_numero:
+            if datos:
+                info.temporada, info.episodios = datos["temporada"], [datos["episodio"]]
+            else:
+                que = f"del {info.fecha}" if info.fecha else f"número {info.absoluto}"
+                duda = duda or f"No se sabe a qué temporada pertenece el episodio {que}."
+                info.temporada, info.episodios = 1, [info.absoluto or 1]
+        if info.temporada is None:
+            info.temporada = 1 if not info.episodios else 0
+        info.episodios = info.episodios or [1]
+        return {"titulo": titulo_util(datos.get("titulo")) if len(info.episodios) == 1 else None,
+                "fecha": datos.get("fecha") or info.fecha, "absoluto": datos.get("absoluto") or info.absoluto}, duda
+
+    def _datos_nombre(self, ruta: str, info: Analisis, titulo: str, anio: int | None, coincidencia, fuente,
+                      detalle, episodio: dict) -> dict:
+        """Valores para el formato. Lo que cuesta obtener se calcula solo si se usa."""
+        media = lambda clave: lambda: self.media(ruta).get(clave)  # noqa: E731
+        unir = lambda clave: lambda: "+".join(self.media(ruta).get(clave) or [])  # noqa: E731
+        ficha = lambda clave: lambda: detalle().get(clave)  # noqa: E731
+        identificador = lambda f: coincidencia.id if coincidencia and coincidencia.fuente == f else None  # noqa: E731
+        base, ext = os.path.splitext(os.path.basename(ruta))
+        datos = {
+            "n": titulo, "y": anio, "ny": f"{titulo} ({anio})" if anio else titulo,
+            "original": coincidencia.titulo_original if coincidencia else None,
+            "vf": lambda: self.media(ruta).get("resolucion") or info.resolucion,
+            "vc": media("codec_video"), "hdr": media("hdr"), "bits": media("bits"), "ac": media("codec_audio"),
+            "canales": media("canales"), "atmos": media("atmos"), "audios": unir("idiomas_audio"),
+            "subs": unir("idiomas_subtitulos"), "minutos": media("minutos"),
+            "source": info.origen_video, "group": info.grupo, "genero": ficha("genero"), "coleccion": ficha("coleccion"),
+            "id": coincidencia.id if coincidencia else None, "tmdbid": identificador("tmdb"),
+            "tvdbid": identificador("tvdb"), "imdbid": ficha("imdb_id"), "fn": base, "ext": ext[1:].lower(),
+        }
+        if info.tipo == "serie":
+            t, eps = info.temporada or 0, info.episodios or [1]
+            ultimo = f"-E{eps[-1]:02d}" if len(eps) > 1 else ""
+            datos.update({
+                "s": t, "e": eps[0], "s00": f"{t:02d}", "e00": f"{eps[0]:02d}",
+                "s00e00": f"S{t:02d}E{eps[0]:02d}{ultimo}", "sxe": f"{t}x{eps[0]:02d}" + (f"-{eps[-1]:02d}" if ultimo else ""),
+                "t": episodio.get("titulo"), "d": episodio.get("fecha"), "absoluto": episodio.get("absoluto"),
+                "carpeta_temporada": f"{self.config.get('carpeta_temporada') or 'Temporada'} {t:02d}" if t else "Especiales",
+            })
+        return datos
+
+    def _preparar_musica(self, tarea: dict, item: dict, forzar: dict | None) -> dict:
+        ruta = item["origen"]
+        item["analisis"] = Analisis("musica").a_dict()
+        media = self.media(ruta)
+        if forzar:
+            c = musica.desde_nombre(ruta, media.get("etiquetas"))
+            for campo in ("artista", "album", "titulo"):
+                if campo in forzar:
+                    setattr(c, campo, str(forzar[campo] or "").strip())
+            for campo in ("pista", "anio"):
+                if campo in forzar:
+                    setattr(c, campo, int(forzar[campo]) if forzar[campo] else None)
+            c.artista_album, c.confianza, c.fuente, aviso = c.artista, 100, "a mano", ""
+        else:
+            c, aviso = musica.identificar(ruta, media.get("etiquetas"), self.acoustid(), self.musicbrainz(),
+                                          self.config.get("fuente_musica", "acoustid"))
+        item["analisis"].update(titulo=c.titulo, anio=c.anio)
+        item["coincidencia"] = {**c.a_dict(), "titulo": f"{c.artista} - {c.titulo}" if c.artista else c.titulo,
+                                "cancion": c.titulo, "id": None, "tipo": "musica", "poster": None}
+        item["motivo"] = aviso
+        if not tarea.get("destino_musica"):
+            item.update(estado="sin_destino", motivo="Esta tarea no tiene carpeta para música.")
+            return item
+        if not c.titulo:
+            item.update(estado="error", motivo="No se ha podido sacar el título de la canción.")
+            return item
+        base, ext = os.path.splitext(item["nombre"])
+        artista = c.artista_album or c.artista or "Artista desconocido"
+        datos = {"n": artista, "artist": c.artista or artista, "album": c.album or "Sin álbum", "t": c.titulo,
+                 "y": c.anio, "ny": f"{artista} ({c.anio})" if c.anio else artista, "pi": c.pista, "disco": c.disco,
+                 "genero": c.genero, "ac": media.get("codec_audio"), "canales": media.get("canales"),
+                 "fn": base, "ext": ext[1:].lower()}
+        try:
+            partes = formatos.Formato(self.config.get("formato_musica")).aplicar(datos)
+        except formatos.ErrorFormato as e:
+            item.update(estado="error", motivo=f"Formato de nombre: {e}")
+            return item
+        item["destino"] = nombres.ruta(tarea["destino_musica"], partes, ext)
+        return self._decidir(tarea, item, c.confianza if c.album else min(c.confianza, 60),
+                             "" if c.album else "No se sabe de qué álbum es.")
+
+    def _decidir(self, tarea: dict, item: dict, confianza: int | None, duda: str = "") -> dict:
+        """Estado final: listo, revisar o ya existe."""
+        if os.path.lexists(item["destino"]):
             if tarea.get("si_existe") == "renombrar":
-                item["destino"] = nombres.ruta_libre(destino)
+                item["destino"] = nombres.ruta_libre(item["destino"])
             else:
                 item.update(estado="existe", motivo="Ya está en la biblioteca con ese nombre.")
                 return item
-        if coincidencia and coincidencia.confianza >= minima:
+        if confianza is None:
+            return item
+        if duda:
+            item.update(estado="revisar", motivo=duda)
+        elif confianza >= int(self.config.get("confianza_minima", 75)):
             item.update(estado="listo", motivo="")
-        elif coincidencia:
-            item.update(estado="revisar", motivo=f"Coincidencia dudosa ({coincidencia.confianza} %). Compruébala.")
+        else:
+            item.update(estado="revisar",
+                        motivo=item["motivo"] or f"Coincidencia dudosa ({confianza} %). Compruébala.")
         return item
 
     def vista_previa(self, tarea: dict) -> dict:
         self.validar_tarea(tarea)
         listos, esperando = self.archivos_candidatos(tarea)
-        tmdb = self.tmdb()
-        items = [self.preparar(tarea, ruta, tamano, tmdb) for ruta, tamano in listos]
+        items = [self.preparar(tarea, ruta, tamano) for ruta, tamano in listos]
         self._resolver_duplicados(tarea, items)
-        return {"items": items, "esperando": esperando, "tmdb": tmdb.configurado}
+        return {"items": items, "esperando": esperando, "avisos": self.avisos_fuentes(tarea)}
+
+    def avisos_fuentes(self, tarea: dict | None = None) -> list[str]:
+        """Fuentes elegidas a las que les falta la clave."""
+        faltan = {}
+        for info, destinos in ((Analisis("pelicula"), ("destino_peliculas", "destino_peliculas_4k")),
+                               (Analisis("serie"), ("destino_series",)),
+                               (Analisis("serie", anime=True), ("destino_anime",))):
+            if tarea and not any(tarea.get(d) for d in destinos):
+                continue
+            for f in self.fuentes_para(info)[:1]:
+                if not f.configurado:
+                    faltan[f.servicio] = None
+        return [f"Añade tu clave de {f} en Ajustes para que los títulos se identifiquen solos." for f in faltan]
 
     @staticmethod
     def _resolver_duplicados(tarea: dict, items: list[dict]) -> None:
@@ -234,7 +455,7 @@ class Motor:
             raise operaciones.ErrorOperacion("Faltan datos del archivo.")
         if not dentro(origen, tarea["origen"]):
             raise operaciones.ErrorOperacion("El archivo no está en la carpeta de origen de la tarea.")
-        bases = [tarea.get(c) for c in ("destino_peliculas", "destino_peliculas_4k", "destino_series") if tarea.get(c)]
+        bases = [tarea.get(c) for c in DESTINOS if tarea.get(c)]
         if not any(dentro(destino, b) for b in bases):
             raise operaciones.ErrorOperacion("El destino está fuera de las carpetas de la tarea.")
 
@@ -267,11 +488,11 @@ class Motor:
                     else:
                         resumen["existen"] += 1
                         continue
-                subtitulos = operaciones.acompanantes(item["origen"])
+                lados = operaciones.acompanantes(item["origen"])
                 tamano = os.path.getsize(item["origen"])
                 modo_real = operaciones.aplicar(item["origen"], destino, modo, tarea.get("copiar_si_falla", False))
                 hechos_subs = []
-                for sub in subtitulos:
+                for sub in lados:
                     destino_sub = operaciones.destino_acompanante(sub, item["origen"], destino)
                     try:
                         operaciones.aplicar(sub, destino_sub, modo_real if modo_real != "mover_y_enlazar" else "mover",
@@ -279,12 +500,20 @@ class Motor:
                         hechos_subs.append([sub, destino_sub])
                     except operaciones.ErrorOperacion as e:
                         log.warning("Subtítulo %s: %s", sub, e)
-                base = self._base_destino(tarea, Analisis(**item["analisis"]))
+                info = Analisis(**item["analisis"])
+                mensajes = ["Copiado porque el enlace duro no era posible."] if modo_real != modo else []
+                bajados = []
+                if tarea.get("descargar_subtitulos") and info.tipo != "musica":
+                    bajados, avisos_sub = self.bajar_subtitulos(destino, info, item.get("coincidencia") or {})
+                    mensajes += avisos_sub
+                    resumen["subtitulos"] = resumen.get("subtitulos", 0) + len(bajados)
+                base = self._base_destino(tarea, info)
                 self.historial.registrar(
                     tarea=tarea, origen=item["origen"], destino=destino, modo=modo_real,
                     tipo=item["analisis"]["tipo"], titulo=titulo, tamano=tamano, estado="hecho",
-                    mensaje="Copiado porque el enlace duro no era posible." if modo_real != modo else "",
-                    extras={"subtitulos": hechos_subs, "base": base})
+                    mensaje=" ".join(mensajes),
+                    extras={"subtitulos": hechos_subs, "base": base, "bajados": bajados,
+                            "analisis": item["analisis"], "coincidencia": item.get("coincidencia")})
                 resumen["hechos"] += 1
                 resumen["hechos_titulos"].append(titulo)
                 if modo_real == "mover" and tarea.get("limpiar_restos", True):
@@ -304,6 +533,36 @@ class Motor:
         self._avisar(tarea, resumen)
         self.historial.terminar_ejecucion(id_ejec, resumen)
         return resumen
+
+    def bajar_subtitulos(self, video: str, info: Analisis, coincidencia: dict) -> tuple[list[str], list[str]]:
+        """Un fallo aquí nunca estropea el movimiento: solo se avisa."""
+        datos = {"titulo": coincidencia.get("titulo_original") or coincidencia.get("titulo") or info.titulo,
+                 "anio": coincidencia.get("anio") if info.tipo == "pelicula" else None,
+                 "tmdb_id": coincidencia.get("id") if coincidencia.get("fuente") == "tmdb" else None}
+        if info.tipo == "serie":
+            datos.update(temporada=info.temporada, episodio=(info.episodios or [1])[0])
+        try:
+            return subtitulos.completar(video, datos, self.opensubtitles(),
+                                        subtitulos.idiomas(self.config.get("subtitulos_idiomas", "es")),
+                                        self.config.get("subtitulos_solo_exactos", True),
+                                        self.media(video).get("idiomas_subtitulos"))
+        except (ErrorFuente, OSError) as e:
+            return [], [f"Subtítulos: {e}"]
+
+    def subtitulos_de(self, id_operacion: int) -> dict:
+        """Busca subtítulos para algo que ya está en la biblioteca."""
+        op = self.historial.operacion(id_operacion)
+        if not op or op["estado"] != "hecho" or op["tipo"] == "musica" or not os.path.isfile(op["destino"] or ""):
+            raise operaciones.ErrorOperacion("Ese vídeo ya no está en la biblioteca.")
+        if not dentro_de_raices(op["destino"]):
+            raise operaciones.ErrorOperacion("Ese vídeo está fuera de las carpetas permitidas.")
+        extras = op.get("extras") or {}
+        info = Analisis(**extras["analisis"]) if extras.get("analisis") else analizar(os.path.basename(op["destino"]))
+        creados, avisos_sub = self.bajar_subtitulos(op["destino"], info, extras.get("coincidencia") or {})
+        if creados:
+            extras["bajados"] = [*extras.get("bajados", []), *creados]
+            self.historial.guardar_extras(id_operacion, extras)
+        return {"creados": [os.path.basename(c) for c in creados], "avisos": avisos_sub}
 
     @staticmethod
     def _titulo_legible(item: dict) -> str:
@@ -364,5 +623,9 @@ class Motor:
                 operaciones.deshacer(origen_sub, destino_sub, modo_sub, extras.get("base"))
             except operaciones.ErrorOperacion as e:
                 log.warning("Subtítulo %s: %s", destino_sub, e)
+        for bajado in extras.get("bajados", []):
+            if os.path.isfile(bajado) and dentro_de_raices(bajado):
+                os.remove(bajado)
+        operaciones.borrar_vacias(os.path.dirname(op["destino"]), extras.get("base"))
         self.historial.marcar_deshecho(id_operacion)
         return self.historial.operacion(id_operacion)

@@ -1,4 +1,4 @@
-"""Construye las rutas finales con el formato que Plex reconoce."""
+"""Limpia los nombres y construye las rutas finales."""
 from __future__ import annotations
 
 import os
@@ -24,29 +24,10 @@ def recortar(nombre: str, extension: str = "") -> str:
     return nombre + extension
 
 
-def _con_anio(titulo: str, anio: int | None) -> str:
-    return f"{titulo} ({anio})" if anio else titulo
-
-
-def ruta_pelicula(base: str, titulo: str, anio: int | None, extension: str,
-                  resolucion: str | None = None, incluir_calidad: bool = True) -> str:
-    nombre = limpiar(_con_anio(titulo, anio))
-    archivo = nombre + (f" - {resolucion}" if incluir_calidad and resolucion else "")
-    return os.path.join(base, recortar(nombre), recortar(archivo, extension.lower()))
-
-
-def ruta_episodio(base: str, serie: str, anio: int | None, temporada: int, episodios: list[int],
-                  extension: str, titulo_episodio: str | None = None,
-                  carpeta_temporada: str = "Temporada", incluir_titulo: bool = True) -> str:
-    nombre_serie = limpiar(_con_anio(serie, anio))
-    marca = f"S{temporada:02d}E{episodios[0]:02d}"
-    if len(episodios) > 1:
-        marca += f"-E{episodios[-1]:02d}"
-    archivo = f"{nombre_serie} - {marca}"
-    if incluir_titulo and titulo_episodio and len(episodios) == 1:
-        archivo += f" - {limpiar(titulo_episodio)}"
-    carpeta = f"{carpeta_temporada} {temporada:02d}" if temporada else "Especiales"
-    return os.path.join(base, recortar(nombre_serie), carpeta, recortar(archivo, extension.lower()))
+def ruta(base: str, partes: list[str], extension: str) -> str:
+    """Une las partes que da el formato, respetando el largo máximo de cada una."""
+    *carpetas, archivo = partes
+    return os.path.join(base, *(recortar(c) for c in carpetas), recortar(archivo, extension.lower()))
 
 
 def ruta_libre(destino: str) -> str:

@@ -112,7 +112,7 @@ def test_dudosos_no_se_mueven_solos(entorno):
 def test_correccion_manual(entorno):
     base, descargas, motor, tarea = entorno
     origen = crear(descargas / "Cosa.Rara.2010.mkv")
-    item = motor.preparar(tarea, str(origen), 5, motor.tmdb(), forzar={"tmdb_id": 1, "tipo": "pelicula"})
+    item = motor.preparar(tarea, str(origen), 5, forzar={"tmdb_id": 1, "tipo": "pelicula"})
     assert item["estado"] == "listo"
     assert item["destino"].endswith(os.path.join("Dune (1984)", "Dune (1984).mkv"))
 

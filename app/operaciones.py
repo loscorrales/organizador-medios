@@ -6,7 +6,7 @@ import logging
 import os
 import shutil
 
-from .analizador import EXT_SUBTITULOS
+from .analizador import EXT_AUDIO, EXT_SUBTITULOS
 
 log = logging.getLogger("operaciones")
 
@@ -21,6 +21,7 @@ MODOS = {
 # Restos que se pueden borrar al mover una descarga (nunca vídeos).
 EXT_RESTOS = {".nfo", ".txt", ".url", ".jpg", ".jpeg", ".png", ".gif", ".sfv", ".md5",
               ".exe", ".lnk", ".website", ".html", ".htm", ".db"}
+CARATULAS = {"cover", "folder", "front", "album", "portada", "caratula"}
 MAX_RESTO = 20 * 1024 * 1024
 
 
@@ -43,9 +44,11 @@ def _explicar(e: OSError, accion: str) -> ErrorOperacion:
 
 
 def acompanantes(ruta_video: str) -> list[str]:
-    """Subtítulos junto al vídeo: «peli.srt», «peli.es.srt», «peli.forced.spa.srt»."""
+    """Subtítulos junto al vídeo: «peli.srt», «peli.es.srt», «peli.forced.spa.srt».
+    Con las canciones viajan la letra (.lrc) y la carátula del álbum."""
     carpeta, archivo = os.path.split(ruta_video)
-    raiz = os.path.splitext(archivo)[0]
+    raiz, ext_principal = os.path.splitext(archivo)
+    es_audio = ext_principal.lower() in EXT_AUDIO
     encontrados = []
     try:
         nombres = os.listdir(carpeta or ".")
@@ -53,12 +56,22 @@ def acompanantes(ruta_video: str) -> list[str]:
         return []
     for nombre in nombres:
         base, ext = os.path.splitext(nombre)
-        if ext.lower() in EXT_SUBTITULOS and (base == raiz or base.startswith(raiz + ".")):
+        if es_audio:
+            if (ext.lower() == ".lrc" and base == raiz) or es_caratula(nombre):
+                encontrados.append(os.path.join(carpeta, nombre))
+        elif ext.lower() in EXT_SUBTITULOS and (base == raiz or base.startswith(raiz + ".")):
             encontrados.append(os.path.join(carpeta, nombre))
     return sorted(encontrados)
 
 
+def es_caratula(nombre: str) -> bool:
+    base, ext = os.path.splitext(nombre.lower())
+    return base in CARATULAS and ext in (".jpg", ".jpeg", ".png")
+
+
 def destino_acompanante(ruta_sub: str, video_origen: str, video_destino: str) -> str:
+    if es_caratula(os.path.basename(ruta_sub)) and os.path.splitext(video_origen)[1].lower() in EXT_AUDIO:
+        return os.path.join(os.path.dirname(video_destino), os.path.basename(ruta_sub).lower())
     raiz_origen = os.path.splitext(os.path.basename(video_origen))[0]
     sufijo = os.path.basename(ruta_sub)[len(raiz_origen):]  # «.es.srt»
     return os.path.splitext(video_destino)[0] + sufijo.lower()
@@ -110,6 +123,11 @@ def aplicar(origen: str, destino: str, modo: str, copiar_si_falla: bool = False)
             except OSError:
                 pass
         raise _explicar(e, "completar la operación") from e
+
+
+def borrar_vacias(carpeta: str, limite: str | None) -> None:
+    if limite:
+        _borrar_carpetas_vacias(carpeta, limite)
 
 
 def _borrar_carpetas_vacias(carpeta: str, limite: str) -> None:

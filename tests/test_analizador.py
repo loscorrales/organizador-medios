@@ -28,3 +28,17 @@ CASOS = [
 def test_analizar(nombre, carpeta, tipo, titulo, anio, temp, eps, res):
     a = analizar(nombre, carpeta)
     assert (a.tipo, a.titulo, a.anio, a.temporada, a.episodios, a.resolucion) == (tipo, titulo, anio, temp, eps, res)
+
+
+def test_anime_fechas_y_origen():
+    a = analizar("[SubsPlease] One Piece - 1085 (1080p) [ABC123].mkv")
+    assert (a.titulo, a.anime, a.absoluto, a.grupo) == ("One Piece", True, 1085, "SubsPlease")
+    a = analizar("[Erai-raws] Jujutsu Kaisen 2nd Season - 05 [1080p].mkv")
+    assert (a.titulo, a.temporada, a.episodios, a.absoluto) == ("Jujutsu Kaisen", 2, [5], None)
+    assert analizar("Naruto - 12.mkv").tipo == "pelicula"
+    assert analizar("Naruto - 12.mkv", None, True).absoluto == 12
+    a = analizar("El Hormiguero 2024.05.12 720p.mkv")
+    assert (a.tipo, a.titulo, a.fecha) == ("serie", "El Hormiguero", "2024-05-12")
+    a = analizar("Dune.2021.1080p.BluRay.x264-SPARKS.mkv")
+    assert (a.origen_video, a.grupo) == ("BluRay", "SPARKS")
+    assert analizar("Spider-Man.mkv").grupo is None

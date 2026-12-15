@@ -84,6 +84,9 @@ class Historial:
         filas = self._filas("SELECT * FROM operaciones WHERE id=?", (id_,))
         return filas[0] if filas else None
 
+    def guardar_extras(self, id_: int, extras: dict) -> None:
+        self._ejecutar("UPDATE operaciones SET extras=? WHERE id=?", (json.dumps(extras, ensure_ascii=False), id_))
+
     def marcar_deshecho(self, id_: int) -> None:
         self._ejecutar("UPDATE operaciones SET estado='deshecho', deshecho_en=? WHERE id=?", (time.time(), id_))
 

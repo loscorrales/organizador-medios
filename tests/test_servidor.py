@@ -55,7 +55,7 @@ def cliente(tmp_path, monkeypatch):
 
 def test_flujo_completo(cliente):
     c, base = cliente
-    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "1.0.0"}
+    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.0.0"}
     assert c("GET", "/api/resumen")[0] == 401
     assert c("POST", "/api/primera-vez", {"contrasena": "123"})[0] == 400
     assert c("POST", "/api/primera-vez", {"contrasena": "secreta1"})[0] == 200
@@ -96,3 +96,21 @@ def test_flujo_completo(cliente):
     assert c("GET", "/api/resumen")[0] == 401
     assert c("POST", "/api/entrar", {"contrasena": "mala"})[0] == 401
     assert c("POST", "/api/entrar", {"contrasena": "secreta1"})[0] == 200
+
+
+def test_ajustes_y_formatos(cliente):
+    c, base = cliente
+    c("POST", "/api/primera-vez", {"contrasena": "secreta1"})
+    codigo, a = c("PUT", "/api/ajustes", {"tvdb_clave": "abc", "fuente_series": "tvdb", "subtitulos_idiomas": "ES, en;zz9",
+                                          "formato_pelicula": "{n} ({y})"})
+    assert codigo == 200 and a["tvdb_clave"] == "" and a["tvdb_clave_puesta"] and a["subtitulos_idiomas"] == "es,en,zz"
+    assert a["formato_pelicula"] == "{n} ({y})"
+    assert c("PUT", "/api/ajustes", {"fuente_series": "anidb"})[0] == 400
+    codigo, error = c("PUT", "/api/ajustes", {"formato_serie": "{n}"})
+    assert codigo == 400 and "mismo nombre" in error["error"]
+    assert not c("PUT", "/api/ajustes", {"tvdb_clave": None})[1]["tvdb_clave_puesta"]
+    assert c("POST", "/api/formatos/probar", {"tipo": "serie", "formato": "{n} {sxe}"})[1]["ejemplos"][0] == "The Last of Us 2x03.mkv"
+    assert "variable" in c("POST", "/api/formatos/probar", {"tipo": "serie", "formato": "{zzz}"})[1]["error"]
+    assert c("GET", "/api/formatos")[1]["plantillas"]["musica"]
+    assert c("POST", "/api/probar/nada", {})[0] == 404
+    assert c("POST", "/api/historial/99/subtitulos", {})[0] == 400

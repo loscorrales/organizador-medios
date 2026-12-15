@@ -15,13 +15,16 @@ sencilla y con las programaciones dentro del propio contenedor.
   terminen.
 - **Historial con «Deshacer»** para cualquier movimiento.
 - **Avisos por Telegram** y **actualización automática de Plex**.
-- Títulos en castellano desde **TMDB** y nombres en el formato que Plex
-  reconoce: `Película (Año)/Película (Año) - 2160p.mkv`,
-  `Serie (Año)/Temporada 01/Serie (Año) - S01E02 - Título.mkv`.
+- **Tú eliges los nombres** con formatos como los de FileBot, plantillas listas
+  para Plex y Jellyfin y ejemplos al momento.
+- **Varias fuentes, todas opcionales** salvo la que elijas: TMDB, TheTVDB,
+  AniDB, TVmaze, OMDb, AcoustID y MusicBrainz.
+- **Anime y música**, cada uno a su carpeta, y **subtítulos** de OpenSubtitles.
+- **MediaInfo**: resolución, códecs, HDR e idiomas reales del archivo.
 - Entiende los nombres de los trackers españoles (`[Cap.205]`,
   `Temporada 2 Capítulo 5`, `3x12`…). Mueve también los subtítulos.
 
-Sin dependencias: solo Python 3 estándar. La imagen se publica en
+Solo Python 3 estándar, más MediaInfo y `fpcalc` incluidos en la imagen. La imagen se publica en
 `ghcr.io/loscorrales/organizador-medios`.
 
 ## Instalación (Portainer)
@@ -34,7 +37,44 @@ Sin dependencias: solo Python 3 estándar. La imagen se publica en
    [themoviedb.org](https://www.themoviedb.org/settings/api)) y, si quieres,
    Telegram y Plex. Cada uno tiene un botón «Probar».
 4. Crea una **tarea**: origen (Descargas), destinos (Películas, Películas 4K,
-   Series), qué hacer y cuándo. Pulsa «Ver qué haría» para comprobarlo antes.
+   Series, Anime, Música), qué hacer y cuándo. Pulsa «Ver qué haría» para comprobarlo antes.
+
+## Fuentes
+
+| Fuente | Para | ¿Clave? | Notas |
+|---|---|---|---|
+| TMDB | Películas, series, anime | Gratis | Predeterminada. Títulos en castellano |
+| TheTVDB | Series, anime, películas | Sí, a veces con PIN | Orden de emisión, DVD o absoluto |
+| AniDB | Anime | No; cliente propio para los títulos de episodio | Numeración absoluta. Se guarda en disco para no abusar |
+| TVmaze | Series | No | Títulos en inglés |
+| OMDb | Películas, series | Gratis | Datos de IMDb, en inglés |
+| AcoustID + MusicBrainz | Música | AcoustID, gratis | Reconoce la canción por el sonido. Sin clave, busca por artista y título |
+| OpenSubtitles | Subtítulos | Gratis | Por el hash del vídeo, para que vayan sincronizados |
+
+Se eligen en **Ajustes**, por separado para películas, series, anime y música.
+«Probar en las demás fuentes» usa el resto como respaldo.
+
+## Formatos de nombre
+
+En **Nombres** hay plantillas y un campo libre para cada tipo:
+
+```
+{ny}/{ny}{' - '+vf}                                   Dune (2021)/Dune (2021) - 2160p.mkv
+{n}/Season {s}/{n} - {sxe}{' - '+t}                   Friends/Season 3/Friends - 3x12 - ….mkv
+{n}/{n} - {absoluto.pad(3) ?: s00e00}{' - '+t}        One Piece/One Piece - 1085 - ….mkv
+{n}/{album}{' ('+y+')'}/{pi.pad(2)+' - '}{t}          Triana/El patio (1975)/01 - ….flac
+```
+
+- `/` separa carpetas y la extensión se añade sola.
+- Si falta un dato, desaparecen sus llaves enteras: `{' - '+vf}` no deja un
+  guion suelto.
+- `a ?: b` usa `b` cuando no hay `a`.
+- Funciones: `pad`, `upper`, `lower`, `upperInitial`, `space`, `replace`,
+  `ascii`, `truncate`, `take`, `acronym`, `sortName`.
+- Valen los nombres habituales de FileBot (`{n}`, `{y}`, `{t}`, `{s00e00}`,
+  `{vf}`, `{vc}`, `{ac}`…), pero no su código Groovy.
+
+Al actualizar desde la versión 1 los nombres siguen saliendo igual.
 
 ### Sobre los enlaces duros
 

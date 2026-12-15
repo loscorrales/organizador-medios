@@ -6,7 +6,8 @@ ENV PYTHONUNBUFFERED=1 \
     PUERTO=8765 \
     TZ=Europe/Madrid
 
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
+# mediainfo: resolución y códecs. libchromaprint-tools (fpcalc): huella de audio.
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata mediainfo libchromaprint-tools \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /config && chmod 777 /config
 

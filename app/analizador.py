@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, asdict
 
 EXT_VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts",
              ".mpg", ".mpeg", ".webm"}
+EXT_AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wma", ".wav", ".aiff", ".aif", ".ape", ".wv"}
 EXT_SUBTITULOS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"}
 EXT_INCOMPLETOS = {".part", ".!qb", ".!ut", ".crdownload", ".tmp", ".partial"}
 
@@ -39,15 +40,30 @@ _RE_RES = [("2160p", re.compile(r"2160p|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])", re
            ("720p", re.compile(r"720p", re.I)),
            ("480p", re.compile(r"(?:480|576)p", re.I))]
 
+_RE_FECHA = re.compile(r"(?<!\d)((?:19|20)\d\d)[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])(?!\d)")
+_RE_ANIME = re.compile(r"^(?P<titulo>.+?)\s+-\s+(?:ep?\.?\s*)?(?P<n>\d{1,4})(?:v\d)?(?=\s*(?:[\[(]|-\s|$))", re.I)
+_RE_ANIME_TEMP = re.compile(r"\s+(?:s(\d{1,2})|season\s+(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)\s+season|temporada\s+(\d{1,2}))$",
+                            re.I)
+_RE_GRUPO_INICIAL = re.compile(r"^\[(?![^\]]*\.(?:com|org|net|es|club)\b)([^\]]+)\]")
+_FUENTES_VIDEO = [("BDRemux", r"bd-?remux|(?:blu-?ray|uhd).{0,12}remux|remux"), ("MicroHD", r"micro-?hd"),
+                  ("BDRip", r"bd-?rip|br-?rip"), ("BluRay", r"blu-?ray|bdfull|bd(?:25|50)"), ("WEBRip", r"web-?rip"),
+                  ("WEB-DL", r"web-?dl|web"), ("HDTV", r"hdtv(?:rip)?"), ("DVDRip", r"dvd-?rip"), ("DVD", r"dvd"),
+                  ("HDRip", r"hd-?rip")]
+
 
 @dataclass
 class Analisis:
-    tipo: str = "pelicula"            # "pelicula" o "serie"
+    tipo: str = "pelicula"            # "pelicula", "serie" o "musica"
     titulo: str = ""
     anio: int | None = None
     temporada: int | None = None
     episodios: list[int] = field(default_factory=list)
     resolucion: str | None = None
+    anime: bool = False
+    absoluto: int | None = None       # «[Grupo] One Piece - 1085»
+    fecha: str | None = None          # programas diarios: «2024-05-12»
+    origen_video: str | None = None   # BluRay, WEB-DL…
+    grupo: str | None = None
 
     @property
     def es_4k(self) -> bool:
@@ -137,7 +153,57 @@ def _resolucion(texto: str) -> str | None:
     return None
 
 
-def analizar(nombre_archivo: str, carpeta: str | None = None) -> Analisis:
+def _origen_video(texto: str) -> str | None:
+    return next((n for n, p in _FUENTES_VIDEO if re.search(rf"(?<![a-z0-9])(?:{p})(?![a-z0-9])", texto, re.I)), None)
+
+
+def _grupo(base: str, anime: bool) -> str | None:
+    m = _RE_GRUPO_INICIAL.match(base) if anime else None
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"-([A-Za-z0-9]{2,20})$", base.strip())
+    # «WEB-DL» o «Spider-Man» no son grupos: hace falta alguna etiqueta técnica antes.
+    if m and not _RE_ETIQUETA.fullmatch(m.group(1)) and m.group(1).lower() not in ("dl", "rip", "ray") \
+            and _RE_ETIQUETA.search(base[:m.start()]):
+        return m.group(1)
+    return None
+
+
+def _analizar_anime(base: str, solo_anime: bool) -> Analisis | None:
+    """«[Grupo] Título - 12 [1080p]»: numeración absoluta, sin temporada."""
+    if not solo_anime and not _RE_GRUPO_INICIAL.match(base):
+        return None
+    texto = re.sub(r"\s+", " ", _quitar_prefijos(base).replace("_", " ")).strip()
+    if _buscar_episodio(texto):
+        return None
+    m = _RE_ANIME.match(texto)
+    if not m or re.fullmatch(r"(?:19|20)\d\d", m.group("n")):
+        return None
+    titulo, numero = m.group("titulo"), int(m.group("n"))
+    t = _RE_ANIME_TEMP.search(titulo)
+    if t:
+        temporada = int(next(g for g in t.groups() if g))
+        return Analisis("serie", _limpiar_titulo(titulo[:t.start()]), None, temporada, [numero], anime=True)
+    return Analisis("serie", _limpiar_titulo(titulo), None, None, [], anime=True, absoluto=numero)
+
+
+def analizar(nombre_archivo: str, carpeta: str | None = None, solo_anime: bool = False) -> Analisis:
+    base = nombre_archivo
+    punto = base.rfind(".")
+    if punto > 0 and base[punto:].lower() in EXT_VIDEO | EXT_SUBTITULOS:
+        base = base[:punto]
+    info = _analizar_anime(base, solo_anime)
+    if info:
+        info.resolucion = _resolucion(base) or (_resolucion(carpeta) if carpeta else None)
+    else:
+        info = _analizar_video(nombre_archivo, carpeta)
+        info.anime = solo_anime and info.tipo == "serie"
+    info.origen_video = _origen_video(base) or (_origen_video(carpeta) if carpeta else None)
+    info.grupo = _grupo(base, info.anime)
+    return info
+
+
+def _analizar_video(nombre_archivo: str, carpeta: str | None = None) -> Analisis:
     """Analiza el nombre del archivo; la carpeta que lo contiene ayuda
     cuando el archivo tiene un nombre pobre («S01E02.mkv», «pelicula.mkv»)."""
     base = nombre_archivo
@@ -170,6 +236,11 @@ def analizar(nombre_archivo: str, carpeta: str | None = None) -> Analisis:
             titulo = _limpiar_titulo(carpeta_txt[:min(fin, pos_c)])
             anio = anio or anio_c
         return Analisis("serie", titulo, anio, temporada, eps, res)
+
+    m = _RE_FECHA.search(texto)
+    if m and m.start() > 1:  # «El Hormiguero 2024.05.12»
+        return Analisis("serie", _limpiar_titulo(texto[:m.start()]), None, None, [], res,
+                        fecha="-".join(m.groups()))
 
     corte, anio = _titulo_y_anio(texto)
     titulo = _limpiar_titulo(texto[:corte])

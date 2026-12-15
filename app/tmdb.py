@@ -1,119 +1,55 @@
-"""Cliente mínimo de The Movie Database (TMDB) con resultados en castellano."""
+"""The Movie Database (TMDB): la fuente principal, con resultados en castellano."""
 from __future__ import annotations
 
-import json
 import logging
-import threading
-import time
-import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
-from dataclasses import dataclass, asdict
-from difflib import SequenceMatcher
 
-from .analizador import Analisis
+from .comparar import anio_de
+from .fuentes import Fuente
+from .red import ErrorFuente as ErrorTMDB  # nombre histórico
 
 log = logging.getLogger("tmdb")
 API = "https://api.themoviedb.org/3"
 IMAGENES = "https://image.tmdb.org/t/p/w154"
+ANIMACION = 16
 
 
-class ErrorTMDB(Exception):
-    pass
+class TMDB(Fuente):
+    nombre = "tmdb"
+    servicio = "TMDB"
+    tipos = ("pelicula", "serie")
 
-
-@dataclass
-class Coincidencia:
-    tmdb_id: int
-    tipo: str
-    titulo: str
-    anio: int | None
-    confianza: int
-    poster: str | None = None
-    titulo_original: str | None = None
-
-    def a_dict(self) -> dict:
-        return asdict(self)
-
-
-def normalizar(texto: str) -> str:
-    texto = unicodedata.normalize("NFKD", texto or "")
-    texto = "".join(c for c in texto if not unicodedata.combining(c)).lower()
-    texto = texto.replace("&", " y ")
-    texto = "".join(c if c.isalnum() else " " for c in texto)
-    palabras = [p for p in texto.split() if p not in {"the", "el", "la", "los", "las", "a", "an"}]
-    return " ".join(palabras)
-
-
-def parecido(a: str, b: str) -> float:
-    na, nb = normalizar(a), normalizar(b)
-    if not na or not nb:
-        return 0.0
-    if na == nb:
-        return 1.0
-    return SequenceMatcher(None, na, nb).ratio()
-
-
-def _anio(fecha: str | None) -> int | None:
-    try:
-        return int((fecha or "")[:4])
-    except ValueError:
-        return None
-
-
-class TMDB:
     def __init__(self, clave: str, idioma: str = "es-ES", descargar=None):
+        super().__init__(idioma, descargar)
         self.clave = (clave or "").strip()
-        self.idioma = idioma
-        self._descargar = descargar or self._http
-        self._cache: dict[str, tuple[float, object]] = {}
-        self._lock = threading.Lock()
 
     @property
     def configurado(self) -> bool:
         return bool(self.clave)
 
-    def _http(self, url: str, cabeceras: dict) -> dict:
-        peticion = urllib.request.Request(url, headers=cabeceras)
-        try:
-            with urllib.request.urlopen(peticion, timeout=15) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code == 401:
-                raise ErrorTMDB("La clave de TMDB no es válida. Revísala en Ajustes.") from e
-            if e.code == 404:
-                return {}
-            raise ErrorTMDB(f"TMDB respondió con un error ({e.code}).") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise ErrorTMDB("No se pudo conectar con TMDB. ¿Hay conexión a internet?") from e
-
     def _get(self, ruta: str, **params) -> dict:
         if not self.configurado:
             raise ErrorTMDB("Falta la clave de TMDB (Ajustes).")
-        params = {k: v for k, v in params.items() if v not in (None, "")}
+        cabeceras = {}
         params["language"] = self.idioma
-        cabeceras = {"Accept": "application/json"}
         # Admite tanto la «clave de API» corta como el «token de lectura» largo.
         if self.clave.startswith("eyJ"):
             cabeceras["Authorization"] = f"Bearer {self.clave}"
         else:
             params["api_key"] = self.clave
-        url = f"{API}{ruta}?{urllib.parse.urlencode(params)}"
-        clave_cache = url
-        with self._lock:
-            guardado = self._cache.get(clave_cache)
-            if guardado and time.time() - guardado[0] < 6 * 3600:
-                return guardado[1]
-        datos = self._descargar(url, cabeceras)
-        with self._lock:
-            if len(self._cache) > 2000:
-                self._cache.clear()
-            self._cache[clave_cache] = (time.time(), datos)
-        return datos
+        try:
+            return self.pedir_json(API + ruta, params, cabeceras) or {}
+        except ErrorTMDB as e:
+            if e.codigo == 404:
+                return {}
+            raise
 
-    def probar(self) -> None:
+    def probar(self) -> str:
         self._get("/configuration")
+        return "TMDB responde correctamente."
+
+    @staticmethod
+    def _poster(r: dict) -> str | None:
+        return IMAGENES + r["poster_path"] if r.get("poster_path") else None
 
     def buscar(self, tipo: str, consulta: str, anio: int | None = None) -> list[dict]:
         if not consulta.strip():
@@ -124,61 +60,58 @@ class TMDB:
         else:
             datos = self._get("/search/movie", query=consulta, year=anio)
             campo_titulo, campo_original, campo_fecha = "title", "original_title", "release_date"
-        resultados = []
-        for r in (datos.get("results") or [])[:15]:
-            resultados.append({
-                "tmdb_id": r.get("id"),
-                "tipo": tipo,
-                "titulo": r.get(campo_titulo) or r.get(campo_original) or "",
-                "titulo_original": r.get(campo_original),
-                "anio": _anio(r.get(campo_fecha)),
-                "popularidad": r.get("popularity") or 0,
-                "poster": IMAGENES + r["poster_path"] if r.get("poster_path") else None,
-            })
-        return resultados
+        return [{
+            "id": r.get("id"), "fuente": self.nombre, "tipo": tipo,
+            "titulo": r.get(campo_titulo) or r.get(campo_original) or "",
+            "titulo_original": r.get(campo_original),
+            "anio": anio_de(r.get(campo_fecha)),
+            "popularidad": r.get("popularity") or 0,
+            "poster": self._poster(r),
+            "anime": tipo == "serie" and r.get("original_language") == "ja" and ANIMACION in (r.get("genre_ids") or []),
+        } for r in (datos.get("results") or [])[:15]]
 
-    def detalle(self, tipo: str, tmdb_id: int) -> dict:
-        if tipo == "serie":
-            r = self._get(f"/tv/{tmdb_id}")
-            titulo, original, fecha = r.get("name"), r.get("original_name"), r.get("first_air_date")
-        else:
-            r = self._get(f"/movie/{tmdb_id}")
-            titulo, original, fecha = r.get("title"), r.get("original_title"), r.get("release_date")
+    def detalle(self, tipo: str, id_) -> dict:
+        r = self._get(f"/{'tv' if tipo == 'serie' else 'movie'}/{int(id_)}")
         if not r:
             raise ErrorTMDB("No se encontró ese título en TMDB.")
-        return {"tmdb_id": tmdb_id, "tipo": tipo, "titulo": titulo or original or "",
-                "titulo_original": original, "anio": _anio(fecha),
-                "poster": IMAGENES + r["poster_path"] if r.get("poster_path") else None}
+        if tipo == "serie":
+            titulo, original, fecha = r.get("name"), r.get("original_name"), r.get("first_air_date")
+            imdb = (self._get(f"/tv/{int(id_)}/external_ids") or {}).get("imdb_id")
+        else:
+            titulo, original, fecha = r.get("title"), r.get("original_title"), r.get("release_date")
+            imdb = r.get("imdb_id")
+        generos = [g.get("name") for g in r.get("genres") or [] if g.get("name")]
+        return {"id": id_, "fuente": self.nombre, "tipo": tipo, "titulo": titulo or original or "",
+                "titulo_original": original, "anio": anio_de(fecha), "poster": self._poster(r),
+                "imdb_id": imdb, "genero": generos[0] if generos else None,
+                "coleccion": (r.get("belongs_to_collection") or {}).get("name"),
+                "anime": tipo == "serie" and r.get("original_language") == "ja"
+                and any(g.get("id") == ANIMACION for g in r.get("genres") or [])}
 
-    def titulo_episodio(self, tmdb_id: int, temporada: int, episodio: int) -> str | None:
-        try:
-            datos = self._get(f"/tv/{tmdb_id}/season/{temporada}")
-        except ErrorTMDB as e:
-            log.warning("No se pudo leer la temporada %s: %s", temporada, e)
+    def _temporada(self, id_, temporada: int) -> list[dict]:
+        return [{
+            "temporada": temporada, "episodio": ep.get("episode_number"), "fecha": ep.get("air_date"),
+            "titulo": ep.get("name"), "absoluto": None,
+        } for ep in self._get(f"/tv/{int(id_)}/season/{int(temporada)}").get("episodes") or []]
+
+    def episodio(self, id_, temporada=None, episodio=None, absoluto=None, fecha=None) -> dict | None:
+        if absoluto is None and fecha is None:
+            return next((e for e in self._temporada(id_, temporada or 0) if e["episodio"] == episodio), None)
+        temporadas = sorted((t for t in self._get(f"/tv/{int(id_)}").get("seasons") or []
+                             if t.get("season_number")), key=lambda t: t["season_number"])
+        if fecha:
+            for t in reversed([t for t in temporadas if (t.get("air_date") or "9999") <= fecha]):
+                hallado = next((e for e in self._temporada(id_, t["season_number"]) if e["fecha"] == fecha), None)
+                if hallado:
+                    return hallado
             return None
-        for ep in datos.get("episodes") or []:
-            if ep.get("episode_number") == episodio:
-                nombre = (ep.get("name") or "").strip()
-                # TMDB pone «Episodio 3» cuando no hay traducción: no aporta nada.
-                if nombre and not nombre.lower().startswith(("episodio ", "episode ")):
-                    return nombre
+        # TMDB no da el número absoluto: se cuenta temporada a temporada.
+        anteriores = 0
+        for t in temporadas:
+            cuantos = t.get("episode_count") or 0
+            if absoluto <= anteriores + cuantos:
+                lista = self._temporada(id_, t["season_number"])
+                posicion = absoluto - anteriores - 1
+                return {**lista[posicion], "absoluto": absoluto} if posicion < len(lista) else None
+            anteriores += cuantos
         return None
-
-    def identificar(self, info: Analisis) -> Coincidencia | None:
-        resultados = self.buscar(info.tipo, info.titulo, info.anio)
-        if not resultados and info.anio:
-            resultados = self.buscar(info.tipo, info.titulo)
-        if not resultados:
-            return None
-        mejor, mejor_nota = None, -1.0
-        for r in resultados:
-            nota = max(parecido(info.titulo, r["titulo"]), parecido(info.titulo, r["titulo_original"] or ""))
-            if info.anio and r["anio"]:
-                diferencia = abs(info.anio - r["anio"])
-                nota += 0.15 if diferencia == 0 else 0.05 if diferencia == 1 else -0.25
-            nota += min(r["popularidad"], 100) / 2000  # desempata a favor de lo conocido
-            if nota > mejor_nota:
-                mejor, mejor_nota = r, nota
-        confianza = max(0, min(100, round(mejor_nota * 100)))
-        return Coincidencia(mejor["tmdb_id"], info.tipo, mejor["titulo"], mejor["anio"], confianza,
-                            mejor["poster"], mejor["titulo_original"])
