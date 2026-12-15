@@ -67,6 +67,8 @@ def resumen_telegram(nombre_tarea: str, resumen: dict) -> str:
     resto = len(resumen.get("hechos_titulos", [])) - 15
     if resto > 0:
         lineas.append(f"… y {resto} más")
+    if resumen.get("subtitulos"):
+        lineas.append(f"💬 {resumen['subtitulos']} subtítulo(s) descargado(s)")
     if resumen.get("revisar"):
         lineas.append(f"🔎 {resumen['revisar']} pendiente(s) de revisar en la web")
     for e in resumen.get("errores_detalle", [])[:5]:

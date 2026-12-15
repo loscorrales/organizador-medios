@@ -257,3 +257,21 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .segmento span { display: block; padding: 6px 16px; border-radius: 8px; font-weight: 560; color: var(--suave); }
 .segmento input:checked + span { background: var(--panel); color: var(--texto); box-shadow: var(--sombra); }
 .segmento input:focus-visible + span { outline: 2px solid var(--acento); }
+
+/* Nombres y servicios */
+input.formato { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+input[aria-invalid=true] { border-color: var(--rojo); }
+.ejemplos { background: var(--panel-2); border-radius: 9px; padding: 10px 12px; font-size: 13.5px; display: grid; gap: 4px; min-height: 60px; align-content: center; overflow-wrap: anywhere; }
+.ejemplos i { color: var(--acento); font-style: normal; font-weight: 700; padding: 0 3px; }
+.ejemplos .motivo { color: var(--rojo); }
+summary { cursor: pointer; }
+.variables { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; margin-top: 10px; }
+.variables button { display: flex; gap: 8px; align-items: baseline; text-align: left; border: 1px solid var(--borde); background: var(--panel); color: var(--suave); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.variables button:hover, .variables button:focus-visible { border-color: var(--acento); }
+.variables code { color: var(--acento); word-break: normal; }
+.guia { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.servicio { border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; }
+.servicio > summary { display: list-item; }
+.servicio > summary .chip { margin-left: 10px; }
+.servicio > .pila { margin-top: 14px; }
+.con-boton { align-items: center; }

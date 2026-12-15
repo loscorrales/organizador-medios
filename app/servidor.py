@@ -13,15 +13,21 @@ import urllib.parse
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, operaciones, planificador
-from .configuracion import Configuracion
+from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, planificador
+from .configuracion import DESTINOS, SECRETOS, Configuracion
+from .fuentes import TVDB, AniDB, OMDb
 from .historial import Historial
 from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
-from .tmdb import TMDB, ErrorTMDB
+from .musica import AcoustID
+from .red import ErrorFuente
+from .subtitulos import OpenSubtitles, idiomas
+from .tmdb import TMDB
 
 log = logging.getLogger("web")
 ESTATICOS = os.path.join(os.path.dirname(__file__), "estaticos")
-SECRETOS = ("tmdb_clave", "telegram_token", "plex_token")
+FUENTES = {"fuente_peliculas": ("tmdb", "omdb", "tvdb"), "fuente_series": ("tmdb", "tvdb", "tvmaze", "omdb"),
+           "fuente_anime": ("tmdb", "tvdb", "anidb", "tvmaze"), "fuente_musica": ("acoustid", "musicbrainz", "etiquetas"),
+           "orden_tvdb": ("official", "dvd", "absolute")}
 
 
 class RegistroEnMemoria(logging.Handler):
@@ -63,7 +69,7 @@ class App:
         def trabajo():
             try:
                 self.resultados[tarea["id"]] = {"fin": time.time(), "resumen": funcion(*args)}
-            except (ErrorTarea, operaciones.ErrorOperacion, ErrorTMDB) as e:
+            except (ErrorTarea, operaciones.ErrorOperacion, ErrorFuente) as e:
                 self.resultados[tarea["id"]] = {"fin": time.time(), "error": str(e)}
             except Exception as e:  # noqa: BLE001
                 log.exception("Error ejecutando la tarea")
@@ -89,9 +95,7 @@ class App:
                 "avisos": self._avisos_configuracion()}
 
     def _avisos_configuracion(self) -> list[str]:
-        avisos_ = []
-        if not self.config.get("tmdb_clave"):
-            avisos_.append("Añade tu clave de TMDB en Ajustes para que los títulos se identifiquen solos.")
+        avisos_ = self.motor.avisos_fuentes()
         if not self.config.tareas():
             avisos_.append("Aún no hay tareas. Crea una para decir de dónde a dónde se ordenan los archivos.")
         return avisos_
@@ -125,7 +129,9 @@ class App:
         ("GET", r"/api/ajustes", "ajustes", True),
         ("PUT", r"/api/ajustes", "guardar_ajustes", True),
         ("POST", r"/api/ajustes/contrasena", "cambiar_contrasena", True),
-        ("POST", r"/api/probar/(tmdb|telegram|plex)", "probar", True),
+        ("POST", r"/api/probar/(\w+)", "probar", True),
+        ("GET", r"/api/formatos", "api_formatos", True),
+        ("POST", r"/api/formatos/probar", "probar_formato", True),
         ("POST", r"/api/tareas", "guardar_tarea", True),
         ("DELETE", r"/api/tareas/([\w-]+)", "borrar_tarea", True),
         ("POST", r"/api/tareas/([\w-]+)/vista-previa", "vista_previa", True),
@@ -135,6 +141,7 @@ class App:
         ("GET", r"/api/buscar", "buscar", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
+        ("POST", r"/api/historial/(\d+)/subtitulos", "subtitulos", True),
         ("GET", r"/api/carpetas", "api_carpetas", True),
         ("POST", r"/api/carpetas", "crear_carpeta", True),
         ("GET", r"/api/registro", "api_registro", True),
@@ -175,7 +182,7 @@ class App:
         return self.resumen()
 
     def ajustes(self, ctx, cuerpo, q):
-        return self.config.publicos()
+        return {**self.config.publicos(), "mediainfo": mediainfo.disponible()}
 
     def guardar_ajustes(self, ctx, cuerpo, q):
         cambios = {}
@@ -185,14 +192,38 @@ class App:
                     cambios[clave] = ""
                 elif isinstance(valor, str) and valor.strip():
                     cambios[clave] = valor.strip()
-            elif clave in ("incluir_calidad", "incluir_titulo_episodio"):
+            elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo"):
                 cambios[clave] = bool(valor)
+            elif clave in FUENTES:
+                if valor not in FUENTES[clave]:
+                    raise ErrorHTTP(400, "Esa fuente no sirve para ese tipo de archivo.")
+                cambios[clave] = valor
+            elif clave in ("formato_pelicula", "formato_serie", "formato_anime", "formato_musica"):
+                tipo = clave.removeprefix("formato_")
+                try:
+                    formatos.probar(tipo, str(valor or ""))
+                except formatos.ErrorFormato as e:
+                    nombres = {"pelicula": "películas", "musica": "música", "serie": "series"}
+                    raise ErrorHTTP(400, f"Formato de {nombres.get(tipo, tipo)}: {e}") from e
+                cambios[clave] = str(valor).strip()
+            elif clave == "subtitulos_idiomas":
+                cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
             elif clave == "confianza_minima":
                 cambios[clave] = max(40, min(100, int(valor)))
-            elif clave in ("telegram_chat", "plex_url", "idioma", "carpeta_temporada"):
+            elif clave in ("telegram_chat", "plex_url", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
+                           "opensubtitles_usuario"):
                 cambios[clave] = str(valor or "").strip()
         self.config.actualizar(cambios)
-        return self.config.publicos()
+        return self.ajustes(ctx, cuerpo, q)
+
+    def api_formatos(self, ctx, cuerpo, q):
+        return formatos.informacion()
+
+    def probar_formato(self, ctx, cuerpo, q):
+        try:
+            return {"ejemplos": formatos.probar(cuerpo.get("tipo", ""), str(cuerpo.get("formato") or ""))}
+        except formatos.ErrorFormato as e:
+            return {"error": str(e)}
 
     def cambiar_contrasena(self, ctx, cuerpo, q):
         if not acceso.comprobar(cuerpo.get("actual", ""), self.config.get("contrasena", "")):
@@ -207,20 +238,37 @@ class App:
         valor = lambda c: (cuerpo.get(c) or "").strip() or self.config.get(c, "")  # noqa: E731
         try:
             if servicio == "tmdb":
-                TMDB(valor("tmdb_clave"), self.config.get("idioma", "es-ES")).probar()
-                return {"mensaje": "TMDB responde correctamente."}
+                return {"mensaje": TMDB(valor("tmdb_clave"), self.config.get("idioma", "es-ES")).probar()}
+            if servicio == "tvdb":
+                return {"mensaje": TVDB(valor("tvdb_clave"), valor("tvdb_pin")).probar()}
+            if servicio == "omdb":
+                return {"mensaje": OMDb(valor("omdb_clave")).probar()}
+            if servicio == "anidb":
+                return {"mensaje": AniDB(valor("anidb_cliente"), valor("anidb_version"),
+                                         carpeta=os.path.join(self.config.carpeta, "anidb")).probar()}
+            if servicio == "acoustid":
+                return {"mensaje": AcoustID(valor("acoustid_clave"), valor("acoustid_usuario")).probar()}
+            if servicio == "opensubtitles":
+                return {"mensaje": OpenSubtitles(valor("opensubtitles_clave"), valor("opensubtitles_usuario"),
+                                                 valor("opensubtitles_contrasena")).probar()}
+            if servicio == "tvmaze":
+                return {"mensaje": self.motor.fuente("tvmaze").probar()}
+            if servicio == "musicbrainz":
+                return {"mensaje": self.motor.musicbrainz().probar()}
             if servicio == "telegram":
                 avisos.telegram(valor("telegram_token"), valor("telegram_chat"),
                                 "👋 Prueba del <b>Organizador de medios</b>: los avisos llegarán aquí.")
                 return {"mensaje": "Mensaje de prueba enviado. Míralo en Telegram."}
+            if servicio != "plex":
+                raise ErrorHTTP(404, "Ese servicio no existe.")
             n = avisos.plex_actualizar(valor("plex_url"), valor("plex_token"))
             return {"mensaje": f"Plex responde. Se han actualizado {n} biblioteca(s)."}
-        except (ErrorTMDB, avisos.ErrorAviso) as e:
+        except (ErrorFuente, avisos.ErrorAviso) as e:
             raise ErrorHTTP(400, str(e)) from e
 
     def guardar_tarea(self, ctx, cuerpo, q):
         tarea = dict(cuerpo)
-        for campo in ("origen", "destino_peliculas", "destino_peliculas_4k", "destino_series"):
+        for campo in ("origen", *DESTINOS):
             tarea[campo] = os.path.abspath(tarea[campo].strip()) if (tarea.get(campo) or "").strip() else ""
         if tarea.get("modo") not in operaciones.MODOS:
             raise ErrorHTTP(400, "Elige qué hacer con los archivos.")
@@ -250,7 +298,10 @@ class App:
         origen = cuerpo.get("origen", "")
         if not dentro(origen, tarea["origen"]) or not os.path.isfile(origen):
             raise ErrorHTTP(400, "Ese archivo ya no está en la carpeta de origen.")
-        return self.motor.preparar(tarea, origen, os.path.getsize(origen), forzar=cuerpo.get("forzar") or {})
+        try:
+            return self.motor.preparar(tarea, origen, os.path.getsize(origen), forzar=cuerpo.get("forzar") or {})
+        except (TypeError, ValueError) as e:
+            raise ErrorHTTP(400, "Revisa los números que has escrito.") from e
 
     def aplicar(self, ctx, cuerpo, q, id_):
         tarea = self._tarea(id_)
@@ -269,8 +320,8 @@ class App:
         tipo = q.get("tipo", "pelicula")
         anio = q.get("anio")
         try:
-            return {"resultados": self.motor.tmdb().buscar(tipo, q.get("q", ""), int(anio) if anio else None)}
-        except ErrorTMDB as e:
+            return {"resultados": self.motor.fuente(q.get("fuente", "tmdb")).buscar(tipo, q.get("q", ""), int(anio) if anio else None)}
+        except ErrorFuente as e:
             raise ErrorHTTP(400, str(e)) from e
         except ValueError as e:
             raise ErrorHTTP(400, "El año no es válido.") from e
@@ -284,6 +335,12 @@ class App:
             raise ErrorHTTP(409, "Espera a que termine la tarea en marcha.")
         try:
             return self.motor.deshacer(int(id_))
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def subtitulos(self, ctx, cuerpo, q, id_):
+        try:
+            return self.motor.subtitulos_de(int(id_))
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(400, str(e)) from e
 
@@ -330,7 +387,8 @@ def crear_manejador(app: App):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy",
-                             "default-src 'self'; img-src 'self' data: https://image.tmdb.org; "
+                             "default-src 'self'; img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com "
+                             "https://static.tvmaze.com https://m.media-amazon.com https://cdn.anidb.net; "
                              "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
