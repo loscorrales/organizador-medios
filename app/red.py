@@ -44,7 +44,7 @@ def pedir(servicio: str, url: str, *, cabeceras: dict | None = None, datos: byte
     """Los mensajes de error nunca incluyen la dirección: puede llevar la clave."""
     peticion = urllib.request.Request(url, data=datos, method=metodo,
                                       headers={"User-Agent": AGENTE, "Accept-Encoding": "gzip", **(cabeceras or {})})
-    for intento in (1, 2):
+    for intento in (1, 2, 3):
         _respetar_ritmo(servicio, pausa)
         try:
             with urllib.request.urlopen(peticion, timeout=espera) as r:
@@ -53,18 +53,18 @@ def pedir(servicio: str, url: str, *, cabeceras: dict | None = None, datos: byte
                 raise ErrorFuente(f"{servicio} envió una respuesta demasiado grande.")
             return gzip.decompress(cuerpo) if cuerpo[:2] == b"\x1f\x8b" else cuerpo
         except urllib.error.HTTPError as e:
-            if e.code == 429 and intento == 1:
+            if e.code in (429, 503) and intento < 3:  # MusicBrainz avisa con 503
                 try:
-                    pausa_pedida = float(e.headers.get("Retry-After") or 3)
+                    pausa_pedida = float(e.headers.get("Retry-After") or 2 * intento)
                 except ValueError:
-                    pausa_pedida = 3
+                    pausa_pedida = 2 * intento
                 if pausa_pedida <= 15:
                     time.sleep(pausa_pedida)
                     continue
             if e.code in (401, 403):
                 raise ErrorFuente(f"{servicio} no acepta la clave. Revísala en Ajustes.", e.code) from None
-            if e.code == 429:
-                raise ErrorFuente(f"{servicio} pide ir más despacio; prueba dentro de un rato.", 429) from None
+            if e.code in (429, 503):
+                raise ErrorFuente(f"{servicio} está saturado o pide ir más despacio; prueba dentro de un rato.", e.code) from None
             try:
                 cuerpo = e.read(4000).decode("utf-8", "replace")
             except OSError:

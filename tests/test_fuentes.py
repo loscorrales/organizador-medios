@@ -167,7 +167,7 @@ def test_red_errores_sin_claves_y_reintento(monkeypatch):
     def abrir(peticion, timeout):
         intentos.append(peticion.full_url)
         if len(intentos) == 1:
-            raise urllib.error.HTTPError(peticion.full_url, 429, "x", {"Retry-After": "0"}, io.BytesIO())
+            raise urllib.error.HTTPError(peticion.full_url, 503, "x", {"Retry-After": "0"}, io.BytesIO())
         return Respuesta(gzip.compress(b"{}"))
     monkeypatch.setattr(red.urllib.request, "urlopen", abrir)
     assert red.pedir("X", "http://x/?clave=SECRETA") == b"{}" and len(intentos) == 2
