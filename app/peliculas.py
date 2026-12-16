@@ -163,17 +163,18 @@ class Peliculas:
         media = {**antes["media"], "segundos": antes["minutos"] * 60} if antes and antes["minutos"] else mediainfo.leer(ruta)
         info = analizar(os.path.basename(ruta), os.path.basename(os.path.dirname(ruta)))
         real = media["segundos"] / 60 if media.get("segundos") else None
-        datos = {"media": {c: media.get(c) for c in ("resolucion", "codec_video", "hdr", "codec_audio", "canales", "atmos", "idiomas_audio")},
-                 "minutos": real and round(real), "descarga": os.path.basename(descarga), "titulo": info.titulo, "anio": info.anio,
+        datos = {"media": {c: media.get(c) for c in ("resolucion", "codec_video", "hdr", "codec_audio", "canales", "atmos", "idiomas_audio", "idiomas_subtitulos")},
+                 "minutos": real and round(real), "descarga": os.path.basename(descarga), "leida": bool(media), "titulo": info.titulo, "anio": info.anio,
                  "id": None, "oficial": None, "propuesta": None, "motivo": ""}
         if antes:
+            datos["leida"] = antes.get("leida", True)
             datos.update({c: antes[c] for c in ("tracker", "mejor", "cotejado") if c in antes})
         etiqueta = str((media.get("etiquetas") or {}).get("titulo") or "")[:300]
         c = tmdb.identificar(info)
         if not c or c.confianza < int(self.motor.config.get("confianza_minima", 75)):
             return datos
         d = tmdb.detalle("pelicula", c.id)
-        datos.update(id=c.id, titulo=d["titulo"], anio=d["anio"], oficial=d["minutos"])
+        datos.update(id=c.id, titulo=d["titulo"], anio=d["anio"], oficial=d["minutos"], saga=d.get("saga"))
         self._juzgar(datos, real, d, descarga, etiqueta)
         return datos
 
@@ -310,15 +311,15 @@ class Peliculas:
         return not c["dudosa"], not idiomas or idioma in idiomas, resolucion, bool(m.get("hdr")), c["tamano"]
 
     def dejar(self, clave: str) -> None:
-        if not clave.startswith(("n:", "v:", "r:", "c:", "d:")) or len(clave) > 300:
+        if not clave.startswith(("n:", "v:", "r:", "c:", "d:", "s:", "i:", "o:", "t:", "e:")) or len(clave) > 300:
             raise operaciones.ErrorOperacion("Petición no válida.")
         self.ignorar.add(clave)
         self._guardar()
 
     # ---- renombrar -------------------------------------------------------
-    def _conocida(self, ruta: str) -> dict:
+    def _conocida(self, ruta: str, conocidos: dict | None = None) -> dict:
         from .motor import dentro_de_raices
-        a = self.archivos.get(ruta)
+        a = (self.archivos if conocidos is None else conocidos).get(ruta)
         if not a or os.path.islink(ruta) or not os.path.isfile(ruta) or not dentro_de_raices(os.path.realpath(ruta)):
             raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a analizar.")
         return a
@@ -364,7 +365,7 @@ class Peliculas:
         real = a["minutos"]
         self.archivos.pop(ruta)
         self.archivos[nueva] = {**a, "id": d["id"], "titulo": d["titulo"], "anio": d["anio"], "oficial": d["minutos"],
-                                "propuesta": None, "motivo": ""}
+                                "saga": d.get("saga"), "propuesta": None, "motivo": ""}
         for c in ("confirmado", "tracker", "mejor", "cotejado"):
             self.archivos[nueva].pop(c, None)
         if not a.get("confirmado") and encaja(real, d["minutos"]) is False:
@@ -463,13 +464,17 @@ class Peliculas:
         if hechas and self.motor.config.get("aviso_torrents", True):
             self.motor.novedades.enviar(html.escape(f"🧹 Versiones: {texto}"))
 
-    def _quitar_una(self, conservar: str, sobra: str) -> int:
-        """Devuelve lo que libera ya: 0 si va a la papelera y -1 si un torrent la sigue usando desde Descargas."""
-        a = self._conocida(sobra)
-        self._conocida(conservar)
-        if os.path.samefile(conservar, sobra):
-            raise operaciones.ErrorOperacion("es el mismo archivo con dos nombres; no ocupa más.")
-        otros = [r for r in self.archivos if r != sobra and os.path.isfile(r) and os.path.samefile(r, sobra)]    # más nombres suyos
+    def _quitar_una(self, conservar: str | None, sobra: str, conocidos: dict | None = None, motivo: str = "Versiones") -> int:
+        """Devuelve lo que libera ya: 0 si va a la papelera y -1 si un torrent la sigue usando desde Descargas.
+
+        `conservar`: la que queda en su lugar, si la hay. `conocidos`: {ruta: {tamano}} si no son películas."""
+        conocidos = self.archivos if conocidos is None else conocidos
+        a = self._conocida(sobra, conocidos)
+        if conservar:
+            self._conocida(conservar, conocidos)
+            if os.path.samefile(conservar, sobra):
+                raise operaciones.ErrorOperacion("es el mismo archivo con dos nombres; no ocupa más.")
+        otros = [r for r in conocidos if r != sobra and os.path.isfile(r) and os.path.samefile(r, sobra)]    # más nombres suyos
         if self.compartida_ahi([sobra, *otros]):
             raise operaciones.ErrorOperacion("un torrent la comparte desde esa misma carpeta; no se ha tocado.")
         with self.motor._lock:
@@ -487,20 +492,22 @@ class Peliculas:
             elif en_uso:
                 os.remove(sobra)                     # en Descargas sigue el mismo archivo, con su otro nombre
             else:
-                libre = self.motor.papelera.tirar(sobra, "Versiones")
+                libre = self.motor.papelera.tirar(sobra, motivo)
             for r in otros:
                 os.remove(r)
-                self.archivos.pop(r, None)
-                self.motor.historial.cambiar_destino(r, conservar)
+                conocidos.pop(r, None)
+                if conservar:
+                    self.motor.historial.cambiar_destino(r, conservar)
             carpeta = os.path.dirname(sobra)
-            if carpeta != os.path.dirname(conservar) and not any(os.path.splitext(n)[1].lower() in EXT_VIDEO for n in os.listdir(carpeta)) \
+            if (not conservar or carpeta != os.path.dirname(conservar)) and not any(os.path.splitext(n)[1].lower() in EXT_VIDEO for n in os.listdir(carpeta)) \
                     and analizar(os.path.basename(carpeta)).anio:
                 for s in operaciones.acompanantes(sobra):
                     if not self.motor.repetidos._enlaces_a(s):
-                        os.remove(s)
+                        self.motor.papelera.tirar(s, motivo)
                 operaciones.borrar_vacias(carpeta, os.path.dirname(carpeta))
-            self.motor.historial.cambiar_destino(sobra, conservar)
-        self.archivos.pop(sobra, None)
+            if conservar:
+                self.motor.historial.cambiar_destino(sobra, conservar)
+        conocidos.pop(sobra, None)
         return -1 if enlaces or en_uso else libre
 
     # ---- tracker ---------------------------------------------------------

@@ -133,4 +133,5 @@ class Papelera:
 
     def caducar(self, ahora: float) -> None:
         if self.dias and (n := self.vaciar(antes_de=ahora - self.dias * 86400)):
+            self.motor.resumen.apuntar_vaciado(n)
             log.info("Papelera: %.1f GB liberados", n / 1e9)

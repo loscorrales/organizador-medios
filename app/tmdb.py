@@ -86,8 +86,21 @@ class TMDB(Fuente):
                 "imdb_id": imdb, "sinopsis": r.get("overview"), "nota": r.get("vote_average") or None,
                 "minutos": r.get("runtime") or None, "genero": generos[0] if generos else None,
                 "coleccion": (r.get("belongs_to_collection") or {}).get("name"),
+                "saga": (r.get("belongs_to_collection") or {}).get("id"),
                 "anime": tipo == "serie" and r.get("original_language") == "ja"
                 and any(g.get("id") == ANIMACION for g in r.get("genres") or [])}
+
+    def coleccion(self, id_: int) -> dict:
+        """{nombre, partes: [{id, titulo, anio, fecha}]} de una saga, por orden de estreno."""
+        r = self._get(f"/collection/{int(id_)}")
+        partes = [{"id": p.get("id"), "titulo": p.get("title") or p.get("original_title") or "", "anio": anio_de(p.get("release_date")),
+                   "fecha": p.get("release_date") or ""} for p in r.get("parts") or []]
+        return {"nombre": r.get("name") or "", "partes": sorted(partes, key=lambda p: p["fecha"] or "9999")}
+
+    def temporadas(self, id_) -> list[dict]:
+        """[{temporada, episodios, fecha}], sin los especiales."""
+        return [{"temporada": t["season_number"], "episodios": t.get("episode_count") or 0, "fecha": t.get("air_date") or ""}
+                for t in self._get(f"/tv/{int(id_)}").get("seasons") or [] if t.get("season_number")]
 
     def _temporada(self, id_, temporada: int) -> list[dict]:
         return [{

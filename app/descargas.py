@@ -70,6 +70,8 @@ class Torrent:
         self.tracker = "" if not dichas else "bien" if "Success" in dichas else \
             "borrado" if all(_BORRADO.search(r) for r in dichas) else "error"
         self.tracker_texto = "" if self.tracker in ("", "bien") else dichas[0]
+        semillas = [int(x.get("seeds") or 0) for x in extra.get("tracker") or [] if isinstance(x.get("seeds"), int)]
+        self.semillas = max([n for n in semillas if n >= 0], default=None)      # None: el tracker no lo dice
         self.sin_lista = not self.archivos       # con un error, Download Station no dice qué archivos tiene
         self.repetido = "duplicate" in self.error
         if self.sin_lista:
@@ -88,7 +90,7 @@ class Torrent:
     def a_dict(self) -> dict:
         return {"tracker": self.tracker, "tracker_texto": self.tracker_texto, "id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
                 "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
-                "compartido": self.compartido, "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
+                "compartido": self.compartido, "semillas": self.semillas, "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
 
 
 class DownloadStation(ClienteJSON):

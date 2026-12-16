@@ -162,6 +162,29 @@ class Plex(ClienteJSON):
                     return self._ficha(m, tipo)
         return None
 
+    def _paginas(self, ruta: str, params: dict, maximo: int = 60):
+        """Recorre un listado largo de 500 en 500."""
+        for i in range(maximo):
+            c = (self._servidor(ruta, {**params, "X-Plex-Container-Start": i * 500, "X-Plex-Container-Size": 500}) or {}).get("MediaContainer") or {}
+            lista = c.get("Metadata") or []
+            yield from lista
+            if len(lista) < 500:
+                return
+
+    def sin_ver(self, antes_de: float) -> list[dict]:
+        """Películas añadidas antes de esa fecha que no ha visto nadie de la casa: [{titulo, anio, desde, archivos}]."""
+        vistas = {str(h.get("ratingKey")) for h in self._paginas("/status/sessions/history/all", {"sort": "viewedAt:desc"})}
+        salida = []
+        for b in self.bibliotecas():
+            if b["tipo"] != "movie":
+                continue
+            for m in self._paginas(f"/library/sections/{b['id']}/all", {"type": 1}):
+                if m.get("viewCount") or m.get("viewOffset") or str(m.get("ratingKey")) in vistas or not 0 < int(m.get("addedAt") or 0) < antes_de:
+                    continue
+                archivos = [(os.path.basename(p.get("file") or ""), int(p.get("size") or 0)) for x in m.get("Media") or [] for p in x.get("Part") or []]
+                salida.append({"titulo": m.get("title") or "", "anio": m.get("year"), "desde": int(m["addedAt"]), "archivos": archivos})
+        return salida
+
     @staticmethod
     def _ficha(m: dict, tipo: str) -> dict:
         detalle = {"sinopsis": m.get("summary"), "nota": m.get("audienceRating") or m.get("rating")}
