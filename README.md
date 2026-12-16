@@ -1,109 +1,185 @@
 # Organizador de medios
 
-Ordena tus descargas para Plex, como FileBot, pero en castellano, con una web
-sencilla y con las programaciones dentro del propio contenedor.
+[![Imagen Docker](https://github.com/loscorrales/organizador-medios/actions/workflows/docker.yml/badge.svg)](https://github.com/loscorrales/organizador-medios/actions/workflows/docker.yml)
 
-- **Vista previa antes de tocar nada**: ves el nombre original y cómo quedará,
-  con el póster y lo seguro que está de haber acertado. Puedes corregir a mano.
-- **Elige qué hacer con cada tarea**: mover, mover y dejar acceso directo
-  (como FileBot), enlace duro (no ocupa el doble y el torrent sigue
-  compartiendo), copiar o acceso directo en la biblioteca.
-- **Programaciones**: solo cuando lo pidas, vigilando la carpeta cada X
-  minutos u horas, o a una hora fija (con días de la semana).
-- **Seguro por defecto**: contraseña en la web, solo toca las carpetas que
-  montes, no mueve lo dudoso por su cuenta y espera a que las descargas
-  terminen.
-- **Historial con «Deshacer»** para cualquier movimiento.
-- **Avisos por Telegram** y **actualización automática de Plex**.
-- **Tú eliges los nombres** con formatos como los de FileBot, plantillas listas
-  para Plex y Jellyfin y ejemplos al momento.
-- **Varias fuentes, todas opcionales** salvo la que elijas: TMDB, TheTVDB,
-  AniDB, TVmaze, OMDb, AcoustID y MusicBrainz.
-- **Anime y música**, cada uno a su carpeta, y **subtítulos** de OpenSubtitles.
-- **MediaInfo**: resolución, códecs, HDR e idiomas reales del archivo.
-- Entiende los nombres de los trackers españoles (`[Cap.205]`,
-  `Temporada 2 Capítulo 5`, `3x12`…). Mueve también los subtítulos.
+Servicio autoalojado que identifica, renombra y clasifica descargas para Plex,
+Jellyfin o Emby **sin interrumpir los torrents**. Alternativa a FileBot con
+interfaz web en castellano, tareas programadas e integración con Synology
+Download Station.
 
-Solo Python 3 estándar, más MediaInfo y `fpcalc` incluidos en la imagen. La imagen se publica en
-`ghcr.io/loscorrales/organizador-medios`.
+![Inicio](docs/inicio.png)
 
-## Instalación (Portainer)
+## Características
 
-1. Crea un stack con el contenido de [`docker-compose.yml`](docker-compose.yml)
-   y ajusta los discos que montas. **Monta cada disco con la misma ruta dentro
-   y fuera** (`/volume5/Disco5:/volume5/Disco5`).
-2. Abre `http://IP-del-NAS:8765`, elige una contraseña y entra.
-3. En **Ajustes** pon tu clave de TMDB (gratis en
-   [themoviedb.org](https://www.themoviedb.org/settings/api)) y, si quieres,
-   Telegram y Plex. Cada uno tiene un botón «Probar».
-4. Crea una **tarea**: origen (Descargas), destinos (Películas, Películas 4K,
-   Series, Anime, Música), qué hacer y cuándo. Pulsa «Ver qué haría» para comprobarlo antes.
+| Área | Qué hace |
+|---|---|
+| **Identificación** | TMDB por defecto; TheTVDB, AniDB, TVmaze y OMDb opcionales. Puntúa cada coincidencia y solo procesa las que superan un umbral |
+| **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
+| **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
+| **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
+| **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
+| **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
+| **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
+| **Historial** | Todas las operaciones se pueden deshacer |
 
-## Fuentes
+Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
 
-| Fuente | Para | ¿Clave? | Notas |
+## Instalación
+
+Requisitos: Docker con Compose, o Portainer.
+
+**1.** Crea un *stack* con este contenido y cambia `user` y la ruta del disco:
+
+```yaml
+services:
+  organizador-medios:
+    image: ghcr.io/loscorrales/organizador-medios:latest
+    container_name: organizador-medios
+    restart: unless-stopped
+    user: "1026:100"
+    ports:
+      - "8765:8765"
+    volumes:
+      - organizador-config:/config
+      - /volume5/Disco5:/volume5/Disco5
+
+volumes:
+  organizador-config:
+```
+
+**2.** Abre `http://IP-DEL-NAS:8765` y crea la contraseña.
+
+**3.** En **Ajustes** conecta TMDB y, si los usas, Download Station, Plex y
+Telegram. Después crea una tarea y comprueba el resultado con «Ver qué haría».
+
+[`docker-compose.yml`](docker-compose.yml) contiene la versión recomendada, que
+además restringe los privilegios del contenedor.
+
+### Volúmenes
+
+El formato es `ruta_en_el_host:ruta_en_el_contenedor`. **Las dos rutas deben
+coincidir**; `/volume5/Disco5:/volume5/Disco5` no es una errata. Un enlace
+simbólico guarda una ruta como texto, y Download Station y Plex la resuelven
+fuera del contenedor: si no coincide, el enlace queda roto.
+
+Monta el disco o la carpeta compartida completa, no subcarpetas por separado.
+Cada montaje cuenta como un sistema de archivos distinto y entre ellos no se
+pueden crear enlaces duros.
+
+### Usuario
+
+`user` es el `PUID:PGID` propietario de los archivos. Se obtiene ejecutando
+`id` en el NAS y debe tener permiso de escritura en Descargas y en la biblioteca.
+
+### Variables de entorno
+
+| Variable | Valor por defecto | Descripción |
+|---|---|---|
+| `PUERTO` | `8765` | Puerto de escucha |
+| `TZ` | `Europe/Madrid` | Zona horaria de las programaciones |
+| `RAICES` | `/volume*` montados | Rutas permitidas, separadas por comas |
+| `CONFIG_DIR` | `/config` | Ajustes, historial y caché |
+
+### Actualización
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+En Portainer: *Stack → Editor → Update the stack*, con *Re-pull image*. Los
+ajustes y el historial se conservan en el volumen `organizador-config`.
+
+## Cómo se protege el seeding
+
+Un cliente BitTorrent comparte mientras encuentre cada archivo en su ruta
+original y con el mismo contenido.
+
+| Modo | Descargas | Espacio | Requisito |
 |---|---|---|---|
-| TMDB | Películas, series, anime | Gratis | Predeterminada. Títulos en castellano |
-| TheTVDB | Series, anime, películas | Sí, a veces con PIN | Orden de emisión, DVD o absoluto |
-| AniDB | Anime | No; cliente propio para los títulos de episodio | Numeración absoluta. Se guarda en disco para no abusar |
-| TVmaze | Series | No | Títulos en inglés |
-| OMDb | Películas, series | Gratis | Datos de IMDb, en inglés |
-| AcoustID + MusicBrainz | Música | AcoustID, gratis | Reconoce la canción por el sonido. Sin clave, busca por artista y título |
-| OpenSubtitles | Subtítulos | Gratis | Por el hash del vídeo, para que vayan sincronizados |
+| **Enlace duro** (recomendado) | Archivo normal, mismo inodo | ×1 | Mismo sistema de archivos |
+| **Enlace simbólico** | Puntero a la biblioteca | ×1 | Rutas coincidentes |
+| **Copia** | Archivo original | ×2 | — |
+| **Mover** | Nada | ×1 | El torrent deja de compartirse |
 
-Se eligen en **Ajustes**, por separado para películas, series, anime y música.
-«Probar en las demás fuentes» usa el resto como respaldo.
+Si no se puede crear un enlace duro, la tarea aplica la alternativa elegida:
+mover dejando un enlace simbólico, copiar o no hacer nada.
+
+Garantías de cada operación:
+
+- El enlace se crea con un nombre temporal y sustituye al original de forma
+  atómica. Si falla, la operación se revierte.
+- Al terminar se comprueba que el archivo se puede leer desde su ruta original y
+  conserva su tamaño.
+- Los subtítulos incluidos en el torrent reciben el mismo tratamiento que el vídeo.
+- Las copias se escriben como `.parcial`, se verifican y se renombran al final.
+
+Con Download Station conectado, además:
+
+- Se omiten los torrents que se están descargando o verificando.
+- En modo «Mover», los archivos que pertenecen a un torrent se enlazan.
+- Cada 10 minutos se revisan los torrents, se reparan los enlaces rotos y se
+  reanudan los que muestran un error. Si alguno deja de compartir, se avisa.
+
+### Rescatar torrents sin archivo
+
+**Torrents → Con problemas** muestra los que han perdido su archivo. El archivo
+se localiza en la biblioteca por su **tamaño exacto en bytes**, se enlaza en la
+ruta original y se reanuda el torrent, que Download Station verifica antes de
+compartir. Si hay varios candidatos, decides tú. No se borra ni se mueve nada.
+
+### Conexión con Download Station
+
+Usa la cuenta de DSM con la que añades los torrents: cada usuario ve solo los
+suyos. Admite verificación en dos pasos; el código se pide una única vez.
 
 ## Formatos de nombre
 
-En **Nombres** hay plantillas y un campo libre para cada tipo:
+| Plantilla | Resultado |
+|---|---|
+| `{ny}/{ny}{' - '+vf}` | `Dune (2021)/Dune (2021) - 2160p.mkv` |
+| `{n}/Season {s}/{n} - {sxe}{' - '+t}` | `Dark/Season 1/Dark - 1x02 - Mentiras.mkv` |
+| `{n}/{n} - {absoluto.pad(3) ?: s00e00}` | `One Piece/One Piece - 1085.mkv` |
+| `{n}/{album}{' ('+y+')'}/{pi.pad(2)+' - '}{t}` | `Triana/El patio (1975)/01 - Abre la puerta.flac` |
 
-```
-{ny}/{ny}{' - '+vf}                                   Dune (2021)/Dune (2021) - 2160p.mkv
-{n}/Season {s}/{n} - {sxe}{' - '+t}                   Friends/Season 3/Friends - 3x12 - ….mkv
-{n}/{n} - {absoluto.pad(3) ?: s00e00}{' - '+t}        One Piece/One Piece - 1085 - ….mkv
-{n}/{album}{' ('+y+')'}/{pi.pad(2)+' - '}{t}          Triana/El patio (1975)/01 - ….flac
-```
+- `/` separa carpetas. La extensión se añade automáticamente.
+- Si falta una variable, se omite el bloque `{…}` completo.
+- `a ?: b` devuelve `b` cuando `a` no tiene valor.
+- Funciones: `pad`, `upper`, `lower`, `upperInitial`, `space`, `replace`, `ascii`,
+  `truncate`, `take`, `acronym` y `sortName`.
 
-- `/` separa carpetas y la extensión se añade sola.
-- Si falta un dato, desaparecen sus llaves enteras: `{' - '+vf}` no deja un
-  guion suelto.
-- `a ?: b` usa `b` cuando no hay `a`.
-- Funciones: `pad`, `upper`, `lower`, `upperInitial`, `space`, `replace`,
-  `ascii`, `truncate`, `take`, `acronym`, `sortName`.
-- Valen los nombres habituales de FileBot (`{n}`, `{y}`, `{t}`, `{s00e00}`,
-  `{vf}`, `{vc}`, `{ac}`…), pero no su código Groovy.
+La lista completa de variables está en **Ajustes → Nombres**. Se admiten las
+habituales de FileBot, pero no expresiones Groovy.
 
-Al actualizar desde la versión 1 los nombres siguen saliendo igual.
+## Seguridad
 
-### Sobre los enlaces duros
+- El proceso no se ejecuta como root y solo accede a los volúmenes montados. Las
+  rutas se resuelven antes de operar para impedir que un enlace salga de ellos.
+- Contraseña con PBKDF2-SHA256 (600 000 iteraciones), límite de intentos y
+  cookie de sesión `HttpOnly` y `SameSite=Strict`.
+- Las credenciales se guardan en `/config/ajustes.json` con permisos `0600`, sin
+  cifrar. La web nunca las muestra.
+- Pensado para la red local. Para acceder desde fuera, usa una VPN o un proxy
+  inverso con HTTPS.
+- La imagen se reconstruye cada semana con los parches del sistema base.
 
-Solo funcionan si el origen y el destino están **en el mismo disco** y dentro
-del **mismo montaje** del contenedor. Por eso conviene montar el disco entero
-(`/volume5/Disco5`) y no subcarpetas sueltas. Si no es posible, activa «Si el
-enlace duro no es posible» puedes copiar, o mover dejando un acceso directo.
+## Solución de problemas
 
-### Seguir compartiendo en Download Station
+| Síntoma | Causa y solución |
+|---|---|
+| «Sin permisos» | `user` no coincide con el propietario de las carpetas |
+| El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
+| Torrent finalizado que no comparte | **Torrents → Con problemas**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
+| No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
+| Plex no acepta el token | **Ajustes → Plex → Conectar** |
 
-- **Enlace duro** es lo más fiable: el cliente ve un archivo normal.
-- **Mover y dejar acceso directo** nunca deja Descargas sin el archivo: si no
-  puede crear el acceso directo, no mueve nada.
-- **Historial → Revisar torrents** encuentra accesos directos rotos o perdidos
-  (también los de FileBot), los repara y los cambia por enlaces duros cuando
-  se puede. Después, pulsa «Reanudar» en Download Station.
-
-## Variables
-
-| Variable | Por defecto | Para qué |
-|---|---|---|
-| `PUERTO` | `8765` | Puerto de la web |
-| `CONFIG_DIR` | `/config` | Ajustes (`ajustes.json`) e historial (`historial.db`) |
-| `RAICES` | los `/volume*` montados | Carpetas que se pueden tocar, separadas por comas |
-| `TZ` | `Europe/Madrid` | Zona horaria de las programaciones |
+El registro está en **Ajustes → Registro** y en `docker logs organizador-medios`.
 
 ## Desarrollo
 
-```bash
-python -m pytest -q          # pruebas
+```sh
+pip install pytest && python -m pytest -q
 CONFIG_DIR=./config RAICES=/ruta/de/pruebas python -m app
 ```
+
+Cada cambio se prueba en GitHub Actions arrancando la imagen y creando enlaces
+reales, en el mismo disco y entre discos distintos, antes de publicarla.

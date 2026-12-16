@@ -42,7 +42,10 @@ def main() -> None:
     except KeyboardInterrupt:
         log.info("Parando…")
     finally:
+        # Se termina el archivo que esté a medias; los siguientes quedan para otra vez.
+        motor.parando.set()
         planificador.parar()
+        motor._lock.acquire(timeout=8)
         servidor.server_close()
 
 

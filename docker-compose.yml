@@ -1,23 +1,29 @@
-# Ejemplo para el NAS (stack de Portainer).
-# Monta cada disco con LA MISMA ruta dentro y fuera del contenedor: así las
-# rutas que ves en la web son las del NAS, los accesos directos funcionan y
-# los enlaces duros son posibles dentro de cada disco.
 services:
   organizador-medios:
     image: ghcr.io/loscorrales/organizador-medios:latest
-    pull_policy: always
     container_name: organizador-medios
     restart: unless-stopped
-    user: "1026:100"            # el mismo usuario que Plex y FileBot
+    user: "1026:100"                      # PUID:PGID del dueño de tus carpetas (orden «id» en el NAS)
     ports:
       - "8765:8765"
     environment:
-      - TZ=Europe/Madrid
+      TZ: Europe/Madrid
     volumes:
-      - organizador-config:/config  # ajustes, historial y datos de AniDB
-      - /volume1/Disco1:/volume1/Disco1
-      - /volume4/Disco4:/volume4/Disco4
+      - organizador-config:/config        # ajustes e historial
+      # RUTA_EN_EL_NAS:RUTA_EN_EL_CONTENEDOR. Deben ser iguales (no es un error):
+      # así los accesos directos sirven también para Download Station y Plex.
       - /volume5/Disco5:/volume5/Disco5
+      # ¿Más discos? Una línea por cada uno:
+      # - /volume1/Disco1:/volume1/Disco1
+
+    # Aislamiento: sin privilegios y con el sistema del contenedor en solo lectura.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    logging:
+      options: { max-size: 5m, max-file: "2" }
 
 volumes:
   organizador-config:

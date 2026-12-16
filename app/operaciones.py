@@ -26,6 +26,7 @@ CARATULAS = {"cover", "folder", "front", "album", "portada", "caratula"}
 # Errores que significan «aquí no se puede hacer un enlace duro».
 SIN_ENLACE_DURO = {errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK}
 MAX_RESTO = 20 * 1024 * 1024
+RESERVA = 512 * 1024 * 1024      # no se llena el disco hasta el final
 
 
 class ErrorOperacion(Exception):
@@ -108,6 +109,34 @@ def sustituir_por_enlace(origen: str, destino: str, duro: bool) -> None:
             os.remove(temporal)
 
 
+def copiar_seguro(origen: str, destino: str) -> None:
+    """Copia a un nombre provisional y lo cambia al final: nunca queda un vídeo a medias con su nombre bueno."""
+    tamano = os.path.getsize(origen)
+    if shutil.disk_usage(os.path.dirname(destino)).free < tamano + RESERVA:
+        raise OSError(errno.ENOSPC, "no queda espacio")
+    parcial = destino + ".parcial"
+    try:
+        shutil.copy2(origen, parcial)
+        with open(parcial, "rb") as f:
+            os.fsync(f.fileno())
+        if os.path.getsize(parcial) != tamano or os.path.getsize(origen) != tamano:
+            raise OSError(errno.EIO, "la copia no coincide con el original")
+        os.rename(parcial, destino)
+    finally:
+        if os.path.lexists(parcial):
+            os.remove(parcial)
+
+
+def _mover(origen: str, destino: str) -> None:
+    try:
+        os.rename(origen, destino)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        copiar_seguro(origen, destino)
+        os.remove(origen)
+
+
 def _mover_y_enlazar(origen: str, destino: str) -> None:
     """Primero el archivo en la biblioteca, luego el enlace. Si algo falla, todo queda como estaba."""
     renombrado = False
@@ -122,13 +151,7 @@ def _mover_y_enlazar(origen: str, destino: str) -> None:
         except OSError as e2:
             if e2.errno != errno.EXDEV:
                 raise
-            parcial = destino + ".parcial"
-            try:
-                shutil.copy2(origen, parcial)
-                os.rename(parcial, destino)
-            finally:
-                if os.path.lexists(parcial):
-                    os.remove(parcial)
+            copiar_seguro(origen, destino)
     try:
         sustituir_por_enlace(origen, destino, duro=False)
     except OSError as e:
@@ -158,7 +181,7 @@ def aplicar(origen: str, destino: str, modo: str, si_no_enlace: str = "error") -
         raise _explicar(e, "crear la carpeta de destino") from e
     try:
         if modo == "mover":
-            shutil.move(origen, destino)
+            _mover(origen, destino)
             return modo
         if modo == "mover_y_enlazar":
             _mover_y_enlazar(origen, destino)
@@ -173,23 +196,56 @@ def aplicar(origen: str, destino: str, modo: str, si_no_enlace: str = "error") -
                 if si_no_enlace == "mover_y_enlazar":
                     _mover_y_enlazar(origen, destino)
                     return "mover_y_enlazar"
-                shutil.copy2(origen, destino)
+                copiar_seguro(origen, destino)
                 return "copiar"
         if modo == "copiar":
-            shutil.copy2(origen, destino)
+            copiar_seguro(origen, destino)
             return modo
         os.symlink(os.path.abspath(origen), destino)
         return modo
     except ErrorOperacion:
         raise
     except OSError as e:
-        if modo == "copiar" or (modo == "enlace_duro" and si_no_enlace == "copiar"):
+        raise _explicar(e, "completar la operación") from e
+
+
+def comprobar_descarga(origen: str, tamano: int) -> bool:
+    """El cliente de torrents sigue encontrando el archivo entero en su sitio."""
+    try:
+        with open(origen, "rb") as f:
+            f.read(1)
+        return os.path.getsize(origen) == tamano
+    except OSError:
+        return False
+
+
+def ocupa_doble(origen: str, destino: str) -> bool | None:
+    """None si ya no están los dos."""
+    try:
+        return not os.path.samefile(origen, destino)
+    except OSError:
+        return None
+
+
+def admite_enlace(origen: str, destino: str) -> bool | None:
+    """Prueba de verdad si entre dos carpetas se puede hacer un enlace duro. None si no se puede saber."""
+    if not (os.path.isdir(origen) and os.path.isdir(destino)):
+        return None
+    nombre = f".organizador-{uuid.uuid4().hex[:8]}"
+    a, b = os.path.join(origen, nombre), os.path.join(destino, nombre)
+    try:
+        with open(a, "xb"):
+            pass
+        os.link(a, b)
+        return True
+    except OSError as e:
+        return False if e.errno in SIN_ENLACE_DURO else None
+    finally:
+        for r in (a, b):
             try:
-                if os.path.exists(destino):
-                    os.remove(destino)  # no dejar copias a medias
+                os.remove(r)
             except OSError:
                 pass
-        raise _explicar(e, "completar la operación") from e
 
 
 def borrar_vacias(carpeta: str, limite: str | None) -> None:
@@ -250,7 +306,7 @@ def deshacer(origen: str, destino: str, modo: str, raiz_destino: str | None = No
             raise ErrorOperacion("Ya hay otro archivo en la ruta original.")
         os.makedirs(os.path.dirname(origen), exist_ok=True)
         try:
-            shutil.move(destino, origen)
+            _mover(destino, origen)
         except OSError as e:
             raise _explicar(e, "devolver el archivo") from e
     elif modo in ("enlace_duro", "copiar"):

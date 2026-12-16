@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 
-ITERACIONES = 240_000
+ITERACIONES = 600_000
 DURACION_SESION = 30 * 24 * 3600
 
 
@@ -31,10 +31,13 @@ class Sesiones:
         self._sesiones: dict[str, float] = {}
         self._fallos: dict[str, list[float]] = {}
         self._lock = threading.Lock()
+        self.turno = threading.Semaphore(2)   # comprobar contraseñas es costoso a propósito
 
     def crear(self) -> str:
         token = secrets.token_urlsafe(32)
         with self._lock:
+            ahora = time.time()
+            self._sesiones = {t: c for t, c in self._sesiones.items() if c > ahora}
             self._sesiones[token] = time.time() + DURACION_SESION
         return token
 
@@ -60,9 +63,9 @@ class Sesiones:
         """Tras 5 intentos fallidos en 10 minutos, espera."""
         ahora = time.time()
         with self._lock:
-            recientes = [t for t in self._fallos.get(ip, []) if ahora - t < 600]
-            self._fallos[ip] = recientes
-            return len(recientes) >= 5
+            self._fallos = {i: r for i, f in self._fallos.items() if (r := [t for t in f if ahora - t < 600])}
+            # También en conjunto, por si prueban desde muchas direcciones.
+            return len(self._fallos.get(ip, [])) >= 5 or sum(map(len, self._fallos.values())) >= 50
 
     def fallo(self, ip: str) -> None:
         with self._lock:

@@ -1,24 +1,21 @@
-FROM python:3.13-slim
+FROM python:3.13-alpine
 
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    CONFIG_DIR=/config \
-    PUERTO=8765 \
-    TZ=Europe/Madrid
-
-# mediainfo: resolución y códecs. libchromaprint-tools (fpcalc): huella de audio.
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata mediainfo libchromaprint-tools \
-    && rm -rf /var/lib/apt/lists/* \
+# tzdata: horas locales. mediainfo: resolución y códecs. chromaprint (fpcalc): huella de audio.
+RUN apk upgrade --no-cache && apk add --no-cache tzdata mediainfo chromaprint \
+    && rm -rf /usr/local/lib/python3.13/site-packages/pip* /usr/local/lib/python3.13/ensurepip /usr/local/bin/pip* \
     && mkdir -p /config && chmod 777 /config
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CONFIG_DIR=/config PUERTO=8765 TZ=Europe/Madrid
 
 WORKDIR /opt/organizador
 COPY app ./app
+RUN python -m compileall -q app
 
-# Por defecto no se ejecuta como root; en el NAS se fija con «user: "1026:100"».
+# Nunca se ejecuta como root; en el NAS se fija el usuario con «user:».
 USER 1000:1000
 EXPOSE 8765
 VOLUME ["/config"]
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \
-  CMD python -c "import urllib.request,os;urllib.request.urlopen('http://127.0.0.1:%s/api/estado' % os.environ.get('PUERTO','8765'))" || exit 1
+  CMD wget -qO /dev/null "http://127.0.0.1:${PUERTO}/api/estado" || exit 1
 
 CMD ["python", "-m", "app"]

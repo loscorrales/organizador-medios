@@ -3,7 +3,9 @@
 set -euo pipefail
 imagen="$1"
 docker image inspect "$imagen" --format 'Tamaño: {{.Size}} bytes'
-docker run -d --name prueba --user 1026:100 -p 8765:8765 -v prueba-config:/config "$imagen"
+docker history "$imagen" --format '{{.Size}}\t{{.CreatedBy}}' | cut -c1-110
+docker run -d --name prueba --user 1026:100 -p 8765:8765 -v prueba-config:/config \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 384m "$imagen"
 trap 'docker logs prueba; docker rm -f prueba >/dev/null' EXIT
 for _ in $(seq 30); do curl -fs localhost:8765/api/estado && break; sleep 1; done
 curl -fs localhost:8765/ | grep -q Organizador
@@ -25,7 +27,7 @@ PY
 sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
 ffmpeg -loglevel error -f lavfi -i testsrc=s=1920x800:d=2 -f lavfi -i sine=d=2 -c:v libx265 -x265-params log-level=error \
   -c:a ac3 -ac 6 -metadata:s:a:0 language=spa /tmp/v.mkv
-docker cp /tmp/v.mkv prueba:/tmp/v.mkv
+docker exec -i prueba sh -c "cat > /tmp/v.mkv" < /tmp/v.mkv
 docker exec -i prueba python - <<'PY'
 from app import mediainfo
 d = mediainfo.leer("/tmp/v.mkv")
@@ -33,4 +35,31 @@ print(d)
 assert (d["resolucion"], d["codec_audio"], d["canales"], d["idiomas_audio"]) == ("1080p", "AC3", "5.1", ["ES"]), d
 assert d["codec_video"] in ("x265", "HEVC"), d
 PY
+# Enlaces de verdad: mismo disco (no ocupa el doble) y entre dos discos distintos.
+mkdir -p /tmp/medios/{Descargas,Peliculas} && head -c 300M /dev/urandom > /tmp/medios/Descargas/Dune.2021.1080p.mkv && sudo chown -R 1026:100 /tmp/medios
+docker run --rm -i --user 1026:100 -v /tmp/medios:/volume5/Disco5 --mount type=tmpfs,destination=/volume4,tmpfs-mode=1777 -e RAICES=/volume4,/volume5 \
+  "$imagen" python - <<'PY'
+import hashlib, os
+from app import operaciones as o
+D = "/volume5/Disco5/Descargas/Dune.2021.1080p.mkv"
+huella = lambda r: hashlib.file_digest(open(r, "rb"), "sha256").hexdigest()
+libre = lambda: os.statvfs("/volume5/Disco5").f_bavail * os.statvfs("/volume5/Disco5").f_frsize // 2**20
+antes, buena, n = libre(), huella(D), os.path.getsize(D)
+P = "/volume5/Disco5/Peliculas/Dune (2021)/Dune (2021).mkv"
+assert o.aplicar(D, P, "enlace_duro") == "enlace_duro"
+assert os.path.samefile(D, P) and antes - libre() < 20 and o.comprobar_descarga(D, n) and huella(D) == buena
+print("Enlace duro: correcto,", antes - libre(), "MB de más")
+o.deshacer(D, P, "enlace_duro")
+assert o.aplicar(D, P, "mover_y_enlazar") == "mover_y_enlazar" and os.path.islink(D) and huella(D) == buena
+print("Acceso directo:", os.readlink(D))
+o.deshacer(D, P, "mover_y_enlazar")
+Q = "/volume4/Dune (2021).mkv"
+assert o.admite_enlace("/volume5/Disco5/Descargas", "/volume4") is False
+assert o.aplicar(D, Q, "enlace_duro", "mover_y_enlazar") == "mover_y_enlazar" and os.readlink(D) == Q and huella(D) == buena
+o.deshacer(D, Q, "mover_y_enlazar")
+assert not os.path.islink(D) and huella(D) == buena
+print("Entre discos: correcto")
+PY
+docker stats --no-stream --format 'Memoria en reposo: {{.MemUsage}}' prueba
+test "$(docker inspect -f '{{.State.Health.Status}}' prueba)" = healthy
 echo "Imagen correcta."

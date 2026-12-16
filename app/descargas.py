@@ -1,0 +1,177 @@
+"""Conexión con Download Station, para no cortar nunca un torrent.
+
+Sirve para saber si un archivo ya está completo, qué torrents dependen de él
+y si siguen compartiendo. Usa la API oficial de Synology, siempre por POST:
+así la contraseña no queda en los registros del NAS.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import ssl
+import threading
+import time
+import urllib.parse
+
+from .red import ClienteJSON, ErrorFuente, pedir
+
+log = logging.getLogger("descargas")
+TRABAJANDO = {"downloading", "hash_checking", "finishing", "extracting"}
+ESTADOS = {"waiting": "En espera", "downloading": "Descargando", "paused": "En pausa", "finishing": "Terminando",
+           "finished": "Terminado, sin compartir", "hash_checking": "Verificando", "seeding": "Compartiendo",
+           "extracting": "Descomprimiendo", "error": "Error"}
+_ACCESO = {400: "Usuario o contraseña incorrectos.", 401: "Esa cuenta de DSM está desactivada.",
+           402: "Esa cuenta no tiene permiso para usar Download Station.",
+           403: "La cuenta usa verificación en dos pasos: escribe el código de 6 cifras y pulsa «Probar».",
+           404: "El código de verificación no es correcto.", 407: "DSM ha bloqueado esta dirección IP por fallos repetidos.",
+           408: "La contraseña de esa cuenta ha caducado.", 409: "La contraseña de esa cuenta ha caducado."}
+_SESION_CADUCADA = {105, 106, 107, 119}
+
+
+class Torrent:
+    def __init__(self, t: dict):
+        extra = t.get("additional") or {}
+        self.id, self.titulo = str(t.get("id") or ""), t.get("title") or ""
+        self.estado = str(t.get("status") or "").lower()
+        self.error = (t.get("status_extra") or {}).get("error_detail") or ""
+        self.tamano = int(t.get("size") or 0)
+        self.bajado = int((extra.get("transfer") or {}).get("size_downloaded") or 0)
+        self.subido = int((extra.get("transfer") or {}).get("size_uploaded") or 0)
+        self.velocidad = int((extra.get("transfer") or {}).get("speed_download") or 0)
+        self.carpeta = (extra.get("detail") or {}).get("destination") or ""
+        self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
+                         for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]
+        if not self.archivos:
+            self.archivos = [(self.titulo, self.tamano, self.bajado)]
+
+    @property
+    def completo(self) -> bool:
+        return self.estado in ("seeding", "finished") or (self.estado not in TRABAJANDO
+                                                          and 0 < self.tamano <= self.bajado)
+
+    def a_dict(self) -> dict:
+        return {"id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
+                "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
+                "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
+
+
+class DownloadStation(ClienteJSON):
+    servicio = "Download Station"
+    DURACION_LISTA = 20
+
+    def __init__(self, url: str, usuario: str, contrasena: str, dispositivo: str = "", sin_verificar: bool = False,
+                 descargar=None):
+        super().__init__(descargar or self._post)
+        url = (url or "").strip().rstrip("/")
+        self.url = url if not url or "://" in url else "http://" + url
+        self.usuario, self.contrasena, self.dispositivo = (usuario or "").strip(), contrasena or "", dispositivo or ""
+        self._contexto = None
+        if sin_verificar:
+            self._contexto = ssl.create_default_context()
+            self._contexto.check_hostname, self._contexto.verify_mode = False, ssl.CERT_NONE
+        self._rutas: dict[str, dict] = {}
+        self._sid = ""
+        self._lista: tuple[float, list[Torrent]] = (0, [])
+        self._turno = threading.RLock()
+
+    @property
+    def configurado(self) -> bool:
+        return bool(self.url and self.usuario and self.contrasena)
+
+    def _post(self, url: str, cabeceras: dict, datos: bytes | None = None):
+        crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto)
+        try:
+            return json.loads(crudo.decode("utf-8"))
+        except ValueError:
+            raise ErrorFuente("Esa dirección no responde como un NAS Synology. Suele ser http://IP-del-NAS:5000.") from None
+
+    def _llamar(self, camino: str, **params) -> dict:
+        datos = urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, "")}).encode()
+        r = self._descargar(f"{self.url}/webapi/{camino}", {"Content-Type": "application/x-www-form-urlencoded"}, datos)
+        return r if isinstance(r, dict) else {}
+
+    def _ruta(self, api: str) -> str:
+        if not self._rutas:
+            r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
+                             query="SYNO.API.Auth,SYNO.DownloadStation.Task")
+            self._rutas = r.get("data") or {}
+        ruta = (self._rutas.get(api) or {}).get("path")
+        if not ruta:
+            raise ErrorFuente("Download Station no está instalado o no está en marcha en ese NAS.")
+        return ruta
+
+    def entrar(self, codigo: str = "") -> None:
+        if not self.configurado:
+            raise ErrorFuente("Faltan la dirección, el usuario o la contraseña de Download Station.")
+        ruta = self._ruta("SYNO.API.Auth")
+        maxima = int((self._rutas.get("SYNO.API.Auth") or {}).get("maxVersion") or 3)
+        r = self._llamar(ruta, api="SYNO.API.Auth", version=min(maxima, 6), method="login", account=self.usuario,
+                         passwd=self.contrasena, session="DownloadStation", format="sid",
+                         otp_code=codigo, enable_device_token="yes" if codigo else None,
+                         device_name="Organizador de medios" if codigo or self.dispositivo else None,
+                         device_id=None if codigo else self.dispositivo)
+        if not r.get("success"):
+            numero = (r.get("error") or {}).get("code")
+            raise ErrorFuente("Download Station: " + _ACCESO.get(numero, f"no se pudo entrar (error {numero})."), numero)
+        datos = r.get("data") or {}
+        self._sid = datos.get("sid") or ""
+        self.dispositivo = datos.get("did") or datos.get("device_id") or self.dispositivo
+
+    def _tarea(self, metodo: str, **params) -> dict:
+        with self._turno:
+            for intento in (1, 2):
+                if not self._sid:
+                    self.entrar()
+                r = self._llamar(self._ruta("SYNO.DownloadStation.Task"), api="SYNO.DownloadStation.Task", version=1,
+                                 method=metodo, _sid=self._sid, **params)
+                if r.get("success"):
+                    return r
+                numero = (r.get("error") or {}).get("code")
+                if numero in _SESION_CADUCADA and intento == 1:
+                    self._sid = ""
+                    continue
+                raise ErrorFuente(f"Download Station respondió con un error ({numero}).", numero)
+        return {}
+
+    def torrents(self, fresco: bool = False) -> list[Torrent]:
+        with self._turno:
+            if not fresco and time.monotonic() - self._lista[0] < self.DURACION_LISTA and self._lista[0]:
+                return self._lista[1]
+            r = self._tarea("list", additional="detail,transfer,file")
+            lista = [Torrent(t) for t in (r.get("data") or {}).get("tasks") or [] if t.get("type") == "bt"]
+            self._lista = (time.monotonic(), lista)
+            return lista
+
+    def reanudar(self, ids: list[str]) -> None:
+        if ids:
+            self._tarea("resume", id=",".join(ids))
+            self._lista = (0, [])
+
+    def probar(self, codigo: str = "") -> str:
+        self._sid, self._rutas = "", {}
+        self.entrar(codigo)
+        lista = self.torrents(fresco=True)
+        comparten = sum(t.estado == "seeding" for t in lista)
+        fallan = sum(t.estado == "error" for t in lista)
+        if not lista:
+            return "Conectado, pero esa cuenta no ve ningún torrent. Usa la misma con la que los añades."
+        return f"Conectado: {len(lista)} torrents, {comparten} compartiendo" + (f" y {fallan} con error." if fallan else ".")
+
+
+class Indice:
+    """Busca qué torrents dependen de un archivo, por nombre y tamaño exactos."""
+
+    def __init__(self, torrents: list[Torrent]):
+        self._por_archivo: dict[tuple[str, int], list[tuple[Torrent, int]]] = {}
+        for t in torrents:
+            for nombre, tamano, bajado in t.archivos:
+                self._por_archivo.setdefault((os.path.basename(nombre), tamano), []).append((t, bajado))
+
+    def de(self, ruta: str, tamano: int) -> list[Torrent]:
+        return [t for t, _ in self._por_archivo.get((os.path.basename(ruta), tamano), [])]
+
+    def descargando(self, ruta: str, tamano: int) -> bool:
+        """Un archivo puede tener ya su tamaño final y estar a medias."""
+        return any(t.estado in TRABAJANDO or (not t.completo and bajado < tamano)
+                   for t, bajado in self._por_archivo.get((os.path.basename(ruta), tamano), []))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import threading
 import time
@@ -20,6 +21,16 @@ AJUSTES_INICIALES = {
     "telegram_chat": "",
     "plex_url": "",
     "plex_token": "",
+    "plex_cliente": "",          # identifica esta instalación ante Plex
+    "ds_url": "",
+    "ds_usuario": "",
+    "ds_contrasena": "",
+    "ds_dispositivo": "",        # recuerda la verificación en dos pasos
+    "ds_sin_verificar": False,
+    "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
+    "aviso_ficha": True,
+    "aviso_torrents": True,
+    "extras": [],                # partes opcionales que se enseñan en la web
     # Otras fuentes, todas opcionales
     "tvdb_clave": "",
     "tvdb_pin": "",
@@ -50,8 +61,10 @@ AJUSTES_INICIALES = {
     "tareas": [],
 }
 
+log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token")
+            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo")
+EXTRAS = ("4k", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música"}
 
@@ -87,10 +100,24 @@ class Configuracion:
         os.makedirs(carpeta, exist_ok=True)
         self._datos = copy.deepcopy(AJUSTES_INICIALES)
         if os.path.exists(self.ruta):
-            with open(self.ruta, encoding="utf-8") as f:
-                guardado = json.load(f)
+            guardado = self._leer()
             self._datos.update(self._migrar(guardado))
             self._datos["tareas"] = [self._completar_tarea(t) for t in self._datos.get("tareas", [])]
+
+    def _leer(self) -> dict:
+        """Si los ajustes se estropean, se usa la copia anterior antes que perderlo todo."""
+        for ruta in (self.ruta, self.ruta + ".anterior"):
+            try:
+                with open(ruta, encoding="utf-8") as f:
+                    datos = json.load(f)
+                if isinstance(datos, dict):
+                    return datos
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as e:
+                log.error("No se puede leer %s (%s).", os.path.basename(ruta), type(e).__name__)
+        # Sin ajustes válidos no se arranca de cero: la web quedaría abierta, sin contraseña.
+        raise SystemExit(f"Los ajustes de {self.ruta} están estropeados. Corrígelos o bórralos para empezar de nuevo.")
 
     @staticmethod
     def _migrar(guardado: dict) -> dict:
@@ -101,6 +128,13 @@ class Configuracion:
             guardado["formato_pelicula"] = "{ny}/{ny}"
         if "formato_serie" not in guardado and not titulo:
             guardado["formato_serie"] = guardado["formato_anime"] = "{ny}/{carpeta_temporada}/{ny} - {s00e00}"
+        if "extras" not in guardado:  # hasta la 2.1 se enseñaba todo: se queda a la vista lo que se usa
+            usa = lambda *campos: any(t.get(c) for t in guardado.get("tareas", []) for c in campos)  # noqa: E731
+            otras = any(guardado.get(c) for c in ("tvdb_clave", "omdb_clave", "anidb_cliente", "probar_otras_fuentes")) \
+                or any(guardado.get(c, "tmdb") != "tmdb" for c in ("fuente_peliculas", "fuente_series", "fuente_anime"))
+            guardado["extras"] = [e for e, si in (("4k", usa("destino_peliculas_4k")), ("anime", usa("destino_anime", "solo_anime")),
+                                                  ("musica", usa("destino_musica")), ("subtitulos", usa("descargar_subtitulos")),
+                                                  ("fuentes", otras)) if si]
         return guardado
 
     @staticmethod
@@ -119,8 +153,12 @@ class Configuracion:
     def _guardar(self) -> None:
         temporal = self.ruta + ".tmp"
         with open(temporal, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)    # contiene claves
             json.dump(self._datos, f, ensure_ascii=False, indent=2)
-        os.chmod(temporal, 0o600)    # contiene claves
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(self.ruta):
+            os.replace(self.ruta, self.ruta + ".anterior")
         os.replace(temporal, self.ruta)
 
     def get(self, clave: str, defecto=None):
@@ -134,15 +172,18 @@ class Configuracion:
                     self._datos[clave] = valor
             self._guardar()
 
-    def poner_contrasena(self, hash_: str) -> None:
+    def poner_contrasena(self, hash_: str, solo_si_falta: bool = False) -> bool:
         with self._lock:
+            if solo_si_falta and self._datos.get("contrasena"):
+                return False
             self._datos["contrasena"] = hash_
             self._guardar()
+            return True
 
     def publicos(self) -> dict:
         """Ajustes sin secretos completos, para mostrarlos en la web."""
         with self._lock:
-            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena")}
+            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente")}
         for secreto in SECRETOS:
             d[secreto + "_puesta"] = bool(d.get(secreto))
             d[secreto] = ""

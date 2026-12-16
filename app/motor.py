@@ -8,14 +8,18 @@ import os
 import threading
 import time
 
-from . import avisos, enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
+from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
+from .descargas import DownloadStation, Indice
 from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
 from .historial import Historial
+from .novedades import Novedades
+from .plex import Plex
 from .red import ErrorFuente
 from .tmdb import TMDB
+from .torrents import Vigilante
 
 log = logging.getLogger("motor")
 
@@ -53,6 +57,9 @@ class Motor:
         self.en_curso: dict | None = None
         self._revisar_avisados: set[str] = set()
         self._servicios: dict[str, tuple[tuple, object]] = {}
+        self.parando = threading.Event()
+        self.torrents = Vigilante(self)
+        self.novedades = Novedades(self)
 
     # ---- fuentes ---------------------------------------------------------
     def _servicio(self, clase, *claves: str, **extra):
@@ -88,6 +95,23 @@ class Motor:
     def opensubtitles(self) -> subtitulos.OpenSubtitles:
         return self._servicio(subtitulos.OpenSubtitles, "opensubtitles_clave", "opensubtitles_usuario",
                               "opensubtitles_contrasena")
+
+    def plex(self) -> Plex:
+        return self._servicio(Plex, "plex_url", "plex_token", "plex_cliente")
+
+    def download_station(self) -> DownloadStation:
+        return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
+
+    def indice_torrents(self) -> tuple[Indice | None, str]:
+        """(qué torrent usa cada archivo, error si Download Station no contesta)."""
+        ds = self.download_station()
+        if not ds.configurado:
+            return None, ""
+        try:
+            return Indice(ds.torrents()), ""
+        except ErrorFuente as e:
+            log.warning("%s", e)
+            return None, str(e)
 
     def fuentes_para(self, info: Analisis) -> list[Fuente]:
         """La fuente elegida y, si se ha pedido, las demás configuradas como respaldo."""
@@ -139,12 +163,15 @@ class Motor:
         espera = int(tarea.get("espera_minutos") or 0) * 60
         ahora = time.time()
         listos, esperando = [], []
+        torrents, _ = self.indice_torrents()
         for raiz, dirs, archivos in os.walk(origen):
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "@eaDir")
             hay_incompletos = any(os.path.splitext(a)[1].lower() in EXT_INCOMPLETOS for a in archivos)
             for nombre in sorted(archivos):
                 ruta = os.path.join(raiz, nombre)
                 ext = os.path.splitext(nombre)[1].lower()
+                if nombre.startswith("."):
+                    continue
                 es_audio = ext in EXT_AUDIO and bool(tarea.get("destino_musica"))
                 if (ext not in EXT_VIDEO and not es_audio) or os.path.islink(ruta):
                     continue
@@ -158,7 +185,8 @@ class Motor:
                     continue
                 if self.historial.ya_procesado(ruta, st.st_size):
                     continue
-                if (ahora - st.st_mtime) < espera or hay_incompletos:
+                if (ahora - st.st_mtime) < espera or hay_incompletos \
+                        or (torrents and torrents.descargando(ruta, st.st_size)):
                     esperando.append({"origen": ruta, "nombre": nombre, "tamano": st.st_size})
                     continue
                 listos.append((ruta, st.st_size))
@@ -396,7 +424,9 @@ class Motor:
             if tarea.get("si_existe") == "renombrar":
                 item["destino"] = nombres.ruta_libre(item["destino"])
             else:
-                item.update(estado="existe", motivo="Ya está en la biblioteca con ese nombre.")
+                ya = operaciones.ocupa_doble(item["origen"], item["destino"]) is False
+                item.update(estado="existe", enlazado=ya,
+                            motivo="Ya está ordenado." if ya else "Ya está en la biblioteca con ese nombre.")
                 return item
         if confianza is None:
             return item
@@ -414,7 +444,34 @@ class Motor:
         listos, esperando = self.archivos_candidatos(tarea)
         items = [self.preparar(tarea, ruta, tamano) for ruta, tamano in listos]
         self._resolver_duplicados(tarea, items)
-        return {"items": items, "esperando": esperando, "avisos": self.avisos_fuentes(tarea)}
+        return {"items": items, "esperando": esperando, "avisos": self.avisos_fuentes(tarea) + self.avisos_seeding(tarea)}
+
+    def avisos_seeding(self, tarea: dict) -> list[str]:
+        """Lo que conviene saber antes de tocar torrents."""
+        if tarea.get("modo") == "mover":
+            if self.download_station().configurado:
+                return ["Los archivos que use un torrent se enlazarán en vez de moverse, para no dejar de compartir."]
+            return ["Esta tarea está en «Solo mover»: los torrents dejarán de compartirse."]
+        if tarea.get("modo") == "enlace_duro":
+            no = [texto for campo, texto in DESTINOS.items()
+                  if tarea.get(campo) and operaciones.admite_enlace(tarea["origen"], tarea[campo]) is False]
+            if no:
+                que = {"copiar": "se copiará y ocupará el doble", "mover_y_enlazar": "se moverá, dejando un acceso directo"} \
+                    .get(tarea.get("si_no_enlace"), "no se hará nada")
+                return [f"No se puede hacer enlace duro con la carpeta {', '.join(no)} (otro disco o carpeta compartida): {que}."]
+        return []
+
+    def _modo_seguro(self, tarea: dict, origen: str, tamano: int, torrents: Indice | None, error: str) -> tuple[str, str]:
+        """(modo, qué hacer si no hay enlace duro). Un archivo de un torrent nunca se quita de su sitio."""
+        modo, alternativa = tarea.get("modo", "mover"), tarea.get("si_no_enlace", "error")
+        if modo != "mover":
+            return modo, alternativa
+        if error:
+            raise operaciones.ErrorOperacion("Download Station no responde y no se sabe si algún torrent usa este archivo; "
+                                             "se intentará más tarde.")
+        if torrents and torrents.de(origen, tamano):
+            return "enlace_duro", "mover_y_enlazar"
+        return modo, alternativa
 
     def avisos_fuentes(self, tarea: dict | None = None) -> list[str]:
         """Fuentes elegidas a las que les falta la clave."""
@@ -458,6 +515,10 @@ class Motor:
         bases = [tarea.get(c) for c in DESTINOS if tarea.get(c)]
         if not any(dentro(destino, b) for b in bases):
             raise operaciones.ErrorOperacion("El destino está fuera de las carpetas de la tarea.")
+        # Un acceso directo a una carpeta no puede llevar fuera de los discos permitidos.
+        raices = [os.path.realpath(r) for r in raices_permitidas()]
+        if not all(any(dentro(os.path.realpath(os.path.dirname(ruta)), r) for r in raices) for ruta in (origen, destino)):
+            raise operaciones.ErrorOperacion("Esa carpeta lleva fuera de los discos permitidos.")
 
     def aplicar(self, tarea: dict, items: list[dict], disparo: str = "manual", extra: dict | None = None) -> dict:
         if not self._lock.acquire(blocking=False):
@@ -476,8 +537,12 @@ class Motor:
         for clave, valor in extra.items():
             resumen[clave] = resumen.get(clave, 0) + valor
         carpetas_a_limpiar: set[str] = set()
-        modo = tarea.get("modo", "mover")
+        novedades: list[dict] = []
+        torrents, error_ds = self.indice_torrents()
         for item in items:
+            if self.parando.is_set():
+                break
+            modo = tarea.get("modo", "mover")
             titulo = self._titulo_legible(item)
             try:
                 self._validar_item(tarea, item)
@@ -490,7 +555,13 @@ class Motor:
                         continue
                 lados = operaciones.acompanantes(item["origen"])
                 tamano = os.path.getsize(item["origen"])
-                modo_real = operaciones.aplicar(item["origen"], destino, modo, tarea.get("si_no_enlace", "error"))
+                if torrents and torrents.descargando(item["origen"], tamano):
+                    raise operaciones.ErrorOperacion("Download Station aún lo está descargando o verificando.")
+                modo, alternativa = self._modo_seguro(tarea, item["origen"], tamano, torrents, error_ds)
+                modo_real = operaciones.aplicar(item["origen"], destino, modo, alternativa)
+                if modo_real != "mover" and not operaciones.comprobar_descarga(item["origen"], tamano):
+                    operaciones.deshacer(item["origen"], destino, modo_real)
+                    raise operaciones.ErrorOperacion("El torrent se habría quedado sin su archivo; se ha dejado como estaba.")
                 hechos_subs = []
                 for sub in lados:
                     destino_sub = operaciones.destino_acompanante(sub, item["origen"], destino)
@@ -518,6 +589,7 @@ class Motor:
                             "analisis": item["analisis"], "coincidencia": item.get("coincidencia")})
                 resumen["hechos"] += 1
                 resumen["hechos_titulos"].append(titulo)
+                novedades.append(self._novedad(item, info, destino, modo_real, tamano, titulo))
                 if modo_real == "mover" and tarea.get("limpiar_restos", True):
                     carpetas_a_limpiar.add(os.path.dirname(item["origen"]))
                 log.info("[%s] %s → %s (%s)", tarea["nombre"], item["origen"], destino, modo_real)
@@ -532,7 +604,10 @@ class Motor:
                 self.en_curso["hechos"] += 1
         for carpeta in carpetas_a_limpiar:
             operaciones.limpiar_restos(carpeta, tarea["origen"])
-        self._avisar(tarea, resumen)
+        try:
+            self.novedades.de_tarea(tarea, resumen, novedades)
+        except Exception:  # noqa: BLE001 - un aviso nunca debe estropear el resultado
+            log.exception("No se pudo avisar")
         self.historial.terminar_ejecucion(id_ejec, resumen)
         return resumen
 
@@ -577,19 +652,23 @@ class Motor:
             texto += f" T{a.get('temporada') or 0}E{a['episodios'][0]:02d}"
         return texto
 
-    def _avisar(self, tarea: dict, resumen: dict) -> None:
-        if resumen["hechos"] and tarea.get("actualizar_plex") and self.config.get("plex_url") and self.config.get("plex_token"):
+    def _novedad(self, item: dict, info: Analisis, destino: str, modo: str, tamano: int, titulo: str) -> dict:
+        """Datos de la ficha del aviso. Si la fuente falla, se queda con lo que ya se sabe."""
+        c = item.get("coincidencia") or {}
+        detalle = {k: c.get(k) for k in ("id", "fuente", "tipo", "titulo", "anio", "poster", "genero")}
+        detalle["titulo"] = (c.get("artista_album") + " · " + c["album"] if c.get("artista_album") and c.get("album") else None) \
+            if info.tipo == "musica" else detalle["titulo"]
+        detalle["titulo"] = detalle["titulo"] or info.titulo or titulo
+        if c.get("id") and info.tipo != "musica" and self.config.get("telegram_token") and self.config.get("aviso_ficha", True):
             try:
-                avisos.plex_actualizar(self.config.get("plex_url"), self.config.get("plex_token"))
-            except avisos.ErrorAviso as e:
-                log.warning("Plex: %s", e)
-        if (resumen["hechos"] or resumen["errores"] or resumen.get("revisar_nuevos")) and tarea.get("notificar") \
-                and self.config.get("telegram_token") and self.config.get("telegram_chat"):
-            try:
-                avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"),
-                                avisos.resumen_telegram(tarea["nombre"], resumen))
-            except avisos.ErrorAviso as e:
-                log.warning("Telegram: %s", e)
+                detalle.update({k: v for k, v in self.fuente(c.get("fuente")).detalle(info.tipo, c["id"]).items() if v})
+            except (ErrorFuente, ValueError) as e:
+                log.info("Aviso sin ficha completa: %s", e)
+        media = {k: v for k, v in self.media(destino).items() if k != "etiquetas"}
+        return {"tipo": info.tipo, "nombre": titulo, "detalle": detalle, "temporada": info.temporada, "episodios": info.episodios,
+                "titulo_episodio": item.get("titulo_episodio"), "cancion": c.get("cancion"), "media": media,
+                "resolucion": info.resolucion, "origen_video": info.origen_video, "tamano": tamano, "modo": modo,
+                "destino": destino}
 
     def ejecutar(self, tarea: dict, disparo: str = "manual") -> dict:
         """Escanea y aplica lo que sea seguro (o todo lo identificado si la
@@ -605,6 +684,9 @@ class Motor:
                 if item["origen"] not in self._revisar_avisados:
                     self._revisar_avisados.add(item["origen"])
                     nuevos += 1
+            elif item["estado"] == "existe" and item.get("enlazado"):
+                # Se cortó justo entre enlazar y apuntarlo: se apunta ahora.
+                self.historial.enlace_reparado(item["origen"], item["destino"], "enlace_duro", item["tamano"])
             elif item["estado"] == "existe":
                 existen += 1
         return self.aplicar(tarea, aplicables, disparo,
@@ -612,8 +694,8 @@ class Motor:
                              "esperando": len(previa["esperando"])})
 
     # ---- seguir compartiendo ---------------------------------------------
-    def revisar_enlaces(self) -> list[dict]:
-        origenes = [t["origen"] for t in self.config.tareas() if os.path.isdir(t["origen"]) and dentro_de_raices(t["origen"])]
+    def revisar_enlaces(self, solo_historial: bool = False) -> list[dict]:
+        origenes = [] if solo_historial else [t["origen"] for t in self.config.tareas() if os.path.isdir(t["origen"]) and dentro_de_raices(t["origen"])]
         return enlaces.revisar(list(dict.fromkeys(origenes)), self.historial.con_enlace(), raices_permitidas(),
                                dentro_de_raices)
 
@@ -639,6 +721,14 @@ class Motor:
             self._lock.release()
 
     def deshacer(self, id_operacion: int) -> dict:
+        if not self._lock.acquire(blocking=False):
+            raise operaciones.ErrorOperacion("Espera a que termine la tarea en marcha.")
+        try:
+            return self._deshacer(id_operacion)
+        finally:
+            self._lock.release()
+
+    def _deshacer(self, id_operacion: int) -> dict:
         op = self.historial.operacion(id_operacion)
         if not op:
             raise operaciones.ErrorOperacion("No existe esa operación.")

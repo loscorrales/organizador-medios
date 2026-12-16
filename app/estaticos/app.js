@@ -24,6 +24,17 @@ const ICONOS = {
   musica: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   subtitulos: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h5M15 14h2M7 10.5h2M12 10.5h5"/>',
   nombres: '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>',
+  plex: '<path d="M8 4l8 8-8 8"/>',
+  telegram: '<path d="M21 4L3 11l6 2.5L18 7l-6.5 7.5L12 20l3-3.5 4 2.5z"/>',
+  descargas: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  torrents: '<path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3"/>',
+  hoja: '<path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 20c2-5 5-8 9-10"/>',
+  campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  flecha: '<path d="M9 6l6 6-6 6"/>',
+  fuentes: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
+  anime: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
+  cuatrok: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 9v3h3M11 9v6M14 9v6M17.500 9L14 12l3.500 3"/>',
   deshacer: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
 };
 const icono = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONOS[n] || ""}</svg>`;
@@ -31,7 +42,7 @@ const icono = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const MODOS = {
   mover: { nombre: "Mover", icono: "mover", texto: "Quita los archivos de Descargas y los coloca en la biblioteca. Los torrents dejan de compartirse." },
   mover_y_enlazar: { nombre: "Mover y dejar acceso directo", icono: "mover", texto: "Como FileBot: el archivo va a la biblioteca y en Descargas queda un acceso directo. Es más delicado: si luego mueves o renombras la película, el torrent deja de compartirse." },
-  enlace_duro: { nombre: "Enlace duro", icono: "enlace", texto: "El mismo archivo aparece en los dos sitios sin ocupar el doble. Download Station ve un archivo normal y sigue compartiendo. Solo funciona dentro del mismo disco.", chip: "recomendado si compartes" },
+  enlace_duro: { nombre: "Seguir compartiendo", icono: "enlace", texto: "El mismo archivo aparece en los dos sitios sin ocupar el doble. Download Station ve un archivo normal y sigue compartiendo. Solo funciona dentro del mismo disco.", chip: "recomendado si compartes" },
   copiar: { nombre: "Copiar", icono: "copiar", texto: "Deja el original y hace una copia en la biblioteca. Ocupa el doble de espacio." },
   enlace_simbolico: { nombre: "Acceso directo en la biblioteca", icono: "enlace", texto: "La biblioteca apunta a Descargas. Si borras la descarga, desaparece de Plex." },
 };
@@ -43,6 +54,9 @@ const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
 const FUENTES = { tmdb: "TMDB", tvdb: "TheTVDB", tvmaze: "TVmaze", omdb: "OMDb (IMDb)", anidb: "AniDB", acoustid: "AcoustID (huella de audio)", musicbrainz: "MusicBrainz", etiquetas: "Etiquetas del archivo" };
 const DESTINOS = [["destino_peliculas", "Películas"], ["destino_peliculas_4k", "Películas 4K"], ["destino_series", "Series"], ["destino_anime", "Anime"], ["destino_musica", "Música"]];
+
+const NOMBRES_MODO = { enlace_duro: "Enlace duro (recomendado con torrents)", mover_y_enlazar: "Mover y dejar acceso directo en Descargas", mover: "Mover", copiar: "Copiar (ocupa el doble)", enlace_simbolico: "Acceso directo en la biblioteca" };
+const extras = () => (estado.resumen && estado.resumen.extras) || [];
 
 const estado = { vista: "inicio", resumen: null, ajustes: null, sondeo: null };
 
@@ -140,7 +154,7 @@ function pintarAcceso(configurada) {
   $("#app").innerHTML = `<div class="acceso"><form class="tarjeta" id="form-acceso">
       <img src="/estaticos/icono.svg" alt="">
       <div><h1>${configurada ? "Hola de nuevo" : "Bienvenido"}</h1>
-      <p class="suave" style="margin-top:6px">${configurada ? "Escribe la contraseña para entrar." : "Es la primera vez. Elige una contraseña para proteger la web (mínimo 6 caracteres)."}</p></div>
+      <p class="suave" style="margin-top:6px">${configurada ? "Escribe la contraseña para entrar." : "Es la primera vez. Elige una contraseña para proteger la web (mínimo 8 caracteres)."}</p></div>
       <label class="campo">Contraseña<input type="password" name="contrasena" autocomplete="${configurada ? "current-password" : "new-password"}" required autofocus></label>
       ${configurada ? "" : '<label class="campo">Repítela<input type="password" name="repetir" autocomplete="new-password" required></label>'}
       <button class="boton primario" type="submit">${configurada ? "Entrar" : "Crear contraseña y entrar"}</button>
@@ -158,7 +172,7 @@ function pintarAcceso(configurada) {
 
 /* ---------- marco ---------- */
 function pintarMarco() {
-  const navs = [["inicio", "Inicio"], ["historial", "Historial"], ["nombres", "Nombres"], ["ajustes", "Ajustes"], ["registro", "Registro"]];
+  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
   $("#app").innerHTML = `<div class="marco">
     <aside class="lateral">
       <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios</small></div></div>
@@ -172,8 +186,8 @@ function pintarMarco() {
 
 function irA(vista) {
   estado.vista = vista;
-  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === vista));
-  ({ inicio: vistaInicio, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
+  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === ({ nombres: "ajustes", registro: "ajustes" }[vista] || vista)));
+  ({ inicio: vistaInicio, torrents: vistaTorrents, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
 }
 
 /* ---------- inicio ---------- */
@@ -193,6 +207,7 @@ async function vistaInicio() {
       <button class="boton primario" id="nueva">${icono("mas")}Nueva tarea</button></div>
     <div class="pila">
       ${r.avisos.map((a) => `<div class="aviso ambar">${icono("info")}<p>${esc(a)}</p></div>`).join("")}
+      ${franjaTorrents(r.torrents)}
       <div id="en-curso"></div>
       ${r.tareas.length ? `<div class="rejilla dos">${r.tareas.map(tarjetaTarea).join("")}</div>` : ""}
       <div class="tarjeta"><div class="fila entre" style="padding:16px 18px 6px"><h2>Últimos movimientos</h2>
@@ -202,12 +217,22 @@ async function vistaInicio() {
       </div>
     </div>`;
   pintarEnCurso();
+  if ($("#ver-torrents")) $("#ver-torrents").onclick = () => irA("torrents");
   $("#nueva").onclick = () => editarTarea();
   $("#ver-historial").onclick = () => irA("historial");
   $$("[data-editar]").forEach((b) => (b.onclick = () => editarTarea(r.tareas.find((t) => t.id === b.dataset.editar))));
   $$("[data-previa]").forEach((b) => (b.onclick = () => vistaPrevia(r.tareas.find((t) => t.id === b.dataset.previa))));
   $$("[data-ejecutar]").forEach((b) => (b.onclick = () => ejecutar(r.tareas.find((t) => t.id === b.dataset.ejecutar))));
   activarDeshacer(v, vistaInicio);
+}
+
+function franjaTorrents(d) {
+  if (!d) return "";
+  if (d.error) return `<div class="franja mal">${icono("hoja")}<div><b>No se puede consultar Download Station</b><span>${esc(d.error)}</span></div></div>`;
+  const mal = d.parados;
+  return `<div class="franja ${mal ? "mal" : ""}">${icono("hoja")}<div><b>${d.compartiendo} compartiendo${d.descargando ? ` · ${d.descargando} descargando` : ""}</b>
+    <span>${mal ? `${mal} ${mal > 1 ? "necesitan" : "necesita"} atención` : "Todo en orden"}${d.visto ? ` · revisado ${esc(fecha(d.visto))}` : ""}</span></div>
+    <button class="boton pequeno" id="ver-torrents">${mal ? "Revisar" : "Ver"}</button></div>`;
 }
 
 function tarjetaTarea(t) {
@@ -275,6 +300,8 @@ function editarTarea(t) {
     espera_minutos: 10, tamano_minimo_mb: 50, solo_seguros: true, si_existe: "saltar", limpiar_restos: true, notificar: true, actualizar_plex: true,
   });
   const p = t.programacion;
+  // Lo opcional solo aparece si está activado en Ajustes o si la tarea ya lo usa.
+  const con = (extra, enUso) => extras().includes(extra) || enUso;
   const campoCarpeta = (id, titulo, ayuda, opcional) => `<label class="campo">${titulo}${opcional ? ' <span class="ayuda">(opcional)</span>' : ""}
       <div class="con-boton"><input type="text" name="${id}" value="${esc(t[id])}" placeholder="/volume5/Disco5/…">
       <button type="button" class="boton" data-elegir="${id}">${icono("carpeta")}Elegir</button></div>
@@ -283,81 +310,71 @@ function editarTarea(t) {
       <span>${titulo}${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</span></label>`;
 
   const m = abrirModal(`<header><div><h2>${nueva ? "Nueva tarea" : "Editar tarea"}</h2>
-      <p class="suave">Di de dónde coger los archivos, a dónde llevarlos y cuándo.</p></div>
+      </div>
       <button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
     <form class="cuerpo" id="form-tarea">
       <div class="seccion-form"><label class="campo">Nombre de la tarea<input type="text" name="nombre" value="${esc(t.nombre)}" required></label>
         ${interruptor("activa", "Tarea activa", "Si la pausas, no se ejecuta sola.")}</div>
-      <div class="seccion-form"><h3><span class="paso">1</span>¿Dónde están las descargas?</h3>
-        ${campoCarpeta("origen", "Carpeta de origen", "Se revisan también sus subcarpetas.")}
-        ${interruptor("solo_anime", "En esta carpeta solo hay anime", "Entiende «Título - 12» como el episodio 12. Sin marcarlo, el anime se reconoce por «[Grupo] Título - 12».")}</div>
-      <div class="seccion-form"><h3><span class="paso">2</span>¿A dónde van?</h3>
-        ${campoCarpeta("destino_peliculas", "Películas", "", true)}
-        ${campoCarpeta("destino_peliculas_4k", "Películas 4K", "Si lo dejas vacío, las 4K van con las demás películas.", true)}
-        ${campoCarpeta("destino_series", "Series", "", true)}
-        ${campoCarpeta("destino_anime", "Anime", "Si lo dejas vacío, el anime va con las series.", true)}
-        ${campoCarpeta("destino_musica", "Música", "Si lo dejas vacío, se ignoran los archivos de audio.", true)}</div>
-      <div class="seccion-form"><h3><span class="paso">3</span>¿Qué hacer con los archivos?</h3>
-        <div class="opciones">${Object.entries(MODOS).map(([id, mo]) => `<label class="opcion ${t.modo === id ? "elegida" : ""}">
-          <input type="radio" name="modo" value="${id}" ${t.modo === id ? "checked" : ""}>
-          <div><b>${esc(mo.nombre)}${mo.chip ? `<span class="chip azul">${esc(mo.chip)}</span>` : ""}</b><span>${esc(mo.texto)}</span></div></label>`).join("")}</div>
-        <div id="extra-enlace"><label class="campo">Si el enlace duro no es posible<select name="si_no_enlace">
-          ${[["mover_y_enlazar", "Mover y dejar acceso directo"], ["copiar", "Copiar (ocupa el doble)"], ["error", "No hacer nada y avisar"]].map(([v, n]) => `<option value="${v}" ${t.si_no_enlace === v ? "selected" : ""}>${n}</option>`).join("")}</select>
-          <span class="ayuda">Pasa cuando Descargas y la biblioteca están en discos o carpetas compartidas distintas.</span></label></div>
-        <div id="extra-mover">${interruptor("limpiar_restos", "Borrar los restos de la descarga", "Archivos .nfo, .txt, imágenes y muestras que quedan en la carpeta, y la carpeta si queda vacía.")}</div>
-      </div>
-      <div class="seccion-form"><h3><span class="paso">4</span>¿Cuándo?</h3>
-        <div class="opciones">
-          <label class="opcion ${p.tipo === "manual" ? "elegida" : ""}"><input type="radio" name="tipo" value="manual" ${p.tipo === "manual" ? "checked" : ""}>
-            <div><b>Solo cuando yo lo pida</b><span>Con el botón «Ejecutar ahora».</span></div></label>
-          <label class="opcion ${p.tipo === "intervalo" ? "elegida" : ""}"><input type="radio" name="tipo" value="intervalo" ${p.tipo === "intervalo" ? "checked" : ""}>
-            <div><b>Vigilar la carpeta</b><span>Revisa cada cierto tiempo y ordena lo que haya terminado de descargarse.</span>
-            <div class="fila" style="margin-top:8px">Cada <input type="number" name="cada" min="1" value="${esc(p.cada)}">
-              <select name="unidad" style="width:auto"><option value="minutos" ${p.unidad !== "horas" ? "selected" : ""}>minutos</option><option value="horas" ${p.unidad === "horas" ? "selected" : ""}>horas</option></select></div></div></label>
-          <label class="opcion ${p.tipo === "diaria" ? "elegida" : ""}"><input type="radio" name="tipo" value="diaria" ${p.tipo === "diaria" ? "checked" : ""}>
-            <div><b>A una hora fija</b><span>Por ejemplo, de madrugada. Sin días marcados, todos los días.</span>
-            <div class="fila" style="margin-top:8px">A las <input type="time" name="hora" value="${esc(p.hora)}" style="width:auto">
-              <div class="dias">${DIAS.map((d, i) => `<button type="button" data-dia="${i}" class="${(p.dias || []).includes(i) ? "si" : ""}">${d}</button>`).join("")}</div></div></div></label>
-        </div></div>
-      <div class="seccion-form"><h3><span class="paso">5</span>Detalles</h3>
-        ${interruptor("solo_seguros", "Ordenar solo lo identificado con seguridad", "Lo dudoso se queda en Descargas para que lo revises con «Ver qué haría».")}
-        <div class="dos-col">
-          <label class="campo">Esperar tras la descarga<span class="fila"><input type="number" name="espera_minutos" min="0" value="${esc(t.espera_minutos)}"> minutos</span>
-            <span class="ayuda">Evita tocar archivos que aún se están escribiendo.</span></label>
-          <label class="campo">Ignorar archivos menores de<span class="fila"><input type="number" name="tamano_minimo_mb" min="0" value="${esc(t.tamano_minimo_mb)}"> MB</span>
-            <span class="ayuda">Para saltarse muestras y anuncios.</span></label>
-        </div>
-        <label class="campo">Si ya existe en la biblioteca<select name="si_existe">
-          <option value="saltar" ${t.si_existe !== "renombrar" ? "selected" : ""}>Dejarlo en Descargas y avisar</option>
-          <option value="renombrar" ${t.si_existe === "renombrar" ? "selected" : ""}>Guardar las dos versiones, «(2)»</option></select></label>
-        ${interruptor("descargar_subtitulos", "Descargar los subtítulos que falten", "De OpenSubtitles, en los idiomas de Ajustes.")}
-        ${interruptor("notificar", "Avisarme por Telegram", "Cuando se ordene algo o haya algo que revisar.")}
+      <div class="seccion-form"><h3>Carpetas</h3>
+        ${campoCarpeta("origen", "Descargas")}
+        ${campoCarpeta("destino_peliculas", "Películas")}
+        ${campoCarpeta("destino_series", "Series")}
+        ${con("4k", t.destino_peliculas_4k) ? campoCarpeta("destino_peliculas_4k", "Películas 4K") : ""}
+        ${con("anime", t.destino_anime || t.solo_anime) ? campoCarpeta("destino_anime", "Anime") + interruptor("solo_anime", "En Descargas solo hay anime") : ""}
+        ${con("musica", t.destino_musica) ? campoCarpeta("destino_musica", "Música") : ""}</div>
+      <div class="seccion-form"><h3>¿Vienen de torrents?</h3>
+        <div class="opciones dos">
+          <label class="opcion"><input type="radio" name="forma" value="compartir"><div><b>Seguir compartiendo</b><span>El torrent no se corta y no ocupa el doble.</span></div></label>
+          <label class="opcion"><input type="radio" name="forma" value="mover"><div><b>Solo mover</b><span>Desaparece de Descargas y deja de compartirse.</span></div></label></div></div>
+      <div class="seccion-form"><h3>¿Cuándo?</h3>
+        <div class="fila"><select name="tipo" style="width:auto">
+            <option value="intervalo" ${p.tipo === "intervalo" ? "selected" : ""}>Vigilar la carpeta</option>
+            <option value="diaria" ${p.tipo === "diaria" ? "selected" : ""}>A una hora fija</option>
+            <option value="manual" ${p.tipo === "manual" ? "selected" : ""}>Solo cuando lo pida</option></select>
+          <span class="fila" data-solo="intervalo">cada <input type="number" name="cada" min="1" value="${esc(p.cada)}">
+            <select name="unidad" style="width:auto"><option value="minutos" ${p.unidad !== "horas" ? "selected" : ""}>minutos</option><option value="horas" ${p.unidad === "horas" ? "selected" : ""}>horas</option></select></span>
+          <span class="fila" data-solo="diaria">a las <input type="time" name="hora" value="${esc(p.hora)}" style="width:auto">
+            <span class="dias">${DIAS.map((d, i) => `<button type="button" data-dia="${i}" class="${(p.dias || []).includes(i) ? "si" : ""}">${d}</button>`).join("")}</span></span></div></div>
+      <details class="seccion-form mas"><summary>Más opciones</summary><div class="pila">
+        ${con("subtitulos", t.descargar_subtitulos) ? interruptor("descargar_subtitulos", "Descargar los subtítulos que falten") : ""}
+        ${interruptor("solo_seguros", "Ordenar solo lo identificado con seguridad", "Lo dudoso espera a que lo revises.")}
         ${interruptor("actualizar_plex", "Actualizar Plex al terminar")}
-      </div>
+        ${interruptor("notificar", "Avisarme de esta tarea")}
+        ${interruptor("limpiar_restos", "Borrar los restos (.nfo, .txt, muestras)", "Solo al mover sin compartir.")}
+        <label class="campo">Cómo se colocan los archivos<select name="modo">${Object.entries(NOMBRES_MODO).map(([id, n]) => `<option value="${id}" ${t.modo === id ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label class="campo" id="extra-enlace">Si el enlace duro no es posible<select name="si_no_enlace">
+          ${[["mover_y_enlazar", "Mover y dejar acceso directo"], ["copiar", "Copiar (ocupa el doble)"], ["error", "No hacer nada y avisar"]].map(([x, n]) => `<option value="${x}" ${t.si_no_enlace === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label class="campo">Si ya existe en la biblioteca<select name="si_existe">
+          <option value="saltar" ${t.si_existe !== "renombrar" ? "selected" : ""}>Dejarlo en Descargas</option>
+          <option value="renombrar" ${t.si_existe === "renombrar" ? "selected" : ""}>Guardar las dos versiones</option></select></label>
+        <div class="dos-col"><label class="campo">Esperar tras la descarga (minutos)<input type="number" name="espera_minutos" min="0" value="${esc(t.espera_minutos)}"></label>
+          <label class="campo">Ignorar los menores de (MB)<input type="number" name="tamano_minimo_mb" min="0" value="${esc(t.tamano_minimo_mb)}"></label></div>
+      </div></details>
     </form>
     <footer>${nueva ? "" : '<button class="boton peligro izquierda" id="borrar">Borrar tarea</button>'}
       <button class="boton" data-cerrar>Cancelar</button><button class="boton primario" id="guardar">Guardar</button></footer>`, "");
   $$("[data-cerrar]", m).forEach((b) => (b.onclick = cerrarModal));
   const form = $("#form-tarea", m);
   const refrescar = () => {
-    $$(".opcion", form).forEach((o) => o.classList.toggle("elegida", $("input[type=radio]", o).checked));
     const modo = form.modo.value;
-    $("#extra-enlace", form).style.display = modo === "enlace_duro" ? "" : "none";
-    $("#extra-mover", form).style.display = modo === "mover" ? "" : "none";
+    form.forma.value = modo === "mover" ? "mover" : "compartir";
+    $$(".opcion", form).forEach((o) => o.classList.toggle("elegida", $("input[type=radio]", o).checked));
+    $("#extra-enlace", form).hidden = modo !== "enlace_duro";
+    $$("[data-solo]", form).forEach((x) => (x.hidden = x.dataset.solo !== form.tipo.value));
   };
-  form.addEventListener("change", refrescar);
+  form.addEventListener("change", (e) => {
+    if (e.target.name === "forma") form.modo.value = e.target.value === "mover" ? "mover" : t.modo === "mover" ? "enlace_duro" : t.modo;
+    refrescar();
+  });
   refrescar();
-  $$("[data-dia]", form).forEach((b) => (b.onclick = () => { b.classList.toggle("si"); form.querySelector("[value=diaria]").checked = true; refrescar(); }));
+  $$("[data-dia]", form).forEach((b) => (b.onclick = () => { b.classList.toggle("si"); }));
   $$("[data-elegir]", form).forEach((b) => (b.onclick = () => elegirCarpeta(form[b.dataset.elegir].value, (ruta) => { form[b.dataset.elegir].value = ruta; })));
   $("#guardar", m).onclick = async () => {
     const datos = {
-      ...t, nombre: form.nombre.value.trim(), activa: form.activa.checked, origen: form.origen.value.trim(),
-      destino_peliculas: form.destino_peliculas.value.trim(), destino_peliculas_4k: form.destino_peliculas_4k.value.trim(),
-      destino_series: form.destino_series.value.trim(), destino_anime: form.destino_anime.value.trim(),
-      destino_musica: form.destino_musica.value.trim(), solo_anime: form.solo_anime.checked,
-      descargar_subtitulos: form.descargar_subtitulos.checked, modo: form.modo.value, si_no_enlace: form.si_no_enlace.value,
-      limpiar_restos: form.limpiar_restos.checked, solo_seguros: form.solo_seguros.checked, si_existe: form.si_existe.value,
-      notificar: form.notificar.checked, actualizar_plex: form.actualizar_plex.checked,
+      ...t, nombre: form.nombre.value.trim(), modo: form.modo.value, si_no_enlace: form.si_no_enlace.value, si_existe: form.si_existe.value,
+      ...Object.fromEntries(["origen", ...DESTINOS.map(([id]) => id)].filter((id) => form[id]).map((id) => [id, form[id].value.trim()])),
+      ...Object.fromEntries(["activa", "solo_anime", "descargar_subtitulos", "limpiar_restos", "solo_seguros", "notificar", "actualizar_plex"]
+        .filter((id) => form[id]).map((id) => [id, form[id].checked])),
       espera_minutos: +form.espera_minutos.value || 0, tamano_minimo_mb: +form.tamano_minimo_mb.value || 0,
       programacion: { tipo: form.tipo.value, hora: form.hora.value || "03:00", cada: Math.max(1, +form.cada.value || 15),
         unidad: form.unidad.value, dias: $$("[data-dia].si", form).map((b) => +b.dataset.dia) },
@@ -554,9 +571,9 @@ function filaOperacion(o) {
   const m = MODOS[o.modo] || { icono: "mover", nombre: o.modo || "" };
   return `<div class="elemento"><div class="icono-modo" title="${esc(m.nombre)}">${icono(m.icono)}</div>
     <div><div class="titulo">${esc(o.titulo || o.origen)}</div>
-      <div class="ruta">${esc(o.destino || o.origen)}</div>
-      <div class="tenue">${esc(fecha(o.fecha))} · ${esc(m.nombre)}${o.tarea ? " · " + esc(o.tarea) : ""}${o.mensaje ? " · " + esc(o.mensaje) : ""}</div></div>
-    <div class="fila">${chipEstado(o.estado)}${o.estado === "hecho" && o.tipo !== "musica" ? `<button class="boton pequeno" data-subtitulos="${o.id}" title="Buscar en OpenSubtitles">${icono("subtitulos")}Subtítulos</button>` : ""}${o.estado === "hecho" ? `<button class="boton pequeno" data-deshacer="${o.id}" title="Deshacer">${icono("deshacer")}Deshacer</button>` : ""}</div></div>`;
+      <div class="ruta" title="${esc(o.destino || o.origen)}">${esc((o.destino || o.origen).split("/").pop())}</div>
+      <div class="tenue">${esc(fecha(o.fecha))} · ${esc(m.nombre)}${o.doble === false ? " · no ocupa el doble" : o.doble ? " · ocupa el doble" : ""}${o.tarea ? " · " + esc(o.tarea) : ""}${o.mensaje ? " · " + esc(o.mensaje) : ""}</div></div>
+    <div class="fila">${chipEstado(o.estado)}${o.estado === "hecho" && o.tipo !== "musica" && extras().includes("subtitulos") ? `<button class="boton pequeno" data-subtitulos="${o.id}" title="Buscar en OpenSubtitles">${icono("subtitulos")}Subtítulos</button>` : ""}${o.estado === "hecho" ? `<button class="boton pequeno" data-deshacer="${o.id}" title="Deshacer">${icono("deshacer")}Deshacer</button>` : ""}</div></div>`;
 }
 
 function activarDeshacer(raiz, recargar) {
@@ -582,7 +599,7 @@ async function vistaHistorial(texto = "") {
   try { datos = await api("GET", "/api/historial?texto=" + encodeURIComponent(texto)); } catch { return; }
   if (estado.vista !== "historial") return;
   v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Todo lo que se ha ordenado. Puedes deshacer cualquier movimiento.</p></div>
-      <div class="fila"><button class="boton" id="revisar-enlaces">${icono("enlace")}Revisar torrents</button>
+      <div class="fila">
       <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>
     <div class="tarjeta">${datos.operaciones.length ? `<div class="lista">${datos.operaciones.map(filaOperacion).join("")}</div>`
       : `<div class="vacio">${icono("historial")}<p>${texto ? "Nada coincide con la búsqueda." : "Aún no hay movimientos."}</p></div>`}</div>`;
@@ -590,11 +607,85 @@ async function vistaHistorial(texto = "") {
   const caja = $("#buscar-h");
   caja.oninput = () => { clearTimeout(espera); espera = setTimeout(() => vistaHistorial(caja.value).then(() => { const n = $("#buscar-h"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
   activarDeshacer(v, () => vistaHistorial(texto));
-  $("#revisar-enlaces").onclick = revisarEnlaces;
+}
+
+/* ---------- torrents ---------- */
+async function vistaTorrents(filtro) {
+  const v = $("#vista");
+  v.innerHTML = `<div class="cabecera"><div><h1>Torrents</h1><p class="suave">Lo que hay en Download Station.</p></div>
+    <button class="boton" id="enlaces-rotos">${icono("enlace")}Revisar enlaces</button></div><div id="torrents"><div class="progreso indeterminado"><div></div></div></div>`;
+  $("#enlaces-rotos").onclick = revisarEnlaces;
+  let d;
+  try { d = await api("GET", "/api/torrents"); }
+  catch (e) { if ($("#torrents")) $("#torrents").innerHTML = `<div class="aviso ambar">${icono("info")}<p>${esc(e.message)}</p></div>`; return; }
+  if (estado.vista !== "torrents") return;
+  const caja = $("#torrents");
+  if (!d.configurado) {
+    caja.innerHTML = `<div class="tarjeta vacio">${icono("descargas")}<p>Conecta Download Station para ver tus torrents, protegerlos y rescatar los que hayan perdido su archivo.</p><button class="boton primario" style="margin-top:14px">Conectar</button></div>`;
+    $("button", caja).onclick = async () => { irA("ajustes"); abrirPanel("ds", await api("GET", "/api/ajustes")); };
+    return;
+  }
+  const PESTANAS = [["problemas", "Con problemas"], ["descargando", "Descargando"], ["compartiendo", "Compartiendo"]];
+  filtro = filtro || (d.problemas.length ? "problemas" : d.descargando.length ? "descargando" : "compartiendo");
+  const fila = (t) => {
+    const pct = t.tamano ? Math.min(100, Math.floor((100 * t.bajado) / t.tamano)) : 0;
+    let detalle = `${tamano(t.tamano)} · ratio ${(t.ratio ?? 0).toLocaleString("es-ES")}`, boton = "";
+    if (filtro === "descargando") detalle = `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
+    if (filtro === "problemas") {
+      detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. Está en tu biblioteca.` : "Falta su archivo y no se encuentra en la biblioteca.")
+        : t.error ? `Error: ${t.error}` : t.texto;
+      boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
+        : t.faltan.length ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+    }
+    return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
+  };
+  const lista = d[filtro], rescatables = d.problemas.filter((t) => t.rescatable && t.faltan.every((f) => f.seguro));
+  caja.innerHTML = `<div class="previa-cab">${PESTANAS.map(([id, n]) => `<button class="filtro ${id === filtro ? "si" : ""}" data-f="${id}">${n} · ${d[id].length}</button>`).join("")}</div>
+    ${filtro === "problemas" && rescatables.length > 1 ? `<div class="aviso">${icono("hoja")}<p style="flex:1">Se pueden rescatar ${rescatables.length} torrents sin dudas.</p><button class="boton primario pequeno" id="rescatar-todos">Rescatar todos</button></div>` : ""}
+    <div class="tarjeta">${lista.map(fila).join("") || `<div class="vacio"><p>${filtro === "problemas" ? "Ningún torrent tiene problemas." : "Nada por aquí."}</p></div>`}</div>`;
+  $$("[data-f]", caja).forEach((b) => (b.onclick = () => vistaTorrents(b.dataset.f)));
+  $$("[data-rescatar]", caja).forEach((b) => (b.onclick = () => rescatar(d.problemas.find((t) => t.id === b.dataset.rescatar))));
+  $$("[data-reanudar]", caja).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api("POST", "/api/torrents/reanudar", { ids: [b.dataset.reanudar] }); aviso("Reanudado."); setTimeout(() => estado.vista === "torrents" && vistaTorrents("problemas"), 2500); }
+    catch (e) { aviso(e.message, true); b.disabled = false; }
+  }));
+  if ($("#rescatar-todos")) $("#rescatar-todos").onclick = async () => {
+    if (!(await confirmar("¿Rescatar todos?", `Se enlazarán los archivos de ${rescatables.length} torrents desde tu biblioteca y se reanudarán. No se mueve ni se borra nada.`, "Rescatar"))) return;
+    let bien = 0;
+    for (const t of rescatables) {
+      try { if ((await api("POST", "/api/torrents/rescatar", { id: t.id })).reanudado) bien++; } catch (e) { aviso(`${t.titulo}: ${e.message}`, true); }
+    }
+    aviso(`${bien} de ${rescatables.length} rescatados. Download Station los está verificando.`);
+    vistaTorrents();
+  };
+}
+
+function rescatar(t) {
+  const corto = (r) => esc(r.split("/").slice(-2).join("/"));
+  const m = abrirModal(`<header><h2>Rescatar torrent</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+    <form class="cuerpo pila" id="form-rescate"><p><b>${esc(t.titulo)}</b></p>
+      ${t.faltan.map((f, i) => `<label class="campo"><span>${esc(f.nombre)} <span class="ayuda">${tamano(f.tamano)}</span></span>
+        ${f.candidatos.length ? `<select data-i="${i}">${f.seguro ? "" : '<option value="">Elige el archivo…</option>'}${f.candidatos.map((c) => `<option value="${esc(c)}">${corto(c)}</option>`).join("")}</select>
+          <span class="ayuda">${f.seguro ? "Coincide el tamaño exacto en bytes." : "Mismo tamaño, pero compruébalo: si no fuera el mismo, Download Station lo sobrescribiría al repararlo."}</span>` : '<span class="ayuda">No está en la biblioteca.</span>'}</label>`).join("")}
+      <p class="suave">Se enlaza el archivo en Descargas y se reanuda. Tu biblioteca no cambia y Download Station lo verifica antes de compartir.</p></form>
+    <footer><button class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="form-rescate">Rescatar</button></footer>`, "medio");
+  $("#form-rescate", m).onsubmit = async (e) => {
+    e.preventDefault();
+    const elegidos = {};
+    $$("[data-i]", m).forEach((s) => { if (s.value) elegidos[t.faltan[+s.dataset.i].ruta] = s.value; });
+    try {
+      const r = await api("POST", "/api/torrents/rescatar", { id: t.id, elegidos });
+      cerrarModal();
+      if (r.pendientes.length) aviso(`Faltan por encontrar: ${r.pendientes.join(", ")}. No se ha reanudado.`, true);
+      else aviso(r.reanudado ? "Rescatado. Download Station lo está verificando." : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
+      vistaTorrents("problemas");
+    } catch (err) { aviso(err.message, true); }
+  };
 }
 
 async function revisarEnlaces() {
-  const m = abrirModal(`<header><div><h2>Revisar torrents</h2><p class="suave">Comprueba que cada archivo sigue en Descargas, para que Download Station pueda compartirlo.</p></div>
+  const m = abrirModal(`<header><div><h2>Revisar enlaces</h2><p class="suave">Comprueba que cada archivo sigue en Descargas, para que Download Station pueda compartirlo.</p></div>
     <button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header><div class="cuerpo pila" id="enlaces"><p class="suave">Revisando…</p></div>
     <footer><button class="boton" data-cerrar>Cerrar</button><button class="boton primario" id="reparar" disabled>Reparar</button></footer>`, "");
   $$("[data-cerrar]", m).forEach((b) => (b.onclick = cerrarModal));
@@ -621,7 +712,7 @@ async function revisarEnlaces() {
       const r = await api("POST", "/api/enlaces/reparar", { origenes });
       caja.innerHTML = `<p><b>${r.hechos} reparado${r.hechos === 1 ? "" : "s"}.</b></p>${r.errores.map((e) => `<p class="motivo">${esc(e)}</p>`).join("")}
         <p class="suave">Ahora, en Download Station, selecciona los torrents parados o con error y pulsa «Reanudar». Comprobará los archivos y volverá a compartir.</p>`;
-      boton.remove(); vistaHistorial();
+      boton.remove();
     } catch (e) { aviso(e.message, true); contar(); }
   };
 }
@@ -632,8 +723,8 @@ async function vistaNombres() {
   let a, info;
   try { [a, info] = await Promise.all([api("GET", "/api/ajustes"), api("GET", "/api/formatos")]); } catch { return; }
   if (estado.vista !== "nombres") return;
-  const tipos = [["pelicula", "Películas"], ["serie", "Series"], ["anime", "Anime"], ["musica", "Música"]];
-  v.innerHTML = `<div class="cabecera"><div><h1>Nombres</h1><p class="suave">Elige cómo se llaman las carpetas y los archivos. Lo ya ordenado no cambia.</p></div></div>
+  const tipos = [["pelicula", "Películas"], ["serie", "Series"], ["anime", "Anime"], ["musica", "Música"]].filter(([id]) => !["anime", "musica"].includes(id) || extras().includes(id));
+  v.innerHTML = `<button class="volver" data-volver>${icono("flecha")}Ajustes</button><div class="cabecera"><div><h1>Nombres</h1><p class="suave">Elige cómo se llaman las carpetas y los archivos. Lo ya ordenado no cambia.</p></div></div>
     <form id="form-nombres" class="pila">
       ${tipos.map(([id, nombre]) => `<div class="tarjeta relleno pila" data-tipo="${id}"><h2>${nombre}</h2>
         <label class="campo">Plantilla<select data-plantilla>${info.plantillas[id].map((p) => `<option value="${esc(p.formato)}">${esc(p.nombre)}</option>`).join("")}<option value="">Personalizado</option></select></label>
@@ -650,6 +741,7 @@ async function vistaNombres() {
         <label class="campo">Nombre de las carpetas de temporada<input type="text" name="carpeta_temporada" value="${esc(a.carpeta_temporada)}"><span class="ayuda">Es lo que escribe <code>{carpeta_temporada}</code>: «Temporada 01». Plex también entiende «Season».</span></label></div>
       <div class="fila"><button class="boton primario" type="submit">Guardar nombres</button></div>
     </form>`;
+  $("[data-volver]", v).onclick = () => irA("ajustes");
   const form = $("#form-nombres");
   $$("[data-tipo]", form).forEach((caja) => {
     const campo = $(".formato", caja), plantilla = $("[data-plantilla]", caja), salida = $(".ejemplos", caja);
@@ -683,103 +775,129 @@ async function vistaNombres() {
 }
 
 /* ---------- ajustes ---------- */
+const QUIEN_AVISA = { organizador: "El organizador, al ordenar", plex: "Plex, cuando ya se puede ver", nadie: "Nadie" };
+const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
+  ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"],
+  ["fuentes", "fuentes", "Más fuentes de datos", "TheTVDB, AniDB, OMDb, TVmaze"]];
+
 async function vistaAjustes() {
   const v = $("#vista");
   let a;
   try { a = await api("GET", "/api/ajustes"); } catch { return; }
   if (estado.vista !== "ajustes") return;
-  const borrados = new Set();
-  const secreto = (id, titulo, ayuda) => `<label class="campo">${titulo}
-      <span class="con-boton"><input type="password" name="${id}" autocomplete="off" placeholder="${a[id + "_puesta"] ? "Guardado ✓ (escribe para cambiarlo)" : "Sin configurar"}">
-      ${a[id + "_puesta"] ? `<button type="button" class="boton pequeno" data-quitar="${id}">Quitar</button>` : ""}</span>
-      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
-  const texto = (id, titulo, ayuda, pista = "") => `<label class="campo">${titulo}<input type="text" name="${id}" value="${esc(a[id])}" placeholder="${esc(pista)}" autocomplete="off">
-      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
-  const elegir = (id, titulo, opciones, ayuda) => `<label class="campo">${titulo}<select name="${id}">${opciones.map(([val, txt]) => `<option value="${val}" ${a[id] === val ? "selected" : ""}>${esc(txt)}</option>`).join("")}</select>
-      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
-  const casilla = (id, titulo, ayuda) => `<label class="interruptor"><input type="checkbox" name="${id}" ${a[id] ? "checked" : ""}><span>${titulo}<span class="ayuda">${ayuda}</span></span></label>`;
-  const fuentes = (...ids) => ids.map((id) => [id, FUENTES[id]]);
-  const probar = (id, txt = "Probar") => `<div class="fila"><button type="button" class="boton" data-probar="${id}">${txt}</button></div>`;
-  const enlace = (url, txt) => `<a href="${url}" target="_blank" rel="noopener">${txt}</a>`;
-  const servicio = (titulo, puesto, cuerpo) => `<details class="servicio" ${puesto ? "open" : ""}><summary><b>${titulo}</b>${puesto ? '<span class="chip verde">Configurado</span>' : '<span class="chip gris">Opcional</span>'}</summary><div class="pila">${cuerpo}</div></details>`;
-  v.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><p class="suave">Fuentes de datos, subtítulos y avisos. Solo TMDB es recomendable; lo demás es opcional.</p></div></div>
-    <form id="form-ajustes" class="pila">
-      <div class="tarjeta relleno pila"><h2>Dónde se buscan los títulos</h2>
-        <div class="dos-col">${elegir("fuente_peliculas", "Películas", fuentes("tmdb", "omdb", "tvdb"))}
-          ${elegir("fuente_series", "Series", fuentes("tmdb", "tvdb", "tvmaze", "omdb"))}
-          ${elegir("fuente_anime", "Anime", fuentes("tmdb", "tvdb", "anidb", "tvmaze"))}
-          ${elegir("fuente_musica", "Música", fuentes("acoustid", "musicbrainz", "etiquetas"))}</div>
-        ${casilla("probar_otras_fuentes", "Si no aparece, probar en las demás fuentes", "Usa las que tengas configuradas. TVmaze y OMDb dan los títulos en inglés.")}
-        ${casilla("leer_mediainfo", "Leer la resolución y los códecs del propio archivo", a.mediainfo ? "Con MediaInfo. Si lo quitas, solo se usa lo que diga el nombre." : "MediaInfo no está instalado aquí: solo se usa lo que diga el nombre.")}
-        <label class="campo">Seguridad mínima para ordenar solo: <span id="conf-valor">${a.confianza_minima} %</span>
-          <input type="range" name="confianza_minima" min="50" max="100" step="5" value="${a.confianza_minima}"><span class="ayuda">Por debajo, el archivo espera a que lo revises.</span></label></div>
-      <div class="tarjeta relleno pila"><h2>Claves de las fuentes</h2>
-        ${servicio("TMDB · películas, series y anime", true, `<p class="suave">Es gratis: crea una cuenta en ${enlace("https://www.themoviedb.org/settings/api", "themoviedb.org → Ajustes → API")} y copia la «Clave de API» o el «Token de lectura».</p>
-          ${secreto("tmdb_clave", "Clave de TMDB")}${probar("tmdb")}`).replace("Configurado", a.tmdb_clave_puesta ? "Configurado" : "Recomendado")}
-        ${servicio("TheTVDB · series y anime, con orden de emisión, DVD o absoluto", a.tvdb_clave_puesta, `<p class="suave">Pide la clave en ${enlace("https://thetvdb.com/api-information", "thetvdb.com → API")}. Algunas claves necesitan además el PIN de suscriptor.</p>
-          <div class="dos-col">${secreto("tvdb_clave", "Clave de TheTVDB")}${secreto("tvdb_pin", "PIN (si te lo pide)")}</div>
-          ${elegir("orden_tvdb", "Orden de los episodios", [["official", "Emisión"], ["dvd", "DVD"], ["absolute", "Absoluto"]], "Se supone que tus archivos vienen numerados por emisión, y se renumeran al orden que elijas.")}${probar("tvdb")}`)}
-        ${servicio("AniDB · solo anime, numeración absoluta", !!a.anidb_cliente, `<p class="suave">Sin datos ya reconoce los animes por su título. Para tener los títulos de los episodios, registra un cliente HTTP en ${enlace("https://wiki.anidb.net/API", "AniDB (explicación en inglés)")}. AniDB bloquea a quien consulta mucho, así que todo se guarda varios días.</p>
-          <div class="dos-col">${texto("anidb_cliente", "Nombre del cliente")}${texto("anidb_version", "Versión del cliente")}</div>${probar("anidb")}`)}
-        ${servicio("OMDb · películas y series, con datos de IMDb", a.omdb_clave_puesta, `<p class="suave">Clave gratuita en ${enlace("https://www.omdbapi.com/apikey.aspx", "omdbapi.com")}. Los títulos salen en inglés.</p>
-          ${secreto("omdb_clave", "Clave de OMDb")}${probar("omdb")}`)}
-        ${servicio("TVmaze · series", false, `<p class="suave">No necesita clave. Los títulos salen en inglés.</p>${probar("tvmaze")}`).replace("Opcional", "Sin clave")}
-        ${servicio("AcoustID y MusicBrainz · música", a.acoustid_clave_puesta, `<p class="suave">AcoustID reconoce la canción por cómo suena. Crea una aplicación en ${enlace("https://acoustid.org/new-application", "acoustid.org")}. Sin clave se busca en MusicBrainz por artista y título.</p>
-          <div class="dos-col">${secreto("acoustid_clave", "Clave de aplicación")}${secreto("acoustid_usuario", "Clave de usuario", `Obligatoria desde 2027. Está en ${enlace("https://acoustid.org/api-key", "tu cuenta")}.`)}</div>
-          <div class="fila"><button type="button" class="boton" data-probar="acoustid">Probar AcoustID</button><button type="button" class="boton" data-probar="musicbrainz">Probar MusicBrainz</button></div>`)}</div>
-      <div class="tarjeta relleno pila"><h2>Subtítulos (OpenSubtitles)</h2>
-        <p class="suave">Crea una clave en ${enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com → API consumers")}. Con tu usuario tendrás más descargas al día. Se activan en cada tarea, y también puedes pedirlos desde el historial.</p>
-        ${secreto("opensubtitles_clave", "Clave de API")}
-        <div class="dos-col">${texto("opensubtitles_usuario", "Usuario (opcional)")}${secreto("opensubtitles_contrasena", "Contraseña (opcional)")}</div>
-        ${texto("subtitulos_idiomas", "Idiomas", "Códigos separados por comas: «es,en».", "es")}
-        ${casilla("subtitulos_solo_exactos", "Solo subtítulos hechos para ese mismo archivo", "Se comprueba con el hash del vídeo, así van sincronizados. Si lo quitas, se aceptan otros del mismo título que pueden ir desfasados.")}
-        ${probar("opensubtitles")}</div>
-      <div class="tarjeta relleno pila"><h2>Telegram (avisos)</h2>
-        <p class="suave">Puedes usar el mismo bot que el de descargas. El chat es tu número de usuario (te lo da @userinfobot).</p>
-        <div class="dos-col">${secreto("telegram_token", "Token del bot")}${texto("telegram_chat", "Chat", "", "123456789")}</div>
-        ${probar("telegram", "Enviar mensaje de prueba")}</div>
-      <div class="tarjeta relleno pila"><h2>Plex</h2>
-        <p class="suave">Para que la biblioteca se actualice sola. El token aparece en Plex → cualquier título → «⋯» → Obtener información → Ver XML (al final de la dirección, <code>X-Plex-Token=…</code>).</p>
-        <div class="dos-col">${texto("plex_url", "Dirección", "", "http://192.168.1.99:32400")}${secreto("plex_token", "Token de Plex")}</div>
-        ${probar("plex")}</div>
-      <div class="fila"><button class="boton primario" type="submit">Guardar ajustes</button></div>
-    </form>
-    <form id="form-clave" class="tarjeta relleno pila" style="margin-top:16px"><h2>Contraseña de la web</h2>
-      <div class="dos-col"><label class="campo">Actual<input type="password" name="actual" autocomplete="current-password" required></label>
-        <label class="campo">Nueva<input type="password" name="nueva" autocomplete="new-password" required minlength="6"></label></div>
-      <div class="fila"><button class="boton" type="submit">Cambiar contraseña</button></div></form>`;
-  const form = $("#form-ajustes");
-  form.confianza_minima.oninput = () => ($("#conf-valor").textContent = form.confianza_minima.value + " %");
-  $$("[data-quitar]", form).forEach((b) => (b.onclick = () => {
-    borrados.add(b.dataset.quitar);
-    form[b.dataset.quitar].placeholder = "Se quitará al guardar";
-    b.remove();
+  const fila = (id, ico, titulo, detalle, chip = "") => `<button class="ajuste" data-abrir="${id}"><span class="icono-modo">${icono(ico)}</span>
+    <span class="cuerpo-ajuste"><b>${titulo}</b><small>${esc(detalle)}</small></span>${chip}<span class="ir">${icono("flecha")}</span></button>`;
+  const con = (ok, si = "Conectado", no = "Conectar") => `<span class="chip ${ok ? "verde" : "gris"}">${ok ? si : no}</span>`;
+  const grupo = (titulo, filas) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${filas}</div></section>`;
+  v.innerHTML = `<div class="cabecera"><h1>Ajustes</h1></div><div class="pila ancho-ajustes">
+    ${grupo("Conexiones", fila("tmdb", "peli", "TMDB", "Títulos y carátulas en castellano", con(a.tmdb_clave_puesta))
+      + fila("ds", "descargas", "Download Station", "Protege los torrents que compartes", con(a.ds_contrasena_puesta))
+      + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_token_puesta))
+      + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_token_puesta)))}
+    ${grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
+      + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
+      + fila("identificar", "fuentes", "Identificación", `Ordena solo a partir del ${a.confianza_minima} % de seguridad`))}
+    ${grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
+      <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
+      ${a.extras.includes(id) && PANELES["extra_" + id] ? `<button class="boton pequeno" data-abrir="extra_${id}">Configurar</button>` : ""}
+      <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
+    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("registro", "registro", "Registro", "Por si algo falla"))}</div>`;
+  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (["nombres", "registro"].includes(b.dataset.abrir) ? irA(b.dataset.abrir) : abrirPanel(b.dataset.abrir, a))));
+  $$("[data-extra]", v).forEach((c) => (c.onchange = async () => {
+    try {
+      await api("PUT", "/api/ajustes", { extras: $$("[data-extra]:checked", v).map((x) => x.dataset.extra) });
+      await cargarResumen(); vistaAjustes();
+    } catch (e) { aviso(e.message, true); }
   }));
+}
+
+// Piezas de los formularios. Cada panel muestra solo lo suyo y guarda solo lo suyo.
+const P = {
+  secreto: (a, id, titulo, ayuda = "") => `<label class="campo">${titulo}<input type="password" name="${id}" autocomplete="off" placeholder="${a[id + "_puesta"] ? "Guardado ✓" : ""}">${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`,
+  texto: (a, id, titulo, pista = "", ayuda = "") => `<label class="campo">${titulo}<input type="text" name="${id}" value="${esc(a[id])}" placeholder="${esc(pista)}" autocomplete="off">${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`,
+  elegir: (a, id, titulo, opciones) => `<label class="campo">${titulo}<select name="${id}">${opciones.map(([x, n]) => `<option value="${x}" ${a[id] === x ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`,
+  casilla: (a, id, titulo, ayuda = "") => `<label class="interruptor"><input type="checkbox" name="${id}" ${a[id] ? "checked" : ""}><span>${titulo}${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</span></label>`,
+  enlace: (url, txt) => `<a href="${url}" target="_blank" rel="noopener">${txt}</a>`,
+  mas: (titulo, cuerpo) => `<details class="mas"><summary>${titulo}</summary><div class="pila">${cuerpo}</div></details>`,
+  fuente: (titulo, puesto, cuerpo) => `<details class="servicio" ${puesto ? "open" : ""}><summary><b>${titulo}</b></summary><div class="pila">${cuerpo}</div></details>`,
+  probar: (id, txt = "Probar") => `<div><button type="button" class="boton pequeno" data-probar="${id}">${txt}</button></div>`,
+};
+const varias = (...ids) => ids.map((id) => [id, FUENTES[id]]);
+
+const PANELES = {
+  tmdb: { titulo: "TMDB", probar: "tmdb", cuerpo: (a) => `<p class="suave">Gratis. Copia la clave de ${P.enlace("https://www.themoviedb.org/settings/api", "themoviedb.org → Ajustes → API")}.</p>${P.secreto(a, "tmdb_clave", "Clave de API")}` },
+  ds: { titulo: "Download Station", probar: "ds", cuerpo: (a) => `<ul class="ventajas"><li>No toca un torrent hasta que termina</li><li>Comprueba que siguen compartiendo</li><li>Reanuda los que se paren por un error</li></ul>
+      ${P.texto(a, "ds_url", "Dirección del NAS", "http://192.168.1.99:5000")}
+      <div class="dos-col">${P.texto(a, "ds_usuario", "Usuario de DSM", "", "El mismo con el que añades los torrents.")}${P.secreto(a, "ds_contrasena", "Contraseña")}</div>
+      ${P.mas("Verificación en dos pasos y HTTPS", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}` },
+  plex: { titulo: "Plex", probar: "plex", cuerpo: (a) => `<div class="conectar"><button type="button" class="boton primario" id="conectar-plex">${icono("plex")}${a.plex_token_puesta ? "Volver a conectar" : "Conectar con Plex"}</button>
+      <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
+      ${P.mas("Configurar a mano", P.texto(a, "plex_url", "Dirección", "http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
+  telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Puedes usar el mismo bot que el de descargas.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "123456789", "Te lo dice @userinfobot.")}` },
+  avisos: { titulo: "Avisos", cuerpo: (a) => `<div class="opciones"><p class="suave">¿Quién te avisa por Telegram?</p>
+      ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]
+        .map(([x, n, d]) => `<label class="opcion ${a.quien_avisa === x ? "elegida" : ""}"><input type="radio" name="quien_avisa" value="${x}" ${a.quien_avisa === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
+      ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
+      ${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}` },
+  identificar: { titulo: "Identificación", cuerpo: (a) => `<label class="campo"><span>Ordenar solo a partir del <b id="conf-valor">${a.confianza_minima} %</b> de seguridad</span><input type="range" name="confianza_minima" min="50" max="100" step="5" value="${a.confianza_minima}"><span class="ayuda">Lo demás espera a que lo revises.</span></label>
+      ${P.casilla(a, "leer_mediainfo", "Leer la calidad del propio archivo", "Resolución, códecs e idiomas reales.")}` },
+  extra_musica: { titulo: "Música", cuerpo: (a) => `${P.elegir(a, "fuente_musica", "Reconocer por", varias("acoustid", "musicbrainz", "etiquetas"))}
+      <p class="suave">Para reconocer por el sonido hace falta una clave gratuita de ${P.enlace("https://acoustid.org/new-application", "acoustid.org")}.</p>
+      <div class="dos-col">${P.secreto(a, "acoustid_clave", "Clave de aplicación")}${P.secreto(a, "acoustid_usuario", "Clave de usuario")}</div>${P.probar("acoustid")}` },
+  extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
+      <div class="dos-col">${P.texto(a, "opensubtitles_usuario", "Usuario (opcional)")}${P.secreto(a, "opensubtitles_contrasena", "Contraseña (opcional)")}</div>
+      ${P.texto(a, "subtitulos_idiomas", "Idiomas", "es,en")}${P.casilla(a, "subtitulos_solo_exactos", "Solo los hechos para ese mismo archivo", "Así van sincronizados.")}` },
+  extra_fuentes: { titulo: "Más fuentes de datos", cuerpo: (a) => `<div class="dos-col">${P.elegir(a, "fuente_peliculas", "Películas", varias("tmdb", "omdb", "tvdb"))}${P.elegir(a, "fuente_series", "Series", varias("tmdb", "tvdb", "tvmaze", "omdb"))}
+      ${a.extras.includes("anime") ? P.elegir(a, "fuente_anime", "Anime", varias("tmdb", "tvdb", "anidb", "tvmaze")) : ""}</div>${P.casilla(a, "probar_otras_fuentes", "Si no aparece, probar en las demás")}
+      ${P.fuente("TheTVDB", a.tvdb_clave_puesta, `<div class="dos-col">${P.secreto(a, "tvdb_clave", "Clave")}${P.secreto(a, "tvdb_pin", "PIN (si lo pide)")}</div>${P.elegir(a, "orden_tvdb", "Orden de episodios", [["official", "Emisión"], ["dvd", "DVD"], ["absolute", "Absoluto"]])}${P.probar("tvdb")}`)}
+      ${P.fuente("OMDb (IMDb)", a.omdb_clave_puesta, P.secreto(a, "omdb_clave", "Clave") + P.probar("omdb"))}
+      ${P.fuente("AniDB", !!a.anidb_cliente, `<div class="dos-col">${P.texto(a, "anidb_cliente", "Cliente")}${P.texto(a, "anidb_version", "Versión")}</div>${P.probar("anidb")}`)}` },
+  clave: { titulo: "Contraseña", guardar: (d) => api("POST", "/api/ajustes/contrasena", d), cuerpo: () => `<label class="campo">Actual<input type="password" name="actual" autocomplete="current-password" required></label><label class="campo">Nueva<input type="password" name="nueva" autocomplete="new-password" required minlength="8"></label>` },
+};
+
+function abrirPanel(id, a) {
+  const p = PANELES[id];
+  const m = abrirModal(`<header><h2>${p.titulo}</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+    <form class="cuerpo pila" id="panel">${p.cuerpo(a)}</form>
+    <footer>${p.probar ? `<button type="button" class="boton izquierda" data-probar="${p.probar}">Probar</button>` : ""}
+      <button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="panel">Guardar</button></footer>`, "medio");
+  const form = $("#panel", m);
   const valores = () => {
-    const datos = Object.fromEntries(new FormData(form));
-    $$("input[type=checkbox]", form).forEach((c) => (datos[c.name] = c.checked));
-    datos.confianza_minima = +datos.confianza_minima;
-    return datos;
+    const d = Object.fromEntries(new FormData(form));
+    $$("input[type=checkbox]", form).forEach((c) => (d[c.name] = c.checked));
+    if (d.confianza_minima) d.confianza_minima = +d.confianza_minima;
+    return d;
   };
+  form.onchange = () => $$(".opcion", form).forEach((o) => o.classList.toggle("elegida", $("input", o).checked));
+  if (form.confianza_minima) form.confianza_minima.oninput = () => ($("#conf-valor", m).textContent = form.confianza_minima.value + " %");
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const datos = valores();
-    borrados.forEach((id) => { if (!datos[id]) datos[id] = null; });
-    try { await api("PUT", "/api/ajustes", datos); aviso("Ajustes guardados."); vistaAjustes(); }
+    try { await (p.guardar ? p.guardar(valores()) : api("PUT", "/api/ajustes", valores())); cerrarModal(); aviso("Guardado."); vistaAjustes(); }
     catch (err) { aviso(err.message, true); }
   };
-  $$("[data-probar]", form).forEach((b) => (b.onclick = async () => {
+  $$("[data-probar]", m).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
-    try { const r = await api("POST", `/api/probar/${b.dataset.probar}`, valores()); aviso(r.mensaje); }
+    try { aviso((await api("POST", `/api/probar/${b.dataset.probar}`, valores())).mensaje); }
     catch (e) { aviso(e.message, true); }
     b.disabled = false;
   }));
-  $("#form-clave").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = e.target;
-    try { await api("POST", "/api/ajustes/contrasena", { actual: f.actual.value, nueva: f.nueva.value }); f.reset(); aviso("Contraseña cambiada."); }
-    catch (err) { aviso(err.message, true); }
-  };
+  if ($("#conectar-plex", m)) $("#conectar-plex", m).onclick = () => conectarPlex(m, form);
+}
+
+async function conectarPlex(m, form) {
+  const caja = $(".conectar", m);
+  const ventana = window.open("", "_blank");   // antes de esperar, o el navegador la bloquea
+  try {
+    const c = await api("POST", "/api/plex/conectar", { plex_url: form.plex_url.value });
+    if (ventana) { ventana.opener = null; ventana.location = c.url; }
+    caja.innerHTML = `<p><b>Esperando a que aceptes en Plex…</b></p><p class="suave">Si no se ha abierto, ${P.enlace(esc(c.url), "pulsa aquí")}.</p><div class="progreso indeterminado"><div></div></div>`;
+    for (let i = 0; i < 100 && caja.isConnected; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const e = await api("POST", "/api/plex/comprobar", { pin: c.pin, codigo: c.codigo });
+      if (e.conectado) { cerrarModal(); aviso(`Conectado con ${e.servidor}.`); return vistaAjustes(); }
+    }
+    if (caja.isConnected) caja.innerHTML = "<p>No ha llegado la respuesta. Cierra y vuelve a intentarlo.</p>";
+  } catch (e) { if (ventana) ventana.close(); aviso(e.message, true); }
 }
 
 /* ---------- registro ---------- */
@@ -788,9 +906,10 @@ async function vistaRegistro() {
   let d;
   try { d = await api("GET", "/api/registro"); } catch { return; }
   if (estado.vista !== "registro") return;
-  v.innerHTML = `<div class="cabecera"><div><h1>Registro</h1><p class="suave">Lo último que ha pasado por dentro, por si algo falla.</p></div>
+  v.innerHTML = `<button class="volver" data-volver>${icono("flecha")}Ajustes</button><div class="cabecera"><div><h1>Registro</h1><p class="suave">Lo último que ha pasado por dentro, por si algo falla.</p></div>
       <button class="boton" id="recargar">Actualizar</button></div>
     <div class="tarjeta registro">${d.lineas.length ? d.lineas.slice().reverse().map((l) => `<div class="${esc(l.nivel)}">${esc(new Date(l.fecha * 1000).toLocaleString("es-ES"))} · ${esc(l.texto)}</div>`).join("") : '<p class="tenue">Vacío.</p>'}</div>`;
+  $("[data-volver]", v).onclick = () => irA("ajustes");
   $("#recargar").onclick = vistaRegistro;
 }
 

@@ -83,7 +83,8 @@ class TMDB(Fuente):
         generos = [g.get("name") for g in r.get("genres") or [] if g.get("name")]
         return {"id": id_, "fuente": self.nombre, "tipo": tipo, "titulo": titulo or original or "",
                 "titulo_original": original, "anio": anio_de(fecha), "poster": self._poster(r),
-                "imdb_id": imdb, "genero": generos[0] if generos else None,
+                "imdb_id": imdb, "sinopsis": r.get("overview"), "nota": r.get("vote_average") or None,
+                "minutos": r.get("runtime") or None, "genero": generos[0] if generos else None,
                 "coleccion": (r.get("belongs_to_collection") or {}).get("name"),
                 "anime": tipo == "serie" and r.get("original_language") == "ja"
                 and any(g.get("id") == ANIMACION for g in r.get("genres") or [])}
