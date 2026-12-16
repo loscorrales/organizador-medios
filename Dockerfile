@@ -1,4 +1,5 @@
-FROM python:3.13-alpine
+# La imagen oficial de Python, desde la réplica que Docker mantiene en Amazon ECR.
+FROM public.ecr.aws/docker/library/python:3.13-alpine
 
 # tzdata: horas locales. mediainfo: resolución y códecs. chromaprint (fpcalc): huella de audio.
 RUN apk upgrade --no-cache && apk add --no-cache tzdata mediainfo chromaprint \
