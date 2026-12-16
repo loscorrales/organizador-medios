@@ -81,7 +81,16 @@ Al actualizar desde la versión 1 los nombres siguen saliendo igual.
 Solo funcionan si el origen y el destino están **en el mismo disco** y dentro
 del **mismo montaje** del contenedor. Por eso conviene montar el disco entero
 (`/volume5/Disco5`) y no subcarpetas sueltas. Si no es posible, activa «Si el
-enlace duro no es posible, copiar».
+enlace duro no es posible» puedes copiar, o mover dejando un acceso directo.
+
+### Seguir compartiendo en Download Station
+
+- **Enlace duro** es lo más fiable: el cliente ve un archivo normal.
+- **Mover y dejar acceso directo** nunca deja Descargas sin el archivo: si no
+  puede crear el acceso directo, no mueve nada.
+- **Historial → Revisar torrents** encuentra accesos directos rotos o perdidos
+  (también los de FileBot), los repara y los cambia por enlaces duros cuando
+  se puede. Después, pulsa «Reanudar» en Download Station.
 
 ## Variables
 

@@ -5,6 +5,7 @@ import errno
 import logging
 import os
 import shutil
+import uuid
 
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS
 
@@ -22,6 +23,8 @@ MODOS = {
 EXT_RESTOS = {".nfo", ".txt", ".url", ".jpg", ".jpeg", ".png", ".gif", ".sfv", ".md5",
               ".exe", ".lnk", ".website", ".html", ".htm", ".db"}
 CARATULAS = {"cover", "folder", "front", "album", "portada", "caratula"}
+# Errores que significan «aquí no se puede hacer un enlace duro».
+SIN_ENLACE_DURO = {errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK}
 MAX_RESTO = 20 * 1024 * 1024
 
 
@@ -33,7 +36,7 @@ def _explicar(e: OSError, accion: str) -> ErrorOperacion:
     if e.errno == errno.EXDEV:
         return ErrorOperacion(
             "Origen y destino están en discos (o carpetas montadas) distintos y los enlaces duros "
-            "solo funcionan dentro del mismo disco. Elige «Copiar» o activa «Si no se puede, copiar».")
+            "solo funcionan dentro del mismo disco. En la tarea puedes elegir qué hacer en ese caso.")
     if e.errno in (errno.EACCES, errno.EPERM):
         return ErrorOperacion(f"Sin permisos para {accion}. Revisa PUID/PGID del contenedor.")
     if e.errno == errno.ENOSPC:
@@ -77,8 +80,71 @@ def destino_acompanante(ruta_sub: str, video_origen: str, video_destino: str) ->
     return os.path.splitext(video_destino)[0] + sufijo.lower()
 
 
-def aplicar(origen: str, destino: str, modo: str, copiar_si_falla: bool = False) -> str:
-    """Ejecuta la operación y devuelve el modo realmente usado."""
+def texto_enlace(origen: str, destino: str) -> str:
+    """Contenido del acceso directo que se deja en `origen`.
+
+    Dentro de la misma carpeta compartida (/volume5/Disco5) va en relativo: así
+    funciona aunque otro programa vea el disco en otra ruta."""
+    origen, destino = os.path.abspath(origen), os.path.abspath(destino)
+    comun = os.path.commonpath([origen, destino])
+    if len([p for p in comun.split(os.sep) if p]) >= 2:
+        return os.path.relpath(os.path.realpath(destino), os.path.realpath(os.path.dirname(origen)))
+    return destino
+
+
+def sustituir_por_enlace(origen: str, destino: str, duro: bool) -> None:
+    """Pone en `origen` un enlace a `destino` sin que falte el archivo en ningún momento."""
+    temporal = os.path.join(os.path.dirname(origen), f".organizador-{uuid.uuid4().hex[:8]}")
+    if duro:
+        os.link(destino, temporal)
+    else:
+        os.symlink(texto_enlace(origen, destino), temporal)
+    try:
+        if not os.path.samefile(temporal, destino):
+            raise OSError(errno.ENOENT, "el enlace no lleva al archivo")
+        os.replace(temporal, origen)
+    finally:
+        if os.path.lexists(temporal):
+            os.remove(temporal)
+
+
+def _mover_y_enlazar(origen: str, destino: str) -> None:
+    """Primero el archivo en la biblioteca, luego el enlace. Si algo falla, todo queda como estaba."""
+    renombrado = False
+    try:
+        os.link(origen, destino)
+    except OSError as e:
+        if e.errno not in SIN_ENLACE_DURO:
+            raise
+        try:
+            os.rename(origen, destino)
+            renombrado = True
+        except OSError as e2:
+            if e2.errno != errno.EXDEV:
+                raise
+            parcial = destino + ".parcial"
+            try:
+                shutil.copy2(origen, parcial)
+                os.rename(parcial, destino)
+            finally:
+                if os.path.lexists(parcial):
+                    os.remove(parcial)
+    try:
+        sustituir_por_enlace(origen, destino, duro=False)
+    except OSError as e:
+        if renombrado:
+            os.rename(destino, origen)
+        else:
+            os.remove(destino)
+        raise ErrorOperacion("No se pudo dejar el acceso directo en Descargas, así que no se ha movido nada: "
+                             f"el torrent habría dejado de compartirse ({e.strerror or e}).") from e
+
+
+def aplicar(origen: str, destino: str, modo: str, si_no_enlace: str = "error") -> str:
+    """Ejecuta la operación y devuelve el modo realmente usado.
+
+    `si_no_enlace`: qué hacer si el enlace duro no es posible («error»,
+    «copiar» o «mover_y_enlazar»)."""
     if modo not in MODOS:
         raise ErrorOperacion(f"Modo desconocido: {modo}")
     if not os.path.lexists(origen):
@@ -91,23 +157,24 @@ def aplicar(origen: str, destino: str, modo: str, copiar_si_falla: bool = False)
     except OSError as e:
         raise _explicar(e, "crear la carpeta de destino") from e
     try:
-        if modo in ("mover", "mover_y_enlazar"):
+        if modo == "mover":
             shutil.move(origen, destino)
-            if modo == "mover_y_enlazar":
-                try:
-                    os.symlink(destino, origen)
-                except OSError as e:
-                    log.warning("Movido, pero no se pudo dejar el acceso directo: %s", e)
+            return modo
+        if modo == "mover_y_enlazar":
+            _mover_y_enlazar(origen, destino)
             return modo
         if modo == "enlace_duro":
             try:
                 os.link(origen, destino)
                 return modo
             except OSError as e:
-                if e.errno == errno.EXDEV and copiar_si_falla:
-                    shutil.copy2(origen, destino)
-                    return "copiar"
-                raise
+                if e.errno not in SIN_ENLACE_DURO or si_no_enlace == "error":
+                    raise
+                if si_no_enlace == "mover_y_enlazar":
+                    _mover_y_enlazar(origen, destino)
+                    return "mover_y_enlazar"
+                shutil.copy2(origen, destino)
+                return "copiar"
         if modo == "copiar":
             shutil.copy2(origen, destino)
             return modo
@@ -116,7 +183,7 @@ def aplicar(origen: str, destino: str, modo: str, copiar_si_falla: bool = False)
     except ErrorOperacion:
         raise
     except OSError as e:
-        if modo == "copiar" or (modo == "enlace_duro" and copiar_si_falla):
+        if modo == "copiar" or (modo == "enlace_duro" and si_no_enlace == "copiar"):
             try:
                 if os.path.exists(destino):
                     os.remove(destino)  # no dejar copias a medias

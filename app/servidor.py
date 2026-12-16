@@ -139,6 +139,8 @@ class App:
         ("POST", r"/api/tareas/([\w-]+)/aplicar", "aplicar", True),
         ("POST", r"/api/tareas/([\w-]+)/ejecutar", "ejecutar", True),
         ("GET", r"/api/buscar", "buscar", True),
+        ("GET", r"/api/enlaces", "enlaces", True),
+        ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
         ("POST", r"/api/historial/(\d+)/subtitulos", "subtitulos", True),
@@ -270,6 +272,8 @@ class App:
         tarea = dict(cuerpo)
         for campo in ("origen", *DESTINOS):
             tarea[campo] = os.path.abspath(tarea[campo].strip()) if (tarea.get(campo) or "").strip() else ""
+        if tarea.get("si_no_enlace", "error") not in ("error", "copiar", "mover_y_enlazar"):
+            raise ErrorHTTP(400, "Elige qué hacer si el enlace duro no es posible.")
         if tarea.get("modo") not in operaciones.MODOS:
             raise ErrorHTTP(400, "Elige qué hacer con los archivos.")
         if not (tarea.get("nombre") or "").strip():
@@ -337,6 +341,18 @@ class App:
             return self.motor.deshacer(int(id_))
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(400, str(e)) from e
+
+    def enlaces(self, ctx, cuerpo, q):
+        return {"problemas": self.motor.revisar_enlaces()}
+
+    def reparar_enlaces(self, ctx, cuerpo, q):
+        origenes = cuerpo.get("origenes")
+        if not isinstance(origenes, list) or not all(isinstance(o, str) for o in origenes):
+            raise ErrorHTTP(400, "No has marcado ningún archivo.")
+        try:
+            return self.motor.reparar_enlaces(origenes)
+        except ErrorTarea as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def subtitulos(self, ctx, cuerpo, q, id_):
         try:
