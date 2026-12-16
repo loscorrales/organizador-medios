@@ -176,6 +176,11 @@ class App:
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
         ("GET", r"/api/archivos", "archivos_resumen", True),
         ("GET", r"/api/papelera", "papelera", True),
+        ("GET", r"/api/coleccion/(sagas|danados|idioma|olvidadas|soltar|series)", "coleccion", True),
+        ("POST", r"/api/coleccion/(sagas|danados|idioma|olvidadas|series)", "coleccion_buscar", True),
+        ("POST", r"/api/coleccion/(quitar|soltar|quitar-episodios)", "coleccion_quitar", True),
+        ("GET", r"/api/tracker", "tracker_opciones", True),
+        ("POST", r"/api/tracker", "tracker_bajar", True),
         ("POST", r"/api/papelera/(restaurar|vaciar)", "papelera_orden", True),
         ("GET", r"/api/repartir", "repartir", True),
         ("POST", r"/api/mover", "mover", True),
@@ -273,7 +278,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -478,8 +483,67 @@ class App:
         return {"hecho": e["hecho"], "fase": m.repetidos.fase, "sin_archivo": (m.torrents.estado or {}).get("sin_archivo"), "sin_torrent": len(e["sin_torrent"]),
                 "repetidas": sum(g["tamano"] * (len(g["copias"]) - 1) for g in m.repetidos.estado()["grupos"]) if m.repetidos.buscado else None,
                 "versiones": sum(c["tamano"] for v in e["versiones"] for c in v["copias"][1:]), "nombres": sum(not n["no_se"] for n in e["nombres"]),
-                "cuatrok": len(e["cuatrok"]), "mejorar": len(e["mejorar"]), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
+                "cuatrok": len(e["cuatrok"]), "mejorar": len(e["mejorar"]), "sagas": len(m.coleccion.sagas_incompletas()) if m.coleccion.sagas else None,
+                "danados": len(m.coleccion.danados) if m.coleccion.revisados else None, "idioma": len(m.coleccion.sin_idioma()["sin"]) if e["hecho"] else None,
+                "olvidadas": sum(o["tamano"] for o in m.coleccion.olvidadas_ahora() or []), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
                 "papelera_dias": m.papelera.dias, "llenos": sum(d["libre"] * 100 < d["total"] * 10 for d in m.espacio.ultimo)}
+
+    def coleccion(self, ctx, cuerpo, q, que):
+        c, m = self.motor.coleccion, self.motor
+        comun = {"analizado": m.peliculas.hecho, "tracker": m.tracker().configurado}
+        try:
+            if que == "sagas":
+                return {**comun, "sagas": c.sagas_incompletas(), "hecho": bool(c.sagas)}
+            if que == "danados":
+                return {**comun, "danados": [d for d in c.danados if os.path.isfile(d["ruta"])], "revisados": c.revisados}
+            if que == "idioma":
+                return {**comun, **c.sin_idioma()}
+            if que == "olvidadas":
+                return {**comun, "olvidadas": c.olvidadas_ahora(), "plex": m.plex().configurado}
+            if que == "soltar":
+                ds = m.download_station().configurado
+                return {**comun, "ds": ds, "torrents": m.torrents.soltables() if ds else [], "dias": self.config.get("ds_dias_minimos", 7)}
+            return {**comun, **m.series.estado()}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def coleccion_buscar(self, ctx, cuerpo, q, que):
+        c = self.motor.coleccion
+        try:
+            {"sagas": c.buscar_sagas, "danados": c.buscar_danados, "idioma": c.leer_subtitulos, "olvidadas": c.buscar_olvidadas,
+             "series": self.motor.series.analizar}[que]()
+            return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def coleccion_quitar(self, ctx, cuerpo, q, que):
+        lista = cuerpo.get("elegidos")
+        if not isinstance(lista, list) or not lista:
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            if que == "soltar":
+                return self.motor.torrents.soltar([str(i) for i in lista][:500])
+            if que == "quitar":
+                return {"cuantas": self.motor.coleccion.quitar([str(r) for r in lista][:2000])}
+            if not all(isinstance(p, dict) for p in lista):
+                raise ErrorHTTP(400, "Petición no válida.")
+            return {"cuantas": self.motor.series.quitar(lista)}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def tracker_opciones(self, ctx, cuerpo, q):
+        try:
+            return {"opciones": self.motor.coleccion.opciones(q.get("tipo", "pelicula"), self._entero(q.get("tmdb"), 1, 2 ** 31),
+                                                              self._entero(q.get("temporada"), 0, 200) or None)}
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def tracker_bajar(self, ctx, cuerpo, q):
+        try:
+            self.motor.coleccion.bajar(str(cuerpo.get("id") or ""), self._entero(cuerpo.get("tamano"), 0, 10 ** 14))
+            return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def papelera(self, ctx, cuerpo, q):
         return {"cosas": self.motor.papelera.lista(), "dias": self.motor.papelera.dias}

@@ -25,6 +25,8 @@ MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para iden
 MAX_REINTENTOS = 3
 INDICE_VALE = 3 * 3600               # segundos que se aprovecha el recorrido de todos los discos
 MAX_RECARGAS = 2                     # por torrent: si vuelve a atascarse, lo decide una persona
+MINIMO_SOLTAR = 3 * 86400            # aunque no se haya indicado el tiempo del tracker
+MUCHAS_SEMILLAS = 10
 FORMAS = ("auto", "enlace_duro", "acceso_directo", "copiar")
 
 
@@ -313,6 +315,47 @@ class Vigilante:
                         os.remove(ruta)
                     except OSError as e:
                         log.warning("No se pudo quitar %s: %s", ruta, e.strerror)
+        return {"hechos": hechos, "errores": errores[:20]}
+
+    # ---- dejar de compartir ----------------------------------------------
+    def soltables(self) -> list[dict]:
+        """Los que ya han cumplido, han devuelto lo que bajaron y tienen muchas semillas: nadie los echará en falta."""
+        salida = []
+        for t in self.motor.download_station().torrents(fresco=True):
+            llevaba = t.compartido + self.motor.compartiendo.previos.get(t.titulo, 0)
+            if t.estado != "seeding" or t.tracker != "bien" or self.pendiente(t) or llevaba < MINIMO_SOLTAR or not t.tamano \
+                    or t.subido < t.tamano or (t.semillas or 0) < MUCHAS_SEMILLAS:
+                continue
+            rutas = [r for r, _ in self.rutas(t)]
+            libera = sum(os.lstat(r).st_size for r in rutas if os.path.isfile(r) and not os.path.islink(r) and os.lstat(r).st_nlink == 1)
+            salida.append({"id": t.id, "titulo": t.titulo, "tamano": t.tamano, "ratio": round(t.subido / t.tamano, 2), "semillas": t.semillas,
+                           "dias": llevaba // 86400, "libera": libera})
+        return sorted(salida, key=lambda x: (-x["libera"], -x["semillas"]))
+
+    def soltar(self, ids: list[str]) -> dict:
+        """Los quita de Download Station y borra sus accesos directos de Descargas. Los archivos no se tocan."""
+        buenos, ds, hechos, errores = {x["id"]: x for x in self.soltables()}, self.motor.download_station(), 0, []
+        rutas = {t.id: self.rutas(t) for t in ds.torrents()}
+        for id_ in ids:
+            x = buenos.get(id_)
+            if not x:
+                errores.append("Uno ya no cumple las condiciones; no se ha quitado.")
+                continue
+            try:
+                ds.quitar(id_)
+            except ErrorFuente as e:
+                errores.append(f"{x['titulo']}: {e}")
+                continue
+            hechos += 1
+            self.motor.compartiendo.previos.pop(x["titulo"], None)
+            log.info("Deja de compartirse: %s", x["titulo"])
+            for ruta, _ in rutas.get(id_, []):
+                try:
+                    if os.path.islink(ruta):
+                        os.remove(ruta)
+                        operaciones.borrar_vacias(os.path.dirname(ruta), next((c for c in self._carpetas() if ruta.startswith(c + os.sep)), None))
+                except OSError as e:
+                    log.warning("No se pudo quitar %s: %s", ruta, e.strerror)
         return {"hechos": hechos, "errores": errores[:20]}
 
     def _carpetas(self) -> list[str]:

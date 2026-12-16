@@ -18,10 +18,11 @@ Download Station.
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
 | **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, libera espacio, separa las 4K, reparte los discos y corrige películas mal identificadas. Con papelera |
+| **Colección** | Episodios y películas de sagas que faltan, archivos dañados, títulos sin castellano y lo que nadie ve |
 | **Tracker** | Busca en un tracker UNIT3D el `.torrent` de lo que ya tienes, o una versión mejor |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
-| **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
+| **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex, y resumen los lunes |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
 | **Copias** | Guarda cada semana ajustes, tareas e historial, y los restaura con un botón |
@@ -245,8 +246,8 @@ El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
 ## Archivos
 
-Reúne la gestión de ficheros en tres grupos: torrents, liberar espacio y ordenar la
-biblioteca. Nada se borra sin confirmarlo y lo que se quita pasa por la
+Reúne la gestión de ficheros en cuatro grupos: torrents, liberar espacio, ordenar la
+biblioteca y completarla. Nada se borra sin confirmarlo y lo que se quita pasa por la
 [papelera](#papelera).
 
 <img src="docs/archivos.png" alt="Archivos" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
@@ -358,6 +359,34 @@ que queda otra idéntica.
 **4K** muestra las que no están en su carpeta (o las que están y no lo son), según la
 resolución real del archivo, para moverlas juntas. **Mejorar calidad** reúne las de
 720p o menos y las que no tienen audio en tu idioma, y busca una mejor en el tracker.
+
+### Dejar de compartir
+
+Torrents que puedes quitar sin que se note: han cumplido el tiempo mínimo del tracker,
+tienen ratio 1 o más y al menos 10 semillas. Se quitan de Download Station con sus
+accesos directos; la biblioteca no se toca.
+
+### Lo que nadie ve
+
+Películas que llevan más de un año en Plex y que, según su historial, nadie ha visto ni
+empezado. Salen primero las más grandes. «La quiero» la quita de la lista.
+
+### Series
+
+- **Episodios repetidos**: eliges cuál se queda; el otro va a la papelera.
+- **Episodios y temporadas que faltan**, entre los ya emitidos según TMDB. No cuenta los
+  especiales ni la numeración absoluta del anime.
+
+Con el tracker conectado, **Buscar** enseña lo que hay de esa temporada para elegir.
+
+### Sagas, castellano y archivos dañados
+
+- **Sagas incompletas**: las películas ya estrenadas que te faltan de cada saga.
+- **Sin castellano**: las que no tienen audio en tu idioma, separando las que llevan
+  subtítulos.
+- **Archivos dañados**: vídeos que no se pueden leer, que duran menos del 70 % de lo que
+  deberían o que no coinciden con su `.torrent`. Se comprueban varios puntos de cada
+  archivo, no entero: un daño muy pequeño puede no detectarse.
 
 ### Nombres
 

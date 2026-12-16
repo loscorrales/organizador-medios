@@ -31,6 +31,7 @@ AJUSTES_INICIALES = {
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
     "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento
     "enlaces_en": "descargas",   # «descargas» o «compartiendo»: dónde se queda lo ya ordenado
+    "aviso_semanal": True,       # resumen por Telegram los lunes
     "regla_analizar": False,     # analizar las películas nuevas cada noche
     "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
     "tracker_url": "",

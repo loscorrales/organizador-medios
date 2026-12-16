@@ -126,6 +126,7 @@ class Planificador(threading.Thread):
             except ErrorFuente as e:
                 log.warning("%s", e)
             self.motor.peliculas.reglas(ahora)
+        self.motor.resumen.revisar(ahora)
         if ahora - self._copiado >= 3600 and not self.motor.en_curso:
             self._copiado = ahora
             try:

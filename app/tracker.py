@@ -50,7 +50,7 @@ class Tracker(ClienteJSON):
         a = t.get("attributes") or {}
         archivos = [(str(f.get("name") or ""), int(f.get("size") or 0)) for f in a.get("files") or [] if isinstance(f, dict)]
         nombre, resolucion = str(a.get("name") or ""), str(a.get("resolution") or "")
-        return {"id": str(t.get("id") or ""), "nombre": nombre, "tamano": int(a.get("size") or 0), "archivos": archivos,
+        return {"id": str(t.get("id") or ""), "nombre": nombre, "tamano": int(a.get("size") or 0), "archivos": archivos, "freeleech": str(a.get("freeleech") or "").startswith("100"),
                 "tmdb": int(a.get("tmdb_id") or 0), "resolucion": next((c for c in reversed(CALIDADES) if c in resolucion or c in nombre), ""),
                 "tipo": str(a.get("type") or ""), "semillas": int(a.get("seeders") or 0), "url": str(a.get("details_link") or ""),
                 "castellano": bool(_ESPANOL.search(nombre) or re.search(r"language\s*:\s*spanish", str(a.get("media_info") or ""), re.I))}

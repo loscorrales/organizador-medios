@@ -12,6 +12,7 @@ from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtit
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
+from .coleccion import Coleccion
 from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
 from .copias import Copias
 from .descargas import DownloadStation, Indice
@@ -26,6 +27,8 @@ from .limpieza import Limpieza
 from .red import ErrorFuente
 from .peliculas import Peliculas
 from .repetidos import Repetidos
+from .resumen import ResumenSemanal
+from .series import Series
 from .tmdb import TMDB
 from .torrents import Vigilante
 from .tracker import Tracker
@@ -77,6 +80,9 @@ class Motor:
         self.papelera = Papelera(self)
         self.mover = Mover(self)
         self.compartiendo = Compartiendo(self)
+        self.coleccion = Coleccion(self)
+        self.series = Series(self)
+        self.resumen = ResumenSemanal(self)
 
     # ---- fuentes ---------------------------------------------------------
     def _servicio(self, clase, *claves: str, **extra):
