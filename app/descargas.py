@@ -10,6 +10,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import ssl
 import threading
 import time
@@ -45,6 +46,10 @@ def puertas_de_enlace(tabla: str = "/proc/net/route") -> list[str]:
     return list(dict.fromkeys([*salida, "172.17.0.1"]))
 
 
+# Lo que contesta un tracker cuando ya no tiene ese torrent. Un corte de red no cuenta.
+_BORRADO = re.compile(r"(info ?hash|torrent)\b.*(not found|deleted|not registered|not exist|removed)|unregistered", re.I)
+
+
 class Torrent:
     def __init__(self, t: dict):
         extra = t.get("additional") or {}
@@ -58,6 +63,12 @@ class Torrent:
         self.carpeta = (extra.get("detail") or {}).get("destination") or ""
         self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
                          for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]
+        # La respuesta del tracker dice más que el estado: Download Station da por compartido lo que no tiene archivo.
+        respuestas = [re.sub(r"\w+://\S+", "", str(x.get("status") or "")).strip()[:120] for x in extra.get("tracker") or []]
+        dichas = [r for r in respuestas if r]
+        self.tracker = "" if not dichas else "bien" if "Success" in dichas else \
+            "borrado" if all(_BORRADO.search(r) for r in dichas) else "error"
+        self.tracker_texto = "" if self.tracker in ("", "bien") else dichas[0]
         self.sin_lista = not self.archivos       # con un error, Download Station no dice qué archivos tiene
         self.repetido = "duplicate" in self.error
         if self.sin_lista:
@@ -68,8 +79,13 @@ class Torrent:
         return self.estado in ("seeding", "finished") or (self.estado not in TRABAJANDO
                                                           and 0 < self.tamano <= self.bajado)
 
+    @property
+    def bajado_entero(self) -> bool:
+        """También mientras lo verifica: ya debería tener su archivo."""
+        return self.completo or (self.estado == "hash_checking" and 0 < self.tamano <= self.bajado)
+
     def a_dict(self) -> dict:
-        return {"id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
+        return {"tracker": self.tracker, "tracker_texto": self.tracker_texto, "id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
                 "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
                 "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
 
@@ -116,7 +132,7 @@ class DownloadStation(ClienteJSON):
         if not self._rutas:
             r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
                              query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task,"
-                                   "SYNO.DownloadStation2.Task.Source")
+                                   "SYNO.DownloadStation2.Task.Source,SYNO.FileStation.List")
             self._rutas = r.get("data") or {}
         ruta = (self._rutas.get(api) or {}).get("path")
         if not ruta:
@@ -165,7 +181,7 @@ class DownloadStation(ClienteJSON):
         with self._turno:
             if not fresco and time.monotonic() - self._lista[0] < self.DURACION_LISTA and self._lista[0]:
                 return self._lista[1]
-            r = self._tarea("list", additional="detail,transfer,file")
+            r = self._tarea("list", additional="detail,transfer,file,tracker")
             lista = [Torrent(t) for t in (r.get("data") or {}).get("tasks") or [] if t.get("type") == "bt"]
             self._lista = (time.monotonic(), lista)
             return lista
@@ -217,6 +233,18 @@ class DownloadStation(ClienteJSON):
             datos = urllib.parse.urlencode({"api": "SYNO.DownloadStation2.Task.Source", "version": 2, "method": "download",
                                             "id": json.dumps(id_), "_sid": self._sid}).encode()
             return self._bajar(f"{self.url}/webapi/{ruta}", {"Content-Type": "application/x-www-form-urlencoded"}, datos)
+
+    def compartidas(self) -> list[str]:
+        """Rutas reales de las carpetas compartidas del NAS, para avisar de las que el contenedor no ve."""
+        with self._turno:
+            self.torrents()
+            ruta = (self._rutas.get("SYNO.FileStation.List") or {}).get("path")
+            if not ruta:
+                return []
+            r = self._llamar(ruta, api="SYNO.FileStation.List", version=2, method="list_share", additional='["real_path"]',
+                             _sid=self._sid)
+            return [s["additional"]["real_path"] for s in (r.get("data") or {}).get("shares") or []
+                    if (s.get("additional") or {}).get("real_path")]
 
     def _bajar(self, url: str, cabeceras: dict, datos: bytes) -> bytes:
         return pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto)

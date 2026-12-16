@@ -21,7 +21,8 @@ from .red import ErrorFuente
 log = logging.getLogger("torrents")
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
-INDICE_VALE = 1800                   # segundos que se aprovecha el recorrido de todos los discos
+INDICE_VALE = 3 * 3600               # segundos que se aprovecha el recorrido de todos los discos
+MAX_RECARGAS = 2                     # por torrent: si vuelve a atascarse, lo decide una persona
 FORMAS = ("auto", "enlace_duro", "acceso_directo", "copiar")
 
 
@@ -35,6 +36,11 @@ class Vigilante:
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
         self._discos: tuple[float, dict[int, list[str]]] = (0, {})
+        self._arreglados: set[str] = set()
+        self._recargas: dict[str, int] = {}
+        self._trackers: dict[str, str] = {}
+        self._fichas: dict[str, resembrar.Ficha | None] = {}
+        self._fuera: tuple[float, list[str]] = (0, [])
         self.proceso = ""                           # copia en marcha o cómo acabó la última
         self._notas: dict[str, str] = {}            # id → lo que hay que contar en la lista
         self._turno = threading.Lock()
@@ -113,10 +119,11 @@ class Vigilante:
             return {}
         if not self._discos[0] or time.monotonic() - self._discos[0] > INDICE_VALE:
             indice: dict[int, list[str]] = {}
-            descargas = {os.path.abspath(c) for c in self._carpetas()}
+            vistos: dict[tuple[int, int], str] = {}
+            descargas = tuple(os.path.abspath(c) + os.sep for c in self._carpetas())
             for base in raices_permitidas():
                 for raiz, dirs, archivos in os.walk(base):
-                    dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#")) and os.path.join(raiz, d) not in descargas]
+                    dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
                     for nombre in archivos:
                         if os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | {".iso"}:
                             continue
@@ -125,8 +132,17 @@ class Vigilante:
                             st = os.lstat(ruta)
                         except OSError:
                             continue
-                        if st.st_size >= MINIMO_SEGURO and not os.path.islink(ruta):
-                            indice.setdefault(st.st_size, []).append(ruta)
+                        if st.st_size < MINIMO_SEGURO or os.path.islink(ruta):
+                            continue
+                        # Con enlaces duros es un solo archivo: se prefiere su nombre de la biblioteca.
+                        otro, lista = vistos.get((st.st_dev, st.st_ino)), indice.setdefault(st.st_size, [])
+                        if not otro:
+                            lista.append(ruta)
+                        elif otro.startswith(descargas) and not ruta.startswith(descargas):
+                            lista[lista.index(otro)] = ruta
+                        else:
+                            continue
+                        vistos[(st.st_dev, st.st_ino)] = ruta
             self._discos = (time.monotonic(), indice)
         return {n: r for n in buscados if (r := [x for x in self._discos[1].get(n, []) if self._bien(x, n)])}
 
@@ -137,14 +153,17 @@ class Vigilante:
         return [(r, n) for r, n in rutas if not self._bien(r, n)]
 
     # ---- lista para la web -----------------------------------------------
-    def lista(self, fresco: bool = True) -> dict:
+    def lista(self, fresco: bool = True, buscar: bool = False) -> dict:
+        """`buscar`: recorre otra vez todos los discos en lugar de usar el último recorrido."""
+        if buscar:
+            self._discos = (0, {})
         ds = self.motor.download_station()
         if not ds.configurado:
             return {"configurado": False}
         torrents = ds.torrents(fresco=fresco)
         historial = self.motor.historial.origenes()
         sin_ver = {t.id for t in torrents if not self.rutas(t)}
-        faltan = {t.id: f for t in torrents if t.completo
+        faltan = {t.id: f for t in torrents if t.bajado_entero
                   if (f := self._falta_alguno(t, historial))}
         tamanos = {n for f in faltan.values() for _, n in f}
         biblioteca = self._por_tamano(tamanos)
@@ -155,9 +174,14 @@ class Vigilante:
             d["visible"] = t.id not in sin_ver
             d["nota"] = self._notas.get(t.id, "")
             d["repetido"] = t.repetido
+            d["eliminable"] = t.tracker == "borrado"
             if t.id in faltan:
                 d["faltan"] = [self._falta(r, n, historial, biblioteca) for r, n in faltan[t.id]]
                 d["rescatable"] = any(f["candidatos"] for f in d["faltan"])
+                d["eliminable"] = d["eliminable"] or d["visible"] and not d["rescatable"]
+                grupos["problemas"].append(d)
+            elif t.tracker == "borrado":
+                d["faltan"], d["rescatable"] = [], False
                 grupos["problemas"].append(d)
             elif t.estado == "error" or (t.completo and t.estado in ("finished", "paused")):
                 d["faltan"], d["rescatable"] = [], False
@@ -168,7 +192,60 @@ class Vigilante:
             else:
                 grupos["descargando"].append(d)
         self._resumir(grupos)
-        return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso}
+        return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso, "fuera": self._sin_montar()}
+
+    def _sin_montar(self) -> list[str]:
+        """Carpetas compartidas del NAS en las que no se puede buscar."""
+        if not self._fuera[0] or time.monotonic() - self._fuera[0] > 3600:
+            try:
+                fuera = [r for r in self.motor.download_station().compartidas() if not os.path.isdir(r)]
+            except ErrorFuente:
+                fuera = []
+            self._fuera = (time.monotonic(), fuera)
+        return self._fuera[1]
+
+    def _contenido(self, id_: str, ruta: str, archivo: str) -> bool | None:
+        """¿`archivo` es el que el torrent espera en `ruta`? Con las huellas de su .torrent; None si no se puede saber."""
+        if id_ not in self._fichas:
+            if len(self._fichas) > 300:
+                self._fichas.clear()
+            try:
+                self._fichas[id_] = resembrar.Ficha(self.motor.download_station().fuente(id_))
+            except (ErrorFuente, resembrar.TorrentNoValido):
+                self._fichas[id_] = None
+        ficha = self._fichas[id_]
+        if not ficha:
+            return None
+        tamano = os.path.getsize(archivo)
+        for i, (nombre, n, relleno) in enumerate(ficha.archivos):
+            if not relleno and n == tamano and os.path.basename(nombre) == os.path.basename(ruta):
+                return ficha.es(i, archivo, {})
+        return None
+
+    def quitar(self, ids: list[str]) -> dict:
+        """Quita de Download Station los torrents que ya no tienen archivo o que el tracker ha borrado."""
+        datos, hechos, errores = {t["id"]: t for t in self.lista()["problemas"]}, 0, []
+        ds = self.motor.download_station()
+        rutas = {t.id: self.rutas(t) for t in ds.torrents()}
+        for id_ in ids:
+            t = datos.get(id_)
+            if not t or not t["eliminable"]:
+                errores.append(f"{t['titulo'] if t else 'Un torrent'}: ya no hace falta quitarlo.")
+                continue
+            try:
+                ds.quitar(id_)
+            except ErrorFuente as e:
+                errores.append(f"{t['titulo']}: {e}")
+                continue
+            hechos += 1
+            log.info("Quitado de Download Station: %s", t["titulo"])
+            for ruta, _ in rutas.get(id_, []):     # el acceso directo que no lleva a ningún sitio tampoco sirve ya
+                if os.path.islink(ruta) and not os.path.exists(ruta):
+                    try:
+                        os.remove(ruta)
+                    except OSError as e:
+                        log.warning("No se pudo quitar %s: %s", ruta, e.strerror)
+        return {"hechos": hechos, "errores": errores[:20]}
 
     def _carpetas(self) -> list[str]:
         return list(dict.fromkeys(t["origen"] for t in self.motor.config.tareas() if t.get("origen")))
@@ -399,7 +476,8 @@ class Vigilante:
                 "seguro": seguro}
 
     def _resumir(self, grupos: dict) -> None:
-        self.estado = {"compartiendo": len(grupos["compartiendo"]), "descargando": len(grupos["descargando"]),
+        self.estado = {"sin_archivo": sum(bool(t["faltan"] or t["tracker"] == "borrado") for t in grupos["problemas"]),
+                       "compartiendo": len(grupos["compartiendo"]), "descargando": len(grupos["descargando"]),
                        "parados": len(grupos["problemas"]), "visto": time.time()}
 
     # ---- rescate ---------------------------------------------------------
@@ -436,6 +514,12 @@ class Vigilante:
             hechos, pendientes = 0, []
             for f in t["faltan"]:
                 archivo = (elegidos or {}).get(f["ruta"]) or (f["candidatos"][0] if f["seguro"] and f["candidatos"] else None)
+                if archivo and archivo in f["candidatos"] and self._contenido(id_, f["ruta"], archivo) is False:
+                    if elegidos:
+                        raise operaciones.ErrorOperacion(f"«{os.path.basename(archivo)}» ocupa lo mismo, pero es otra versión.")
+                    archivo = None
+                if not archivo:       # varios con el mismo tamaño: las huellas del .torrent dicen cuál es
+                    archivo = next((c for c in f["candidatos"] if self._contenido(id_, f["ruta"], c)), None)
                 if not archivo or archivo not in f["candidatos"]:
                     pendientes.append(f["nombre"])
                     continue
@@ -475,6 +559,39 @@ class Vigilante:
         self.motor.download_station().reanudar(ids)
 
     # ---- vigilancia automática -------------------------------------------
+    def _arreglar(self, problemas: list[dict]) -> list[str]:
+        """Lo que se puede arreglar sin dudas: películas cambiadas de sitio y torrents atascados."""
+        mensajes, self._arreglados = [], set()
+        for t in problemas:
+            # Solo si había un acceso directo: si no hay nada, quizá quitaste tú la descarga.
+            movidos = [f for f in t["faltan"] if os.path.islink(f["ruta"]) and f["candidatos"]]
+            if not movidos or len(movidos) != len(t["faltan"]):
+                continue
+            elegidos = {f["ruta"]: c for f in movidos if (c := next(
+                (c for c in f["candidatos"] if self._contenido(t["id"], f["ruta"], c)), None))}
+            if len(elegidos) != len(movidos):
+                continue
+            try:
+                self.rescatar(t["id"], elegidos, t=t)
+            except Exception as e:  # noqa: BLE001 - se intentará en la próxima vuelta
+                log.info("«%s» sigue sin enlazar: %s", t["titulo"], e)
+                continue
+            self._arreglados.add(t["id"])
+            sitio = os.path.dirname(next(iter(elegidos.values())))
+            mensajes.append(f"«{t['titulo']}»: habías movido su archivo a {sitio}. Enlace rehecho.")
+        for t in problemas if self.motor.config.get("ds_recargar_solo", True) else []:
+            if not t["repetido"] or t["faltan"] or self._recargas.get(t["titulo"], 0) >= MAX_RECARGAS:
+                continue
+            self._recargas[t["titulo"]] = self._recargas.get(t["titulo"], 0) + 1
+            try:
+                self.recargar(t["id"])
+            except Exception as e:  # noqa: BLE001
+                mensajes.append(f"«{t['titulo']}» se ha atascado en Download Station y no se ha podido arreglar: {e}")
+                continue
+            self._arreglados.add(t["id"])
+            mensajes.append(f"«{t['titulo']}» se había atascado en Download Station. Se ha vuelto a cargar.")
+        return mensajes
+
     def vigilar(self) -> list[str]:
         """Arregla lo seguro y devuelve los avisos nuevos."""
         if not self._turno.acquire(blocking=False):
@@ -511,8 +628,14 @@ class Vigilante:
         propios = {t.id for (nombre, tamano) in self.motor.historial.origenes() if nombre != "destinos"
                    for t in nuestros.de(nombre, tamano)}
         reanudar = []
+        mensajes += self._arreglar(datos["problemas"])
         for t in datos["problemas"]:
             antes, id_ = self._previos.get(t["id"]), t["id"]
+            if t["id"] in self._arreglados:
+                continue
+            if t["tracker"] == "borrado" and self._trackers.get(id_) == "bien":
+                mensajes.append(f"El tracker ha borrado «{t['titulo']}». Puedes quitarlo en Archivos.")
+                continue
             if t["estado"] == "error" and not t["repetido"] and t["visible"] and not t["faltan"] and (id_ in propios or antes == "seeding") \
                     and self._reintentos.get(id_, 0) < MAX_REINTENTOS:
                 self._reintentos[id_] = self._reintentos.get(id_, 0) + 1
@@ -526,6 +649,7 @@ class Vigilante:
         for t in datos["compartiendo"]:
             self._reintentos.pop(t["id"], None)
             self._avisados.discard(t["id"])
+        self._trackers = {t["id"]: t["tracker"] for g in ("compartiendo", "descargando", "problemas") for t in datos[g] if t["tracker"]}
         self._previos = {t["id"]: t["estado"] for g in ("compartiendo", "descargando", "problemas") for t in datos[g]}
         if reanudar:
             try:

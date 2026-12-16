@@ -17,7 +17,9 @@ from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
 from .historial import Historial
 from .novedades import Novedades
 from .plex import Plex
+from .limpieza import Limpieza
 from .red import ErrorFuente
+from .repetidos import Repetidos
 from .tmdb import TMDB
 from .torrents import Vigilante
 
@@ -59,6 +61,8 @@ class Motor:
         self._servicios: dict[str, tuple[tuple, object]] = {}
         self.parando = threading.Event()
         self.torrents = Vigilante(self)
+        self.repetidos = Repetidos(self)
+        self.limpieza = Limpieza(self)
         self.novedades = Novedades(self)
 
     # ---- fuentes ---------------------------------------------------------

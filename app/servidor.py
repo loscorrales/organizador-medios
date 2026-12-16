@@ -56,7 +56,7 @@ class App:
     def __init__(self, config: Configuracion, historial: Historial, motor: Motor,
                  registro: RegistroEnMemoria | None = None):
         self.config, self.historial, self.motor = config, historial, motor
-        self.sesiones = acceso.Sesiones()
+        self.sesiones = acceso.Sesiones(os.path.join(config.carpeta, "sesiones.json"))
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
         self._reserva = threading.Lock()
@@ -159,6 +159,11 @@ class App:
         ("POST", r"/api/tareas/([\w-]+)/ejecutar", "ejecutar", True),
         ("GET", r"/api/buscar", "buscar", True),
         ("GET", r"/api/torrents", "torrents", True),
+        ("POST", r"/api/torrents/quitar", "quitar_torrents", True),
+        ("GET", r"/api/limpieza", "limpieza", True),
+        ("POST", r"/api/limpieza/borrar", "limpieza_borrar", True),
+        ("GET", r"/api/repetidos", "repetidos", True),
+        ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
         ("POST", r"/api/torrents/rescatar", "rescatar", True),
         ("POST", r"/api/torrents/rescatar-todos", "rescatar_todos", True),
         ("POST", r"/api/torrents/recargar", "recargar", True),
@@ -236,7 +241,7 @@ class App:
                 cambios[clave] = limpiar_url(str(valor or ""))
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
-            elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar",
+            elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
                            "aviso_ficha", "aviso_torrents"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
@@ -312,7 +317,8 @@ class App:
                 mensaje = ds.probar(re.sub(r"\D", "", str(cuerpo.get("ds_codigo") or "")))
                 # Lo que funciona se guarda: el código de dos pasos solo vale una vez.
                 self.config.actualizar({"ds_url": ds.url, "ds_usuario": ds.usuario, "ds_contrasena": ds.contrasena,
-                                        "ds_dispositivo": ds.dispositivo, "ds_sin_verificar": bool(cuerpo.get("ds_sin_verificar"))})
+                                        "ds_dispositivo": ds.dispositivo, "ds_sin_verificar": bool(cuerpo.get("ds_sin_verificar")),
+                                        "ds_recargar_solo": bool(cuerpo.get("ds_recargar_solo", True))})
                 return {"mensaje": mensaje}
             if servicio != "plex":
                 raise ErrorHTTP(404, "Ese servicio no existe.")
@@ -344,9 +350,52 @@ class App:
 
     def torrents(self, ctx, cuerpo, q):
         try:
-            return self.motor.torrents.lista()
+            return self.motor.torrents.lista(buscar=q.get("buscar") == "1")
         except ErrorFuente as e:
             raise ErrorHTTP(400, str(e)) from e
+
+    def quitar_torrents(self, ctx, cuerpo, q):
+        ids = cuerpo.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            return self.motor.torrents.quitar([str(i) for i in ids][:500])
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def limpieza(self, ctx, cuerpo, q):
+        try:
+            return {"sobran": [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def limpieza_borrar(self, ctx, cuerpo, q):
+        rutas = cuerpo.get("rutas")
+        if not isinstance(rutas, list):
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            self.motor.limpieza.borrar([str(r) for r in rutas][:2000], cuerpo.get("unicas") is True)
+            return self.motor.repetidos.estado()
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def repetidos(self, ctx, cuerpo, q):
+        return self.motor.repetidos.estado()
+
+    def repetidos_orden(self, ctx, cuerpo, q, orden):
+        try:
+            if orden == "buscar":
+                self.motor.repetidos.buscar()
+            elif orden == "parar":
+                self.motor.repetidos.parar()
+            else:
+                grupos = cuerpo.get("grupos")
+                if not isinstance(grupos, list) or not all(isinstance(g, dict) for g in grupos):
+                    raise ErrorHTTP(400, "Petición no válida.")
+                self.motor.repetidos.borrar(grupos)
+            return self.motor.repetidos.estado()
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def rescatar(self, ctx, cuerpo, q):
         elegidos = cuerpo.get("elegidos") or {}

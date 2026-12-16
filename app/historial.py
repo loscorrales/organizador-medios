@@ -131,6 +131,9 @@ class Historial:
                        titulo=os.path.splitext(os.path.basename(destino))[0], tamano=tamano, estado="reparado",
                        mensaje="Enlace de Descargas reparado.")
 
+    def cambiar_destino(self, antes: str, ahora: str) -> None:
+        self._ejecutar("UPDATE operaciones SET destino=? WHERE destino=?", (ahora, antes))
+
     def operacion(self, id_: int) -> dict | None:
         filas = self._filas("SELECT * FROM operaciones WHERE id=?", (id_,))
         return filas[0] if filas else None

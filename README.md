@@ -17,6 +17,7 @@ Download Station.
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
+| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, limpia Descargas y quita vídeos repetidos |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
@@ -130,28 +131,25 @@ Con Download Station conectado, además:
 - Cada 10 minutos se revisan los torrents, se reparan los enlaces rotos y se
   reanudan los que muestran un error. Si alguno deja de compartir, se avisa.
 
-### ¿Rescatar o volver a compartir?
+### Estado real de cada torrent
 
-| Situación | Qué usar |
+Download Station puede mostrar «compartiendo» aunque falte el archivo. Por eso se
+usa la respuesta del tracker: **Confirmado** significa que el tracker lo acepta.
+
+### Qué se arregla solo
+
+Cada 10 minutos, con aviso por Telegram:
+
+| Situación | Qué hace |
 |---|---|
-| El torrent sigue en Download Station, pero no encuentra su archivo | **Rescatar** |
-| Lo borraste de Download Station y alguien pide resiembra | **Volver a compartir**, con el `.torrent` |
-| El archivo ya no está en el NAS | Ninguna: hay que descargarlo de nuevo |
-
-### Rescatar torrents sin archivo
-
-**Torrents → Con problemas** muestra los que han perdido su archivo. El archivo
-se localiza en la biblioteca por su **tamaño exacto en bytes**, se enlaza en la
-ruta original y se reanuda el torrent, que Download Station verifica antes de
-compartir. Si hay varios candidatos o no aparece, puedes elegir el archivo a mano: debe
-ocupar lo mismo. También eliges cómo vincularlo. No se borra ni se mueve nada.
-
-Si no está en las carpetas de las tareas, se busca en todos los discos montados.
+| Has movido la película a otro disco y el enlace se ha roto | La busca, comprueba el contenido con el `.torrent` y rehace el enlace. Si el disco se recorrió hace poco, puede tardar hasta 3 horas |
+| Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Download Station** |
+| Un torrent deja de compartir o el tracker lo borra | Solo avisa |
 
 ### Torrents atascados
 
 El error *torrent duplicate* y algunos «finalizado» no se arreglan reanudando. En
-**Torrents → Con problemas**, **Volver a cargar**:
+**Torrents → Parados**, **Volver a cargar**:
 
 1. Recupera el `.torrent` que guarda Download Station.
 2. Comprueba que los archivos de Descargas son los del torrent.
@@ -217,6 +215,60 @@ mientras se verifica: la vigilancia no continúa tras un reinicio.
 
 El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
+## Archivos
+
+Reúne la gestión de ficheros. Nada se borra sin confirmarlo, y **los borrados son
+definitivos**: no pasan por la papelera.
+
+<img src="docs/archivos.png" alt="Limpiar Descargas" width="320">
+
+### Sin archivo
+
+Torrents que no pueden compartir porque les falta su archivo.
+
+- **Buscar en todos los discos** recorre todas las carpetas montadas, también
+  Descargas, y compara el tamaño exacto. Si hay una carpeta compartida del NAS que
+  el contenedor no ve, lo indica: añádela a `volumes` para buscar en ella.
+- **Rescatar** enlaza el archivo encontrado en Descargas. El contenido se
+  comprueba con las huellas del `.torrent`; otra versión se rechaza.
+- **Elegir archivo** permite buscarlo a mano. Debe ocupar lo mismo.
+- **Eliminar** quita de Download Station los que no están en ningún disco o ya no
+  existen en el tracker. No toca la biblioteca.
+
+| Situación | Qué usar |
+|---|---|
+| El torrent sigue en Download Station, pero no encuentra su archivo | **Archivos → Sin archivo → Rescatar** |
+| Lo borraste de Download Station y alguien pide resiembra | **Torrents → Volver a compartir**, con el `.torrent` |
+| El archivo ya no está en el NAS | **Eliminar**, o descargarlo de nuevo |
+
+### Limpiar Descargas
+
+Muestra lo que ningún torrent de Download Station utiliza:
+
+| Grupo | Marcado al entrar |
+|---|---|
+| Ya están en tu biblioteca (enlace duro o copia idéntica) | Sí |
+| Accesos directos que nadie usa | Sí |
+| Restos (`.nfo`, `.txt`, imágenes, subtítulos sueltos) | Sí |
+| **Única copia**: no está en ningún otro sitio | No |
+
+No se ofrece lo que usa un torrent en cualquier estado, lo añadido en las últimas
+24 horas ni lo que ocupa exactamente lo que le falta a un torrent. Antes de borrar
+se repite la comprobación y las copias se comparan enteras. Solo se ven los
+torrents de la cuenta de DSM conectada: si otra persona usa la misma carpeta de
+Descargas, revisa la lista.
+
+### Repetidas
+
+Encuentra vídeos idénticos en todos los discos. Eliges cuál se queda y las demás
+se comparan **enteras**, de principio a fin, antes de quitarlas. Los enlaces duros
+no cuentan como repetidos. Los torrents que usaban la copia eliminada pasan a usar
+la que queda. El trabajo sigue aunque cierres la web.
+
+### Enlaces
+
+Revisa los accesos directos rotos o perdidos de Descargas y los repara.
+
 ### Borrar una descarga antigua
 
 | Modo | Al borrar la descarga |
@@ -260,7 +312,8 @@ habituales de FileBot, pero no expresiones Groovy.
 - El proceso no se ejecuta como root y solo accede a los volúmenes montados. Las
   rutas se resuelven antes de operar para impedir que un enlace salga de ellos.
 - Contraseña con PBKDF2-SHA256 (600 000 iteraciones), límite de intentos y
-  cookie de sesión `HttpOnly` y `SameSite=Strict`.
+  cookie de sesión `HttpOnly` y `SameSite=Strict`. La sesión se conserva al
+  actualizar; en disco solo se guarda su huella.
 - Las credenciales se guardan en `/config/ajustes.json` con permisos `0600`, sin
   cifrar. La web nunca las muestra.
 - Pensado para la red local. Para acceder desde fuera, usa una VPN o un proxy
@@ -273,7 +326,7 @@ habituales de FileBot, pero no expresiones Groovy.
 |---|---|
 | «Sin permisos» | `user` no coincide con el propietario de las carpetas |
 | El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
-| Torrent finalizado que no comparte | **Torrents → Con problemas**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
+| Torrent finalizado que no comparte | **Archivos → Sin archivo** y **Torrents → Parados**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
 | Al volver a compartir queda en pausa | Download Station estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
 | Download Station no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
