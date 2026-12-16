@@ -160,6 +160,7 @@ class App:
         ("GET", r"/api/buscar", "buscar", True),
         ("GET", r"/api/torrents", "torrents", True),
         ("POST", r"/api/torrents/rescatar", "rescatar", True),
+        ("POST", r"/api/torrents/rescatar-todos", "rescatar_todos", True),
         ("POST", r"/api/torrents/resembrar", "resembrar", True),
         ("POST", r"/api/torrents/reanudar", "reanudar", True),
         ("POST", r"/api/plex/conectar", "plex_conectar", True),
@@ -352,6 +353,14 @@ class App:
             raise ErrorHTTP(400, "Petición no válida.")
         try:
             return self.motor.torrents.rescatar(str(cuerpo.get("id") or ""), elegidos, str(cuerpo.get("forma") or "auto"))
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(400, str(e)) from e
+        except ErrorTarea as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def rescatar_todos(self, ctx, cuerpo, q):
+        try:
+            return self.motor.torrents.rescatar_todos()
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
         except ErrorTarea as e:

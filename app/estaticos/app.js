@@ -656,11 +656,12 @@ async function vistaTorrents(filtro) {
     let detalle = `${tamano(t.tamano)} · ratio ${(t.ratio ?? 0).toLocaleString("es-ES")}`, boton = "";
     if (filtro === "descargando") detalle = `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
     if (filtro === "problemas") {
-      detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. Está en tu biblioteca.` : "Falta su archivo y no se encuentra en la biblioteca.")
+      detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. ${t.faltan.length > 1 ? "Están" : "Está"} en ${esc(t.faltan.find((f) => f.candidatos.length).candidatos[0].split("/").slice(0, -1).slice(2, 4).join("/"))}.` : "Falta su archivo y no se encuentra en ningún disco.")
+        : t.repetido ? "Sus archivos están bien, pero Download Station cree que lo tiene cargado dos veces. Prueba a reiniciar Download Station."
         : !t.visible ? `${t.texto}. Su carpeta no está montada en el contenedor.` : t.error ? `Error: ${t.error}` : t.texto;
       boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
         : t.faltan.length && t.visible ? `<button class="boton pequeno" data-rescatar="${esc(t.id)}">Elegir archivo</button>`
-        : !t.visible ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+        : !t.visible || t.repetido ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
     }
     if (t.nota) detalle = t.nota;
     return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
@@ -678,13 +679,17 @@ async function vistaTorrents(filtro) {
     catch (e) { aviso(e.message, true); b.disabled = false; }
   }));
   if ($("#rescatar-todos")) $("#rescatar-todos").onclick = async () => {
-    if (!(await confirmar("¿Rescatar todos?", `Se enlazarán los archivos de ${rescatables.length} torrents desde tu biblioteca y se reanudarán. No se mueve ni se borra nada.`, "Rescatar"))) return;
-    let bien = 0;
-    for (const t of rescatables) {
-      try { if ((await api("POST", "/api/torrents/rescatar", { id: t.id })).reanudado) bien++; } catch (e) { aviso(`${t.titulo}: ${e.message}`, true); }
-    }
-    aviso(`${bien} de ${rescatables.length} rescatados. Download Station los está verificando.`);
-    vistaTorrents();
+    if (!(await confirmar("¿Rescatar todos?", `Se enlazarán los archivos de ${rescatables.length} torrents desde tu biblioteca. No se mueve ni se borra nada.`, "Rescatar"))) return;
+    const b = $("#rescatar-todos");
+    b.disabled = true; b.textContent = "Rescatando…";
+    try {
+      const r = await api("POST", "/api/torrents/rescatar-todos", {});
+      const m = abrirModal(`<header><h2>${r.hechos} de ${r.total} rescatados</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+        <div class="cuerpo pila"><p>Sus archivos vuelven a estar en Descargas.</p><p><b>Reinicia Download Station</b> para que los vuelva a leer: Centro de paquetes → Download Station → Detener y después Ejecutar.</p>
+          ${r.errores.map((e) => `<div class="prueba mal"><span>${esc(e)}</span></div>`).join("")}</div>
+        <footer><button class="boton primario" data-cerrar>Entendido</button></footer>`, "medio");
+      $$("[data-cerrar]", m).forEach((x) => (x.onclick = () => { cerrarModal(); vistaTorrents(); }));
+    } catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = "Rescatar todos"; }
   };
 }
 
@@ -728,7 +733,7 @@ function rescatar(t) {
       cerrarModal();
       if (r.en_curso) aviso("Copiando. Se reanudará al terminar.");
       else if (r.pendientes.length) aviso(`Faltan por encontrar: ${r.pendientes.join(", ")}. No se ha reanudado.`, true);
-      else aviso(r.reanudado ? "Rescatado. Download Station lo está verificando." : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
+      else aviso(r.reanudado ? (t.estado === "seeding" ? "Rescatado. Reinicia Download Station para que lo vuelva a leer." : "Rescatado. Download Station lo está verificando.") : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
       vistaTorrents("problemas");
     } catch (err) { aviso(err.message, true); }
   };
