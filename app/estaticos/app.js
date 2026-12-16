@@ -325,7 +325,9 @@ function editarTarea(t) {
       <div class="seccion-form"><h3>¿Vienen de torrents?</h3>
         <div class="opciones dos">
           <label class="opcion"><input type="radio" name="forma" value="compartir"><div><b>Seguir compartiendo</b><span>El torrent no se corta y no ocupa el doble.</span></div></label>
-          <label class="opcion"><input type="radio" name="forma" value="mover"><div><b>Solo mover</b><span>Desaparece de Descargas y deja de compartirse.</span></div></label></div></div>
+          <label class="opcion"><input type="radio" name="forma" value="mover"><div><b>Solo mover</b><span>Desaparece de Descargas y deja de compartirse.</span></div></label></div>
+        <div class="fila"><button type="button" class="boton pequeno" id="probar-enlaces">${icono("enlace")}Comprobar con mis carpetas</button></div>
+        <div id="resultado-enlaces" class="pila" aria-live="polite"></div></div>
       <div class="seccion-form"><h3>¿Cuándo?</h3>
         <div class="fila"><select name="tipo" style="width:auto">
             <option value="intervalo" ${p.tipo === "intervalo" ? "selected" : ""}>Vigilar la carpeta</option>
@@ -369,6 +371,21 @@ function editarTarea(t) {
   refrescar();
   $$("[data-dia]", form).forEach((b) => (b.onclick = () => { b.classList.toggle("si"); }));
   $$("[data-elegir]", form).forEach((b) => (b.onclick = () => elegirCarpeta(form[b.dataset.elegir].value, (ruta) => { form[b.dataset.elegir].value = ruta; })));
+  $("#probar-enlaces", m).onclick = async (e) => {
+    const b = e.currentTarget, caja = $("#resultado-enlaces", m);
+    b.disabled = true;
+    try {
+      const datos = Object.fromEntries(["origen", ...DESTINOS.map(([id]) => id)].filter((id) => form[id]).map((id) => [id, form[id].value]));
+      const { resultados } = await api("POST", "/api/enlaces/probar", datos);
+      caja.innerHTML = resultados.map((r) => {
+        const [bien, texto] = r.duro ? [true, "Enlace duro correcto: Download Station ve un archivo normal y no ocupa el doble."]
+          : r.simbolico ? [true, "Está en otro disco: se usará un acceso directo. Funciona y no ocupa el doble."]
+          : [false, r.motivo || "No se pueden crear enlaces entre estas carpetas."];
+        return `<div class="prueba ${bien ? "" : "mal"}"><b>${esc(r.carpeta)}</b><span>${bien ? "✓" : "✕"} ${esc(texto)}</span></div>`;
+      }).join("");
+    } catch (err) { caja.innerHTML = `<div class="prueba mal"><span>${esc(err.message)}</span></div>`; }
+    b.disabled = false;
+  };
   $("#guardar", m).onclick = async () => {
     const datos = {
       ...t, nombre: form.nombre.value.trim(), modo: form.modo.value, si_no_enlace: form.si_no_enlace.value, si_existe: form.si_existe.value,
@@ -633,9 +650,9 @@ async function vistaTorrents(filtro) {
     if (filtro === "descargando") detalle = `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
     if (filtro === "problemas") {
       detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. Está en tu biblioteca.` : "Falta su archivo y no se encuentra en la biblioteca.")
-        : t.error ? `Error: ${t.error}` : t.texto;
+        : !t.visible ? `${t.texto}. Su carpeta no está montada en el contenedor.` : t.error ? `Error: ${t.error}` : t.texto;
       boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
-        : t.faltan.length ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+        : t.faltan.length || !t.visible ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
     }
     return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
   };
@@ -832,7 +849,7 @@ const PANELES = {
       ${P.mas("Verificación en dos pasos y HTTPS", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}` },
   plex: { titulo: "Plex", probar: "plex", cuerpo: (a) => `<div class="conectar"><button type="button" class="boton primario" id="conectar-plex">${icono("plex")}${a.plex_token_puesta ? "Volver a conectar" : "Conectar con Plex"}</button>
       <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
-      ${P.mas("Configurar a mano", P.texto(a, "plex_url", "Dirección", "http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
+      ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
   telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Puedes usar el mismo bot que el de descargas.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "123456789", "Te lo dice @userinfobot.")}` },
   avisos: { titulo: "Avisos", cuerpo: (a) => `<div class="opciones"><p class="suave">¿Quién te avisa por Telegram?</p>
       ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]

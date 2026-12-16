@@ -60,6 +60,20 @@ o.deshacer(D, Q, "mover_y_enlazar")
 assert not os.path.islink(D) and huella(D) == buena
 print("Entre discos: correcto")
 PY
+# Disco montado con otro nombre: no debe dejar un acceso directo inútil para el NAS.
+docker run --rm -i --user 1026:100 -v /tmp/medios:/volume9 --mount type=tmpfs,destination=/volume4,tmpfs-mode=1777 -e RAICES=/volume4,/volume9 \
+  "$imagen" python - <<'PY'
+from app import operaciones as o
+assert o.montaje_coincide("/volume9/Descargas") is False
+open("/volume4/a.mkv", "w").write("x")
+try:
+    o.aplicar("/volume4/a.mkv", "/volume9/Peliculas/a.mkv", "mover_y_enlazar")
+    raise SystemExit("ha creado un enlace que no sirve")
+except o.ErrorOperacion as e:
+    print("Montaje distinto:", e)
+assert open("/volume4/a.mkv").read() == "x"
+print(o.probar_enlaces("/volume9/Descargas", "/volume9/Peliculas"))
+PY
 docker stats --no-stream --format 'Memoria en reposo: {{.MemUsage}}' prueba
 test "$(docker inspect -f '{{.State.Health.Status}}' prueba)" = healthy
 echo "Imagen correcta."

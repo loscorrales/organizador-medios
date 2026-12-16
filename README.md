@@ -111,7 +111,16 @@ Garantías de cada operación:
 - Al terminar se comprueba que el archivo se puede leer desde su ruta original y
   conserva su tamaño.
 - Los subtítulos incluidos en el torrent reciben el mismo tratamiento que el vídeo.
+- Al deshacer, el archivo sustituye a su enlace en un solo paso.
+- No se crea un enlace simbólico si el disco tiene otra ruta en el host, porque
+  Download Station no podría seguirlo.
 - Las copias se escriben como `.parcial`, se verifican y se renombran al final.
+
+En el editor de tareas, **Comprobar con mis carpetas** crea un archivo de prueba,
+lo enlaza, lo lee y lo borra, e indica qué tipo de enlace admite cada destino.
+
+> Un enlace duro es el mismo archivo con dos nombres. Si editas el vídeo de la
+> biblioteca (etiquetas o pistas), también cambia para el torrent.
 
 Con Download Station conectado, además:
 

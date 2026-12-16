@@ -461,6 +461,22 @@ class Motor:
                 return [f"No se puede hacer enlace duro con la carpeta {', '.join(no)} (otro disco o carpeta compartida): {que}."]
         return []
 
+    def probar_enlaces(self, origen: str, destinos: dict[str, str]) -> list[dict]:
+        """Prueba real, con las carpetas de una tarea, de que los torrents podrán seguir compartiendo."""
+        if not dentro_de_raices(origen) or not os.path.isdir(origen):
+            raise ErrorTarea("Elige primero la carpeta de Descargas.")
+        salida = []
+        for campo, texto in DESTINOS.items():
+            destino = destinos.get(campo)
+            if not destino:
+                continue
+            if not dentro_de_raices(destino) or not os.path.isdir(destino):
+                raise ErrorTarea(f"No existe la carpeta {texto}.")
+            salida.append({"carpeta": texto.removeprefix("de ").capitalize(), **operaciones.probar_enlaces(origen, destino)})
+        if not salida:
+            raise ErrorTarea("Elige al menos una carpeta de destino.")
+        return salida
+
     def _modo_seguro(self, tarea: dict, origen: str, tamano: int, torrents: Indice | None, error: str) -> tuple[str, str]:
         """(modo, qué hacer si no hay enlace duro). Un archivo de un torrent nunca se quita de su sitio."""
         modo, alternativa = tarea.get("modo", "mover"), tarea.get("si_no_enlace", "error")
@@ -603,7 +619,8 @@ class Motor:
             if self.en_curso:
                 self.en_curso["hechos"] += 1
         for carpeta in carpetas_a_limpiar:
-            operaciones.limpiar_restos(carpeta, tarea["origen"])
+            operaciones.limpiar_restos(carpeta, tarea["origen"],
+                                       (lambda r, n: bool(torrents.de(r, n))) if torrents else (lambda r, n: False))
         try:
             self.novedades.de_tarea(tarea, resumen, novedades)
         except Exception:  # noqa: BLE001 - un aviso nunca debe estropear el resultado
