@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 
 from . import enlaces, operaciones, resembrar
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO
@@ -25,6 +26,8 @@ FORMAS = ("auto", "enlace_duro", "acceso_directo", "copiar")
 
 
 class Vigilante:
+    PAUSA_RECARGA = 4
+
     def __init__(self, motor):
         self.motor = motor
         self.estado: dict | None = None             # resumen para la portada
@@ -313,6 +316,46 @@ class Vigilante:
             return {"anadido": True, "aviso": ""}
         return {**r, **self._hacer(ficha.nombre, forma, trabajo)}
 
+    def recargar(self, id_: str) -> dict:
+        """Para un torrent atascado con sus archivos bien: quita la tarea y la añade otra vez con su propio .torrent."""
+        from .motor import ErrorTarea, raices_permitidas
+        if not self.motor._lock.acquire(blocking=False):
+            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
+        try:
+            ds = self.motor.download_station()
+            t = next((x for x in ds.torrents(fresco=True) if x.id == id_), None)
+            if not t or t.estado not in ("error", "finished"):
+                raise operaciones.ErrorOperacion("Ese torrent ya no está parado.")
+            datos = ds.fuente(id_)
+            ficha = resembrar.Ficha(datos)
+            carpeta = self.carpeta_local(t.carpeta, raices_permitidas())
+            if not carpeta or ficha.nombre != t.titulo:
+                raise operaciones.ErrorOperacion("No se puede comprobar ese torrent: su carpeta o su nombre no coinciden.")
+            rutas = {i: os.path.join(carpeta, n) for i, (n, _, relleno) in enumerate(ficha.archivos) if not relleno}
+            if not all(self._bien(r, ficha.archivos[i][1]) and ficha.es(i, r, rutas) is not False for i, r in rutas.items()):
+                raise operaciones.ErrorOperacion("Sus archivos no están completos en Descargas. No se ha tocado nada.")
+            # Copia hasta que vuelva a estar en la lista: sin ella no se podría repetir.
+            copia = os.path.join(self.motor.config.carpeta, f"pendiente-{uuid.uuid4().hex[:8]}.torrent")
+            with open(os.open(copia, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600), "wb") as f:
+                f.write(datos)
+            ds.quitar(id_)
+            time.sleep(self.PAUSA_RECARGA)
+            if not all(os.path.isfile(r) for r in rutas.values()):
+                raise operaciones.ErrorOperacion("Download Station ha borrado archivos al quitar la tarea. Usa «Volver a compartir» "
+                                                 f"con {os.path.basename(copia)}, que está en la carpeta de ajustes.")
+            antes = {x.id for x in ds.torrents(fresco=True)}
+            try:
+                ds.anadir(datos, t.carpeta.strip("/"))
+            except ErrorFuente as e:
+                raise operaciones.ErrorOperacion(f"{e} La tarea ya se ha quitado; añádela con {os.path.basename(copia)}, que está "
+                                                 "en la carpeta de ajustes.") from e
+            os.remove(copia)
+            threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total), daemon=True,
+                             name="custodia").start()
+            return {"ok": True}
+        finally:
+            self.motor._lock.release()
+
     @staticmethod
     def _ocupado(ruta: str, archivo: str) -> bool:
         return os.path.lexists(ruta) and not (os.path.exists(ruta) and os.path.samefile(ruta, archivo))
@@ -422,8 +465,8 @@ class Vigilante:
         datos = self.lista()
         rotos = {t["id"] for t in datos["problemas"] if t["faltan"]}
         if {t["id"] for t in datos["problemas"] if t["repetido"]} & set(ids):
-            raise operaciones.ErrorOperacion("Download Station ya lo tiene cargado y reanudarlo no lo arregla. Reinicia Download "
-                                             "Station desde el Centro de paquetes.")
+            raise operaciones.ErrorOperacion("Download Station ya lo tiene cargado y reanudarlo no lo arregla. Pulsa "
+                                             "«Volver a cargar».")
         if {t["id"] for t in datos["problemas"] if not t["visible"]} & set(ids):
             raise operaciones.ErrorOperacion("Su carpeta no está montada en el contenedor y no se puede comprobar que tenga "
                                              "sus archivos. Compruébalo y reanúdalo desde Download Station.")
