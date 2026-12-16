@@ -197,3 +197,17 @@ def test_la_sesion_sobrevive_al_reinicio(tmp_path):
     assert otra.valida(token) and token not in open(ruta).read() and os.stat(ruta).st_mode & 0o777 == 0o600
     otra.cerrar_todas()
     assert not Sesiones(ruta).valida(token)
+
+
+def test_repetidas_no_depende_del_orden_del_disco(ds, monkeypatch):  # noqa: F811
+    base, descargas, motor, *_ = ds
+    P = base / "Peliculas"
+    halo = grande(P / "Halo.mkv", b"2")
+    os.link(halo, P / "Halo otro nombre.mkv")
+    grande(base / "Series" / "Halo.1.mkv", b"2")
+    andar = os.walk
+    for orden in (False, True):
+        monkeypatch.setattr("app.repetidos.os.walk", lambda b, o=orden: ((r, d, sorted(f, reverse=o)) for r, d, f in andar(b)))
+        motor.repetidos.buscar()
+        esperar(motor)
+        assert motor.repetidos.grupos[0]["copias"] == [str(halo), str(base / "Series" / "Halo.1.mkv")]

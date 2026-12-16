@@ -30,6 +30,11 @@ def huella(ruta: str, tamano: int) -> str:
     return h.hexdigest()
 
 
+def _peor_nombre(ruta: str) -> tuple:
+    """Para ordenar: primero el nombre limpio. «Película.1.mkv» es el que dejó otro programa al no poder pisarla."""
+    return bool(re.search(r"[.]\d[.]\w+$", ruta)), len(os.path.basename(ruta)), ruta
+
+
 class Repetidos:
     def __init__(self, motor):
         self.motor = motor
@@ -77,7 +82,7 @@ class Repetidos:
         from .motor import raices_permitidas
         self.resultado = None
         origenes = {os.path.abspath(t["origen"]) for t in self.motor.config.tareas() if t.get("origen")}
-        por_tamano: dict[int, dict[tuple, dict]] = {}
+        por_tamano: dict[int, dict[tuple, str]] = {}
         for base in raices_permitidas():
             for raiz, dirs, archivos in os.walk(base):
                 if self._parar.is_set():
@@ -93,26 +98,25 @@ class Repetidos:
                     except OSError:
                         continue
                     if st.st_size >= MINIMO and not os.path.islink(ruta):
-                        por_tamano.setdefault(st.st_size, {}).setdefault(
-                            (st.st_dev, st.st_ino), {"ruta": ruta, "fecha": st.st_mtime})
+                        copias, clave = por_tamano.setdefault(st.st_size, {}), (st.st_dev, st.st_ino)
+                        if clave not in copias or _peor_nombre(ruta) < _peor_nombre(copias[clave]):
+                            copias[clave] = ruta
         grupos = []
         for tamano, copias in por_tamano.items():
             if len(copias) < 2:
                 continue
-            iguales: dict[str, list[dict]] = {}
+            iguales: dict[str, list[str]] = {}
             for c in copias.values():
                 if self._parar.is_set():
                     return
-                self.progreso = os.path.basename(c["ruta"])
+                self.progreso = os.path.basename(c)
                 try:
-                    iguales.setdefault(huella(c["ruta"], tamano), []).append(c)
+                    iguales.setdefault(huella(c, tamano), []).append(c)
                 except OSError as e:
-                    log.warning("No se puede leer %s: %s", c["ruta"], e.strerror)
+                    log.warning("No se puede leer %s: %s", c, e.strerror)
             for clave, lista in iguales.items():
                 if len(lista) > 1:
-                    # Primero la de nombre limpio: «Película.1.mkv» es la que dejó otro programa al no poder pisarla.
-                    lista.sort(key=lambda c: (bool(re.search(r"[.]\d[.]\w+$", c["ruta"])), -c["fecha"], c["ruta"]))
-                    grupos.append({"id": f"{tamano}-{clave[:12]}", "tamano": tamano, "copias": [c["ruta"] for c in lista]})
+                    grupos.append({"id": f"{tamano}-{clave[:12]}", "tamano": tamano, "copias": sorted(lista, key=_peor_nombre)})
         self.grupos = sorted(grupos, key=lambda g: -g["tamano"] * (len(g["copias"]) - 1))
         self.buscado = True
 
