@@ -67,11 +67,11 @@ def test_rehace_el_enlace_si_mueves_la_pelicula(listo):  # noqa: F811
     largo = VIDEO * 22                                     # más de 20 MB: lo que se busca en los discos
     a = crear(base / "Peliculas" / "Dune.mkv", largo)
     (descargas / "d.mkv").symlink_to(a)
-    crear(base / "Disco4" / "otra.mkv", os.urandom(len(largo)))       # mismo tamaño, otra película
+    crear(base / "Archivo" / "otra.mkv", os.urandom(len(largo)))       # mismo tamaño, otra película
     nas.tareas = [tarea_ds("1", "hash_checking", os.path.relpath(descargas, base), ("d.mkv", len(largo)))]
     motor.download_station().fuente = lambda id_: torrent("d.mkv", (None, largo))
     assert motor.torrents.vigilar() == []
-    movida = base / "Disco4" / "Cine" / "Dune.mkv"
+    movida = base / "Archivo" / "Cine" / "Dune.mkv"
     movida.parent.mkdir()
     a.rename(movida)
     motor.torrents._discos = (0, {})

@@ -23,7 +23,7 @@ def limpiar_token(texto: str) -> str:
 
 
 def limpiar_url(texto: str) -> str:
-    """«192.168.1.99», «…:32400/web/index.html#!/»… acaban en «http://192.168.1.99:32400»."""
+    """«192.168.1.50», «…:32400/web/index.html#!/»… acaban en «http://192.168.1.50:32400»."""
     texto = (texto or "").strip()
     if not texto:
         return ""

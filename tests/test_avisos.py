@@ -21,7 +21,7 @@ class ServidorPlex:
             return {"authToken": "CUENTA" if self.aceptado else None}
         if "/resources" in url:
             return [{"provides": "player"}, {"provides": "server", "owned": True, "name": "NAS", "accessToken": "SERV", "connections": [
-                {"uri": "https://x.plex.direct:32400", "address": "192.168.1.99", "port": 32400, "local": True}]}]
+                {"uri": "https://x.plex.direct:32400", "address": "192.168.1.50", "port": 32400, "local": True}]}]
         if cabeceras.get("X-Plex-Token") != "SERV":
             raise ErrorFuente("no", 401)
         if "/all" in url:
@@ -42,25 +42,25 @@ def test_plex_conectar_sin_copiar_token():
     assert c["pin"] == 7 and "clientID=c" in c["url"] and "code=abc" in c["url"]
     assert p.terminar_conexion(7, "abc") is None
     s.aceptado = True
-    assert p.terminar_conexion(7, "abc") == {"url": "http://192.168.1.99:32400", "token": "SERV", "servidor": "NAS"}
+    assert p.terminar_conexion(7, "abc") == {"url": "http://192.168.1.50:32400", "token": "SERV", "servidor": "NAS"}
 
 
 def test_plex_actualiza_solo_la_carpeta():
     s = ServidorPlex()
-    p = Plex("192.168.1.99", "SERV", "c", descargar=s)
+    p = Plex("192.168.1.50", "SERV", "c", descargar=s)
     assert "Películas, Series" in p.probar()
     s.pedidas.clear()
-    assert p.actualizar([("/volume5/Disco5/Peliculas/Dune/d.mkv", "pelicula"), ("/volume5/Disco5/Peliculas/Dune/e.mkv", "pelicula")]) == 1
+    assert p.actualizar([("/volume2/Datos/Peliculas/Dune/d.mkv", "pelicula"), ("/volume2/Datos/Peliculas/Dune/e.mkv", "pelicula")]) == 1
     assert s.pedidas[-1].endswith("/library/sections/1/refresh?path=%2Fmovies%2FPeliculas%2FDune")
-    p.actualizar([("/volume5/Disco5/Series/Dark/d.mkv", "serie")])     # no sabe dónde la ve Plex: biblioteca entera
+    p.actualizar([("/volume2/Datos/Series/Dark/d.mkv", "serie")])     # no sabe dónde la ve Plex: biblioteca entera
     assert s.pedidas[-1].endswith("/library/sections/2/refresh")
     with pytest.raises(ErrorFuente, match="Conectar con Plex"):
-        Plex("192.168.1.99", "VIEJO", "c", descargar=s).probar()
+        Plex("192.168.1.50", "VIEJO", "c", descargar=s).probar()
 
 
 def test_plex_limpia_lo_que_se_pega():
     assert limpiar_token("https://x:32400/a?X-Plex-Token=abc-1_2&b=1") == "abc-1_2" and limpiar_token(" 'tok' ") == "tok"
-    assert limpiar_url("192.168.1.99") == limpiar_url("http://192.168.1.99:32400/web/index.html#!/") == "http://192.168.1.99:32400"
+    assert limpiar_url("192.168.1.50") == limpiar_url("http://192.168.1.50:32400/web/index.html#!/") == "http://192.168.1.50:32400"
     assert limpiar_url("ftp://x") == "" and limpiar_url("") == ""
     assert carpeta_en_plex("/v/P/A", ["/v/P"]) == "/v/P/A" and carpeta_en_plex("/v/P/A", ["/otra"]) is None
 

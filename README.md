@@ -43,7 +43,7 @@ services:
       - "8765:8765"
     volumes:
       - organizador-config:/config
-      - /volume5/Disco5:/volume5/Disco5
+      - /volume2/Datos:/volume2/Datos
 
 volumes:
   organizador-config:
@@ -60,7 +60,7 @@ además restringe los privilegios del contenedor.
 ### Volúmenes
 
 El formato es `ruta_en_el_host:ruta_en_el_contenedor`. **Las dos rutas deben
-coincidir**; `/volume5/Disco5:/volume5/Disco5` no es una errata. Un enlace
+coincidir**; `/volume2/Datos:/volume2/Datos` no es una errata. Un enlace
 simbólico guarda una ruta como texto, y Download Station y Plex la resuelven
 fuera del contenedor: si no coincide, el enlace queda roto.
 
@@ -285,7 +285,7 @@ La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
 Usa la cuenta de DSM con la que añades los torrents: cada usuario ve solo los
 suyos. Admite verificación en dos pasos; el código se pide una única vez.
 
-Escribe la dirección normal de DSM, por ejemplo `http://192.168.1.99:5000`. Si el
+Escribe la dirección normal de DSM, por ejemplo `http://192.168.1.50:5000`. Si el
 cortafuegos del NAS impide que el contenedor llegue por ella, se prueba la red
 interna de Docker (`http://172.17.0.1:5000`) y se guarda la que responda.
 

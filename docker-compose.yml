@@ -12,9 +12,9 @@ services:
       - organizador-config:/config        # ajustes e historial
       # RUTA_EN_EL_NAS:RUTA_EN_EL_CONTENEDOR. Deben ser iguales (no es un error):
       # así los accesos directos sirven también para Download Station y Plex.
-      - /volume5/Disco5:/volume5/Disco5
+      - /volume2/Datos:/volume2/Datos
       # ¿Más discos? Una línea por cada uno:
-      # - /volume1/Disco1:/volume1/Disco1
+      # - /volume1/Copia:/volume1/Copia
 
     # Aislamiento: sin privilegios y con el sistema del contenedor en solo lectura.
     read_only: true

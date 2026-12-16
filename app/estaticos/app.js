@@ -304,7 +304,7 @@ function editarTarea(t) {
   // Lo opcional solo aparece si está activado en Ajustes o si la tarea ya lo usa.
   const con = (extra, enUso) => extras().includes(extra) || enUso;
   const campoCarpeta = (id, titulo, ayuda, opcional) => `<label class="campo">${titulo}${opcional ? ' <span class="ayuda">(opcional)</span>' : ""}
-      <div class="con-boton"><input type="text" name="${id}" value="${esc(t[id])}" placeholder="Ejemplo: /volume5/Disco5/…">
+      <div class="con-boton"><input type="text" name="${id}" value="${esc(t[id])}" placeholder="Ejemplo: /volume2/Datos/…">
       <button type="button" class="boton" data-elegir="${id}">${icono("carpeta")}Elegir</button></div>
       ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
   const interruptor = (id, titulo, ayuda) => `<label class="interruptor"><input type="checkbox" name="${id}" ${t[id] ? "checked" : ""}>
@@ -1131,7 +1131,7 @@ const PANELES = {
       ${P.mas("Verificación en dos pasos y más", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_recargar_solo", "Arreglar solo los torrents atascados", "Los vuelve a cargar y te avisa.")}${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}` },
   plex: { titulo: "Plex", probar: "plex", cuerpo: (a) => `<div class="conectar"><button type="button" class="boton primario" id="conectar-plex">${icono("plex")}${a.plex_token_puesta ? "Volver a conectar" : "Conectar con Plex"}</button>
       <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
-      ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
+      ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.50:32400") + P.secreto(a, "plex_token", "Token"))}` },
   telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Puedes usar el mismo bot que el de descargas.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "Ejemplo: 123456789", "Te lo dice @userinfobot.")}` },
   avisos: { titulo: "Avisos", cuerpo: (a) => `<div class="opciones"><p class="suave">¿Quién te avisa por Telegram?</p>
       ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]

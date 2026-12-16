@@ -84,7 +84,7 @@ def destino_acompanante(ruta_sub: str, video_origen: str, video_destino: str) ->
 def texto_enlace(origen: str, destino: str) -> str:
     """Contenido del acceso directo que se deja en `origen`.
 
-    Dentro de la misma carpeta compartida (/volume5/Disco5) va en relativo: así
+    Dentro de la misma carpeta compartida (/volume2/Datos) va en relativo: así
     funciona aunque otro programa vea el disco en otra ruta."""
     origen, destino = os.path.abspath(origen), os.path.abspath(destino)
     comun = os.path.commonpath([origen, destino])
@@ -96,7 +96,7 @@ def texto_enlace(origen: str, destino: str) -> str:
 def montaje_coincide(ruta: str, tabla: str = "/proc/self/mountinfo") -> bool | None:
     """¿La carpeta se llama igual dentro del contenedor que en el NAS? None si no se puede saber.
 
-    Con «/volume5/Disco5:/volume1», un acceso directo a «/volume1/…» no existe para Download Station."""
+    Con «/volume2/Datos:/volume1», un acceso directo a «/volume1/…» no existe para Download Station."""
     try:
         with open(tabla, encoding="utf-8") as f:
             filas = [linea.split() for linea in f]
