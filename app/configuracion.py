@@ -27,6 +27,7 @@ AJUSTES_INICIALES = {
     "ds_contrasena": "",
     "ds_dispositivo": "",        # recuerda la verificación en dos pasos
     "ds_sin_verificar": False,
+    "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
     "aviso_ficha": True,
     "aviso_torrents": True,
