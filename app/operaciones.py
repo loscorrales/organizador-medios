@@ -380,6 +380,12 @@ def deshacer(origen: str, destino: str, modo: str, raiz_destino: str | None = No
         if not os.path.exists(origen):
             raise ErrorOperacion("El original ya no existe; borrar la copia de la biblioteca "
                                  "dejaría el contenido perdido, así que no se deshace.")
+        if os.path.exists(destino):
+            # Un acceso directo a la biblioteca o una descarga a medias no son una copia de seguridad.
+            if os.path.islink(origen) and os.path.realpath(origen) == os.path.realpath(destino) \
+                    or os.path.getsize(origen) != os.path.getsize(destino):
+                raise ErrorOperacion("En Descargas no está el archivo completo; el de la biblioteca es el único bueno "
+                                     "y no se borra.")
         if os.path.lexists(destino):
             os.remove(destino)
     elif modo == "enlace_simbolico":

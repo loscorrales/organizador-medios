@@ -1,6 +1,7 @@
 """Servidor web y API JSON (solo biblioteca estándar de Python)."""
 from __future__ import annotations
 
+import base64
 import collections
 import json
 import logging
@@ -22,6 +23,7 @@ from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitida
 from .musica import AcoustID
 from .plex import Plex, limpiar_token, limpiar_url, nuevo_cliente
 from .red import ErrorFuente
+from .resembrar import TorrentNoValido
 from .subtitulos import OpenSubtitles, idiomas
 from .tmdb import TMDB
 
@@ -154,6 +156,7 @@ class App:
         ("GET", r"/api/buscar", "buscar", True),
         ("GET", r"/api/torrents", "torrents", True),
         ("POST", r"/api/torrents/rescatar", "rescatar", True),
+        ("POST", r"/api/torrents/resembrar", "resembrar", True),
         ("POST", r"/api/torrents/reanudar", "reanudar", True),
         ("POST", r"/api/plex/conectar", "plex_conectar", True),
         ("POST", r"/api/plex/comprobar", "plex_comprobar", True),
@@ -347,6 +350,16 @@ class App:
             return self.motor.torrents.rescatar(str(cuerpo.get("id") or ""), elegidos)
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
+        except ErrorTarea as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def resembrar(self, ctx, cuerpo, q):
+        try:
+            datos = base64.b64decode(str(cuerpo.get("torrent") or ""), validate=True)
+            return self.motor.torrents.resembrar(datos, str(cuerpo.get("carpeta") or ""), cuerpo.get("aplicar") is True)
+        except (ValueError, TorrentNoValido, ErrorFuente, operaciones.ErrorOperacion) as e:
+            texto = "Ese archivo no es un .torrent válido." if isinstance(e, ValueError) else str(e)
+            raise ErrorHTTP(400, texto) from e
         except ErrorTarea as e:
             raise ErrorHTTP(409, str(e)) from e
 

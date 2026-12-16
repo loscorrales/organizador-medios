@@ -44,7 +44,7 @@ const MODOS = {
   mover_y_enlazar: { nombre: "Mover y dejar acceso directo", icono: "mover", texto: "Como FileBot: el archivo va a la biblioteca y en Descargas queda un acceso directo. Es más delicado: si luego mueves o renombras la película, el torrent deja de compartirse." },
   enlace_duro: { nombre: "Seguir compartiendo", icono: "enlace", texto: "El mismo archivo aparece en los dos sitios sin ocupar el doble. Download Station ve un archivo normal y sigue compartiendo. Solo funciona dentro del mismo disco.", chip: "recomendado si compartes" },
   copiar: { nombre: "Copiar", icono: "copiar", texto: "Deja el original y hace una copia en la biblioteca. Ocupa el doble de espacio." },
-  enlace_simbolico: { nombre: "Acceso directo en la biblioteca", icono: "enlace", texto: "La biblioteca apunta a Descargas. Si borras la descarga, desaparece de Plex." },
+  enlace_simbolico: { nombre: "Acceso directo en la biblioteca", icono: "enlace", texto: "La biblioteca apunta a Descargas. Si borras la descarga, pierdes el archivo." },
 };
 const ESTADOS = {
   listo: ["verde", "Listo"], revisar: ["ambar", "Revisar"], existe: ["gris", "Ya existe"],
@@ -344,6 +344,7 @@ function editarTarea(t) {
         ${interruptor("notificar", "Avisarme de esta tarea")}
         ${interruptor("limpiar_restos", "Borrar los restos (.nfo, .txt, muestras)", "Solo al mover sin compartir.")}
         <label class="campo">Cómo se colocan los archivos<select name="modo">${Object.entries(NOMBRES_MODO).map(([id, n]) => `<option value="${id}" ${t.modo === id ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <p class="prueba mal" id="peligro-modo">Con este modo el archivo real se queda en Descargas. Si borras la descarga, lo pierdes también en la biblioteca. Con «Enlace duro» no pasa.</p>
         <label class="campo" id="extra-enlace">Si el enlace duro no es posible<select name="si_no_enlace">
           ${[["mover_y_enlazar", "Mover y dejar acceso directo"], ["copiar", "Copiar (ocupa el doble)"], ["error", "No hacer nada y avisar"]].map(([x, n]) => `<option value="${x}" ${t.si_no_enlace === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <label class="campo">Si ya existe en la biblioteca<select name="si_existe">
@@ -362,6 +363,7 @@ function editarTarea(t) {
     form.forma.value = modo === "mover" ? "mover" : "compartir";
     $$(".opcion", form).forEach((o) => o.classList.toggle("elegida", $("input[type=radio]", o).checked));
     $("#extra-enlace", form).hidden = modo !== "enlace_duro";
+    $("#peligro-modo", form).hidden = modo !== "enlace_simbolico";
     $$("[data-solo]", form).forEach((x) => (x.hidden = x.dataset.solo !== form.tipo.value));
   };
   form.addEventListener("change", (e) => {
@@ -630,7 +632,7 @@ async function vistaHistorial(texto = "") {
 async function vistaTorrents(filtro) {
   const v = $("#vista");
   v.innerHTML = `<div class="cabecera"><div><h1>Torrents</h1><p class="suave">Lo que hay en Download Station.</p></div>
-    <button class="boton" id="enlaces-rotos">${icono("enlace")}Revisar enlaces</button></div><div id="torrents"><div class="progreso indeterminado"><div></div></div></div>`;
+    <div class="fila"><button class="boton" id="volver" hidden>${icono("torrents")}Volver a compartir</button><button class="boton" id="enlaces-rotos">${icono("enlace")}Revisar enlaces</button></div></div><div id="torrents"><div class="progreso indeterminado"><div></div></div></div>`;
   $("#enlaces-rotos").onclick = revisarEnlaces;
   let d;
   try { d = await api("GET", "/api/torrents"); }
@@ -642,6 +644,8 @@ async function vistaTorrents(filtro) {
     $("button", caja).onclick = async () => { irA("ajustes"); abrirPanel("ds", await api("GET", "/api/ajustes")); };
     return;
   }
+  $("#volver").hidden = false;
+  $("#volver").onclick = () => volverACompartir(d.carpetas);
   const PESTANAS = [["problemas", "Con problemas"], ["descargando", "Descargando"], ["compartiendo", "Compartiendo"]];
   filtro = filtro || (d.problemas.length ? "problemas" : d.descargando.length ? "descargando" : "compartiendo");
   const fila = (t) => {
@@ -654,6 +658,7 @@ async function vistaTorrents(filtro) {
       boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
         : t.faltan.length || !t.visible ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
     }
+    if (t.nota) detalle = t.nota;
     return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
   };
   const lista = d[filtro], rescatables = d.problemas.filter((t) => t.rescatable && t.faltan.every((f) => f.seguro));
@@ -698,6 +703,45 @@ function rescatar(t) {
       else aviso(r.reanudado ? "Rescatado. Download Station lo está verificando." : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
       vistaTorrents("problemas");
     } catch (err) { aviso(err.message, true); }
+  };
+}
+
+function volverACompartir(carpetas) {
+  const m = abrirModal(`<header><div><h2>Volver a compartir</h2><p class="suave">Para algo que bajaste hace tiempo y ya no está en Download Station.</p></div>
+    <button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+    <div class="cuerpo pila"><label class="campo">Archivo .torrent del tracker<input type="file" id="torrent" accept=".torrent,application/x-bittorrent"></label>
+      ${carpetas.length > 1 ? `<label class="campo">Carpeta de Descargas<select id="carpeta">${carpetas.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>` : ""}
+      <div id="hallado" class="pila" aria-live="polite"></div></div>
+    <footer><button class="boton" data-cerrar>Cancelar</button><button class="boton primario" id="compartir" disabled>Compartir</button></footer>`, "medio");
+  const caja = $("#hallado", m), boton = $("#compartir", m), carpeta = () => ($("#carpeta", m) ? $("#carpeta", m).value : carpetas[0] || "");
+  let torrent = "";
+  const buscar = async () => {
+    const archivo = $("#torrent", m).files[0];
+    boton.disabled = true;
+    if (!archivo) return;
+    if (archivo.size > 3500000) { caja.innerHTML = '<div class="prueba mal"><span>Ese archivo es demasiado grande para ser un .torrent.</span></div>'; return; }
+    caja.innerHTML = '<p class="suave">Buscando en tu biblioteca y comparando el contenido…</p>';
+    try {
+      torrent = await new Promise((bien, mal) => { const l = new FileReader(); l.onload = () => bien(l.result.split(",")[1] || ""); l.onerror = () => mal(new Error("No se pudo leer el archivo.")); l.readAsDataURL(archivo); });
+      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta() });
+      const bien = r.archivos.filter((a) => a.encontrado), corto = (x) => x.split("/").slice(-2).join("/");
+      caja.innerHTML = `<p><b>${esc(r.nombre)}</b> <span class="ayuda">${tamano(r.tamano)}</span></p>
+        <div class="prueba ${r.posible ? "" : "mal"}"><b>${r.posible ? `✓ ${bien.length === 1 ? "Es el mismo archivo" : `${bien.length} archivos iguales`}` : "✕ No se puede compartir"}</b>
+          <span>${r.posible ? bien.slice(0, 3).map((a) => esc(corto(a.encontrado))).join("<br>") + (bien.length > 3 ? `<br>y ${bien.length - 3} más` : "") : esc(r.motivo)}</span></div>
+        ${r.posible && r.falta ? `<p class="suave">Faltan extras pequeños (${tamano(r.falta)}) que bajará Download Station.</p>` : ""}
+        ${r.posible ? '<p class="suave">Se enlaza en Descargas con su nombre original y no ocupa más. Si Download Station intentara descargarlo de nuevo, se pausa solo.</p>' : ""}`;
+      boton.disabled = !r.posible;
+    } catch (e) { caja.innerHTML = `<div class="prueba mal"><span>${esc(e.message)}</span></div>`; }
+  };
+  $("#torrent", m).onchange = buscar;
+  if ($("#carpeta", m)) $("#carpeta", m).onchange = buscar;
+  boton.onclick = async () => {
+    boton.disabled = true;
+    try {
+      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta(), aplicar: true });
+      if (!r.anadido) { caja.innerHTML = `<div class="prueba mal"><span>${esc(r.aviso)}</span></div>`; return; }
+      cerrarModal(); aviso("Añadido. Download Station lo está verificando."); vistaTorrents();
+    } catch (e) { aviso(e.message, true); boton.disabled = false; }
   };
 }
 
