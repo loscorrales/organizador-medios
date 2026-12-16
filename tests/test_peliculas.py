@@ -48,6 +48,11 @@ def cine(ds, monkeypatch):  # noqa: F811
     return base, descargas, motor, nas, destino, minutos, analizar
 
 
+def solo(v, *quedan, **carpetas):
+    """Acciones para quedarse con esas copias y quitar el resto."""
+    return [{"id": v["id"], "acciones": {c["ruta"]: "dejar" if c["ruta"] in map(str, quedan) else "quitar" for c in v["copias"]}}]
+
+
 def test_duracion():
     assert encaja(114, 126) is False and encaja(120, 125) is True and encaja(None, 120) is None and encaja(90, None) is None
     assert encaja(96, 100) and encaja(120.5, 125)            # 25 fotogramas por segundo
@@ -118,8 +123,11 @@ def test_varias_versiones(cine):
     assert len(e["versiones"]) == 1 and v["copias"][0]["ruta"] == str(buena) and len(v["copias"]) == 4
     assert sorted(c["torrent"] for c in v["copias"]) == [False, False, True, True]
     with pytest.raises(ErrorOperacion, match="ha cambiado"):
-        motor.peliculas.quitar([{"id": v["id"], "conservar": "/otra"}])
-    motor.peliculas.quitar([{"id": v["id"], "conservar": str(buena)}])
+        motor.peliculas.quitar([{"id": v["id"], "acciones": {"/otra": "quitar"}}])
+    with pytest.raises(ErrorOperacion, match="al menos una"):
+        motor.peliculas.quitar(solo(v))
+    motor.config.actualizar({"papelera_dias": 0})
+    motor.peliculas.quitar(solo(v, buena))
     esperar(motor)
     r = motor.repetidos.resultado
     assert r["hechas"] == 3 and r["liberado"] == suelta_pesa and r["errores"][0].startswith("2 siguen en Descargas")
@@ -134,7 +142,7 @@ def test_no_quita_lo_que_un_torrent_comparte_desde_ahi(cine):
     a, b = grande(base / "Peliculas" / "Irati (2022).mkv", b"1"), grande(base / "Peliculas4K" / "Irati (2022) 4K.mkv", b"2")
     nas.tareas = [tarea_ds("1", "seeding", "Peliculas", (a.name, a.stat().st_size))]
     v = analizar()["versiones"][0]
-    motor.peliculas.quitar([{"id": v["id"], "conservar": str(b)}])
+    motor.peliculas.quitar(solo(v, b))
     esperar(motor)
     assert a.exists() and "un torrent la comparte" in motor.repetidos.resultado["errores"][0]
 

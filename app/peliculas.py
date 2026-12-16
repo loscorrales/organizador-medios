@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import time
 
 from . import formatos, mediainfo, nombres, operaciones
 from .analizador import EXT_VIDEO, analizar
@@ -22,6 +24,9 @@ log = logging.getLogger("peliculas")
 MINIMO = 50 * 1024 * 1024
 CALIDADES = ("480p", "576p", "720p", "1080p", "2160p")
 FORMATO = 2                          # cambia cuando cambian las reglas de identificación
+VALE_COTEJO = 14 * 86400              # no se vuelve a preguntar al tracker por lo mismo
+PAUSA_DS = 20
+HORA_REGLAS = 4
 FRECUENTE = 25                       # cada cuántas películas se guarda lo analizado
 
 
@@ -53,6 +58,7 @@ class Peliculas:
         self.motor = motor
         self.ruta = os.path.join(motor.config.carpeta, "peliculas.json")
         self.error = ""
+        self._regla = ("", "")
         try:
             with open(self.ruta, encoding="utf-8") as f:
                 datos = json.load(f)
@@ -160,6 +166,8 @@ class Peliculas:
         datos = {"media": {c: media.get(c) for c in ("resolucion", "codec_video", "hdr", "codec_audio", "canales", "atmos", "idiomas_audio")},
                  "minutos": real and round(real), "descarga": os.path.basename(descarga), "titulo": info.titulo, "anio": info.anio,
                  "id": None, "oficial": None, "propuesta": None, "motivo": ""}
+        if antes:
+            datos.update({c: antes[c] for c in ("tracker", "mejor", "cotejado") if c in antes})
         etiqueta = str((media.get("etiquetas") or {}).get("titulo") or "")[:300]
         c = tmdb.identificar(info)
         if not c or c.confianza < int(self.motor.config.get("confianza_minima", 75)):
@@ -207,16 +215,57 @@ class Peliculas:
     def _clave_nombre(self, a: dict) -> str:
         return f"n:{a['tamano']}:{a['id']}"
 
+    @staticmethod
+    def base(ruta: str) -> str:
+        """La carpeta de películas en la que está, sin contar la propia de la película."""
+        carpeta = os.path.dirname(ruta)
+        info, suya = analizar(os.path.basename(ruta)), analizar(os.path.basename(carpeta))
+        return os.path.dirname(carpeta) if suya.anio and normalizar(suya.titulo) == normalizar(info.titulo) else carpeta
+
+    def compartida_ahi(self, rutas: list[str]) -> bool:
+        """¿Algún torrent la comparte desde la propia biblioteca? Entonces no se puede mover ni quitar."""
+        ds, suyas = self.motor.download_station(), {os.path.abspath(r) for r in rutas}
+        return ds.configurado and any(os.path.abspath(r) in suyas for t in ds.torrents() for r, _ in self.motor.torrents.rutas(t))
+
+    def _con_torrent(self) -> set[int] | None:
+        """Tamaños de todo lo que hay en Download Station; None si no se puede saber."""
+        ds = self.motor.download_station()
+        if not ds.configurado:
+            return None
+        try:
+            return {n for t in ds.torrents() for _, n, _ in t.archivos}
+        except ErrorFuente:
+            return None
+
+    def _poca_calidad(self, a: dict) -> bool:
+        idioma, m = str(self.motor.config.get("idioma") or "es").split("-")[0].upper(), a["media"]
+        return m.get("resolucion") in CALIDADES[:3] or bool(m.get("idiomas_audio")) and idioma not in m["idiomas_audio"]
+
     def estado(self) -> dict:
         usos, grupos, dudosas = self._en_descargas(), {}, []
+        carpetas, tamanos = self.motor.mover.carpetas(), self._con_torrent()
+        es4k = {c["ruta"] for c in carpetas if c["cuatrok"]}
+        cuatrok, sin_torrent, mejorar, vistos = [], [], [], set()
         for ruta, a in self.archivos.items():
             try:
                 st = os.stat(ruta)
             except OSError:
                 continue
+            corta = {"ruta": ruta, "titulo": a["titulo"], "anio": a["anio"], "tamano": a["tamano"], "media": a["media"]}
+            resolucion, base = a["media"].get("resolucion"), self.base(ruta)
+            if resolucion and (resolucion == "2160p") != (base in es4k) and f"c:{a['tamano']}" not in self.ignorar:
+                cuatrok.append({**corta, "es4k": resolucion == "2160p", "clave": f"c:{a['tamano']}",
+                                "destino": self.motor.mover.propuesta(ruta, resolucion == "2160p", carpetas)})
+            if (st.st_dev, st.st_ino) not in vistos:
+                vistos.add((st.st_dev, st.st_ino))
+                if tamanos is not None and a["tamano"] not in tamanos:
+                    sin_torrent.append({**corta, "tracker": a.get("tracker"), "cotejado": a.get("cotejado")})
+                if self._poca_calidad(a):
+                    mejorar.append({**corta, "mejor": a.get("mejor"), "cotejado": a.get("cotejado")})
             dudosa = bool(a["motivo"]) and self._clave_nombre(a) not in self.ignorar
             if dudosa:
-                dudosas.append({"ruta": ruta, "clave": self._clave_nombre(a), **{c: a[c] for c in
+                dudosas.append({"ruta": ruta, "clave": self._clave_nombre(a), "no_se": "d" + self._clave_nombre(a)[1:] in self.ignorar,
+                                "confirmado": bool(a.get("confirmado")), **{c: a[c] for c in
                                 ("titulo", "anio", "motivo", "propuesta", "descarga", "minutos", "oficial", "tamano")}})
             grupos.setdefault(self._clave(a), {}).setdefault((st.st_dev, st.st_ino), {
                 "ruta": ruta, "tamano": a["tamano"], "minutos": a["minutos"], "dudosa": dudosa, "media": a["media"],
@@ -229,9 +278,17 @@ class Peliculas:
                 tiempos = [c["minutos"] for c in copias if c["minutos"]]
                 versiones.append({"id": id_, "titulo": copias[0]["titulo"], "anio": copias[0]["anio"], "copias": copias,
                                   "duraciones": bool(tiempos) and max(tiempos) - min(tiempos) > max(5, max(tiempos) * .06)})
-        dudosas.sort(key=lambda x: (not x["propuesta"], x["titulo"]))
+        for v in versiones:
+            for c in v["copias"]:
+                c["destino"] = self.motor.mover.propuesta(c["ruta"], c["media"].get("resolucion") == "2160p", carpetas)
+                c["base"] = self.base(c["ruta"])
+        sin_torrent.sort(key=lambda x: (not x["tracker"], x["titulo"]))
+        mejorar.sort(key=lambda x: (not x["mejor"], x["titulo"]))
+        dudosas.sort(key=lambda x: (x["no_se"], not x["confirmado"], not x["propuesta"], x["titulo"]))
         versiones.sort(key=lambda v: -sum(c["tamano"] for c in v["copias"][1:]))
-        return {"hecho": self.hecho, "total": len(self.archivos), "nombres": dudosas, "versiones": versiones, "error": self.error}
+        return {"hecho": self.hecho, "total": len(self.archivos), "nombres": dudosas, "versiones": versiones, "error": self.error,
+                "cuatrok": sorted(cuatrok, key=lambda x: (not x["es4k"], x["titulo"])), "sin_torrent": sin_torrent, "mejorar": mejorar,
+                "carpetas": [c["ruta"] for c in carpetas], "tracker": self.motor.tracker().configurado}
 
     @staticmethod
     def _separar(copias: list[dict]) -> list[list[dict]]:
@@ -253,7 +310,7 @@ class Peliculas:
         return not c["dudosa"], not idiomas or idioma in idiomas, resolucion, bool(m.get("hdr")), c["tamano"]
 
     def dejar(self, clave: str) -> None:
-        if not clave.startswith(("n:", "v:")) or len(clave) > 300:
+        if not clave.startswith(("n:", "v:", "r:", "c:", "d:")) or len(clave) > 300:
             raise operaciones.ErrorOperacion("Petición no válida.")
         self.ignorar.add(clave)
         self._guardar()
@@ -268,9 +325,8 @@ class Peliculas:
 
     def _destino(self, ruta: str, d: dict) -> tuple[str, str]:
         """(carpeta de películas donde está, ruta con el nombre bueno)."""
-        carpeta, nombre = os.path.split(ruta)
-        info, suya = analizar(nombre), analizar(os.path.basename(carpeta))
-        base = os.path.dirname(carpeta) if suya.anio and normalizar(suya.titulo) == normalizar(info.titulo) else carpeta
+        nombre, base = os.path.basename(ruta), self.base(ruta)
+        info = analizar(nombre)
         c = Coincidencia(d["id"], "tmdb", "pelicula", d["titulo"], d["anio"], 100, d["poster"], d["titulo_original"])
         info.tipo = "pelicula"
         datos = self.motor._datos_nombre(ruta, info, d["titulo"], d["anio"], c, self.motor.tmdb(), lambda: d, {})
@@ -309,7 +365,9 @@ class Peliculas:
         self.archivos.pop(ruta)
         self.archivos[nueva] = {**a, "id": d["id"], "titulo": d["titulo"], "anio": d["anio"], "oficial": d["minutos"],
                                 "propuesta": None, "motivo": ""}
-        if encaja(real, d["minutos"]) is False:
+        for c in ("confirmado", "tracker", "mejor", "cotejado"):
+            self.archivos[nueva].pop(c, None)
+        if not a.get("confirmado") and encaja(real, d["minutos"]) is False:
             self.archivos[nueva]["motivo"] = f"Dura {real} min y la película, {d['minutos']}."
         self._guardar()
         self._avisar_plex([ruta, nueva])
@@ -350,19 +408,27 @@ class Peliculas:
 
     # ---- quitar versiones ------------------------------------------------
     def quitar(self, pedidos: list[dict]) -> int:
-        """`pedidos`: [{id, conservar}]. De cada película se queda solo la elegida."""
-        por_id, trabajos = {v["id"]: v for v in self.estado()["versiones"]}, []
+        """`pedidos`: [{id, acciones: {ruta: "dejar" | "quitar" | carpeta a la que llevarla}}]."""
+        por_id, trabajos, mudanzas, claves = {v["id"]: v for v in self.estado()["versiones"]}, [], [], []
         for p in pedidos:
             rutas = [c["ruta"] for c in por_id.get(str(p.get("id")), {}).get("copias", [])]
-            if p.get("conservar") not in rutas:
+            acciones = p.get("acciones")
+            if not isinstance(acciones, dict) or not rutas or set(acciones) != set(rutas):
                 raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a analizar.")
-            trabajos += [(p["conservar"], r) for r in rutas if r != p["conservar"]]
-        if not trabajos:
+            quedan = [r for r in rutas if acciones[r] != "quitar"]
+            if not quedan:
+                raise operaciones.ErrorOperacion("De cada película tiene que quedar al menos una.")
+            trabajos += [(quedan[0], r) for r in rutas if acciones[r] == "quitar"]
+            mudanzas += [(r, os.path.abspath(str(acciones[r]))) for r in quedan if acciones[r] != "dejar"
+                         and os.path.realpath(str(acciones[r])) != os.path.realpath(self.base(r))]
+            if len(quedan) == len(rutas):
+                claves.append(str(p["id"]))          # quiere guardarlas todas: no se vuelve a preguntar
+        if not trabajos and not mudanzas and not claves:
             raise operaciones.ErrorOperacion("No has elegido nada.")
-        self.motor.repetidos.lanzar("quitando", lambda: self._quitar(trabajos))
-        return len(trabajos)
+        self.motor.repetidos.lanzar("quitando", lambda: self._quitar(trabajos, mudanzas, claves))
+        return len(trabajos) + len(mudanzas)
 
-    def _quitar(self, trabajos: list[tuple[str, str]]) -> None:
+    def _quitar(self, trabajos: list[tuple[str, str]], mudanzas: list[tuple[str, str]] = (), claves: list[str] = ()) -> None:
         rep, hechas, liberado, errores, notas = self.motor.repetidos, 0, 0, [], 0
         rep.resultado = None
         for i, (conservar, sobra) in enumerate(trabajos, 1):
@@ -376,27 +442,38 @@ class Peliculas:
             except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
                 errores.append(f"{nombre}: {e.strerror if isinstance(e, OSError) else e}")
                 continue
-            hechas, liberado, notas = hechas + 1, liberado + libre, notas + (not libre)
+            hechas, liberado, notas = hechas + 1, liberado + max(0, libre), notas + (libre < 0)
             log.info("Versión quitada: %s (queda %s)", sobra, conservar)
         if notas:
             errores.append(f"{notas} siguen en Descargas porque las usa un torrent: el espacio se libera cuando quites el torrent y limpies.")
-        rep.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20]}
+        movidas = 0
+        for ruta, carpeta in mudanzas if not rep.parado else ():
+            rep.progreso = f"Moviendo {os.path.basename(ruta)}"
+            try:
+                self.motor.mover.una(ruta, carpeta)
+                movidas += 1
+            except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+                errores.append(f"{os.path.basename(ruta)}: {e.strerror if isinstance(e, OSError) else e}")
+        self.ignorar.update(claves)
+        papelera = hechas - notas if self.motor.papelera.dias else 0
+        texto = " · ".join(x for x in (f"{hechas} quitada{'' if hechas == 1 else 's'}" if hechas else "", f"{movidas} movida{'' if movidas == 1 else 's'}" if movidas else "",
+                                       f"{papelera} en la papelera" if papelera else "", f"{liberado / 1e9:.0f} GB libres" if liberado else "") if x) or "Guardado"
+        rep.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20], "texto": texto}
         self._guardar()
         if hechas and self.motor.config.get("aviso_torrents", True):
-            self.motor.novedades.enviar(html.escape(f"🧹 {hechas} versiones quitadas · {liberado / 1e9:.0f} GB libres"))
+            self.motor.novedades.enviar(html.escape(f"🧹 Versiones: {texto}"))
 
     def _quitar_una(self, conservar: str, sobra: str) -> int:
-        """Devuelve lo que libera: nada si un torrent la sigue usando desde Descargas."""
+        """Devuelve lo que libera ya: 0 si va a la papelera y -1 si un torrent la sigue usando desde Descargas."""
         a = self._conocida(sobra)
         self._conocida(conservar)
         if os.path.samefile(conservar, sobra):
             raise operaciones.ErrorOperacion("es el mismo archivo con dos nombres; no ocupa más.")
         otros = [r for r in self.archivos if r != sobra and os.path.isfile(r) and os.path.samefile(r, sobra)]    # más nombres suyos
-        suyas = {os.path.abspath(r) for r in (sobra, *otros)}
-        ds = self.motor.download_station()
-        if ds.configurado and any(os.path.abspath(r) in suyas for t in ds.torrents() for r, _ in self.motor.torrents.rutas(t)):
+        if self.compartida_ahi([sobra, *otros]):
             raise operaciones.ErrorOperacion("un torrent la comparte desde esa misma carpeta; no se ha tocado.")
         with self.motor._lock:
+            en_uso, libre = os.stat(sobra).st_nlink > 1 + len(otros), 0
             st, enlaces = os.stat(sobra), [e for r in (sobra, *otros) for e in self.motor.repetidos._enlaces_a(r)]
             if st.st_size != a["tamano"]:
                 raise operaciones.ErrorOperacion("ha cambiado; no se ha tocado.")
@@ -407,8 +484,10 @@ class Peliculas:
                 os.replace(sobra, enlaces[0])
                 for e in enlaces[1:]:
                     operaciones.sustituir_por_enlace(e, enlaces[0], duro=False)
+            elif en_uso:
+                os.remove(sobra)                     # en Descargas sigue el mismo archivo, con su otro nombre
             else:
-                os.remove(sobra)
+                libre = self.motor.papelera.tirar(sobra, "Versiones")
             for r in otros:
                 os.remove(r)
                 self.archivos.pop(r, None)
@@ -422,4 +501,167 @@ class Peliculas:
                 operaciones.borrar_vacias(carpeta, os.path.dirname(carpeta))
             self.motor.historial.cambiar_destino(sobra, conservar)
         self.archivos.pop(sobra, None)
-        return 0 if enlaces or st.st_nlink > 1 + len(otros) else st.st_size
+        return -1 if enlaces or en_uso else libre
+
+    # ---- tracker ---------------------------------------------------------
+    def cotejar(self) -> None:
+        """Busca en el tracker el .torrent de lo que no se comparte y mejores versiones de lo que está en baja calidad."""
+        if not self.motor.tracker().configurado:
+            raise operaciones.ErrorOperacion("Conecta tu tracker en Ajustes.")
+        if not self.archivos:
+            raise operaciones.ErrorOperacion("Analiza primero tus películas.")
+        self.motor.repetidos.lanzar("cotejando", self._cotejar)
+
+    def _cotejar(self) -> None:
+        rep, tracker, tamanos = self.motor.repetidos, self.motor.tracker(), self._con_torrent() or set()
+        rep.resultado, self.error, errores, hallados, fallos = None, "", [], 0, 0
+        ahora = time.time()
+        lista = [(r, a) for r, a in self.archivos.items() if os.path.isfile(r) and ahora - (a.get("cotejado") or 0) > VALE_COTEJO
+                 and (a["tamano"] not in tamanos or self._poca_calidad(a))]
+        for i, (ruta, a) in enumerate(lista, 1):
+            if rep.parado:
+                errores.append("Parado. Al volver a buscar sigue por donde iba.")
+                break
+            rep.progreso = f"{i} de {len(lista)} · {os.path.basename(ruta)}"
+            try:
+                todos = tracker.buscar(tmdbId=a["id"]) if a["id"] else tracker.buscar(name=a["titulo"])
+                todos = [t for t in todos if not a["id"] or not t["tmdb"] or t["tmdb"] == a["id"]]
+            except ErrorFuente as e:
+                fallos += 1
+                if fallos >= 3 or e.codigo in (401, 403):
+                    errores.append(str(e))
+                    break
+                continue
+            corto = lambda t: t and {k: t[k] for k in ("id", "nombre", "tamano", "resolucion", "semillas", "url")}  # noqa: E731
+            a["cotejado"], a["tracker"] = ahora, corto(tracker.con_tamano(todos, a["tamano"])) if a["tamano"] not in tamanos else None
+            a["mejor"] = corto(self._mejor(a, todos)) if self._poca_calidad(a) else None
+            hallados += bool(a["tracker"])
+            if i % FRECUENTE == 0:
+                self._guardar()
+        self._guardar()
+        rep.resultado = {"hechas": hallados, "liberado": 0, "errores": errores, "texto": f"{hallados} hallada{'' if hallados == 1 else 's'} en el tracker"}
+
+    def _mejor(self, a: dict, todos: list[dict]) -> dict | None:
+        """La mejor en castellano, con semillas y más resolución (o con el idioma que falta)."""
+        m, espanol = a["media"], str(self.motor.config.get("idioma") or "es").startswith("es")
+        suya = CALIDADES.index(m["resolucion"]) if m.get("resolucion") in CALIDADES else -1
+        sin_idioma = bool(m.get("idiomas_audio")) and espanol and "ES" not in m["idiomas_audio"]
+        nivel = lambda t: CALIDADES.index(t["resolucion"]) if t["resolucion"] in CALIDADES else -1  # noqa: E731
+        buenas = [t for t in todos if t["semillas"] and (t["castellano"] or not espanol) and (nivel(t) > suya or sin_idioma and nivel(t) >= suya)]
+        return max(buenas, key=lambda t: (min(nivel(t), 3), -t["tamano"]), default=None)
+
+    def compartir(self, rutas: list[str], forma: str) -> int:
+        """Descarga el .torrent de cada una, comprueba su contenido, la vincula y la añade a Download Station."""
+        from .torrents import FORMAS
+        lista = [r for r in rutas if (self.archivos.get(r) or {}).get("tracker")]
+        if not lista or forma not in FORMAS:
+            raise operaciones.ErrorOperacion("No has elegido nada.")
+        self.motor.repetidos.lanzar("compartiendo", lambda: self._compartir(lista, forma))
+        return len(lista)
+
+    def _compartir(self, lista: list[str], forma: str) -> None:
+        rep, hechas, errores = self.motor.repetidos, 0, []
+        rep.resultado = None
+        carpetas = [c for c in self.motor.torrents._carpetas() if os.path.isdir(c)]
+        for i, ruta in enumerate(lista, 1):
+            nombre = os.path.basename(ruta)
+            rep.progreso = f"{i} de {len(lista)} · {nombre}"
+            self._hueco_en_ds()
+            if rep.parado:
+                errores.append("Parado. Lo que quedaba no se ha tocado.")
+                break
+            try:
+                self._conocida(ruta)
+                carpeta = next((c for c in carpetas if os.stat(c).st_dev == os.stat(ruta).st_dev), carpetas[0] if carpetas else "")
+                r = self.motor.torrents.resembrar(self.motor.tracker().bajar(self.archivos[ruta]["tracker"]["id"]), carpeta, True, ruta, forma, esperar=True)
+                if not r.get("anadido"):
+                    raise operaciones.ErrorOperacion(r.get("aviso") or "Download Station no lo ha aceptado.")
+                hechas += 1
+                self.archivos[ruta]["tracker"] = None
+            except Exception as e:  # noqa: BLE001 - uno que falle no para a los demás
+                errores.append(f"{nombre}: {e}")
+        self._guardar()
+        rep.resultado = {"hechas": hechas, "liberado": 0, "errores": errores[:20], "texto": f"{hechas} añadida{'' if hechas == 1 else 's'} a Download Station"}
+
+    def _hueco_en_ds(self) -> None:
+        """Cada uno se verifica entero: no se añaden más de tres a la vez para no ahogar el NAS."""
+        rep, ds, fin = self.motor.repetidos, self.motor.download_station(), time.monotonic() + 6 * 3600
+        while not rep.parado and time.monotonic() < fin:
+            try:
+                if sum(t.estado == "hash_checking" for t in ds.torrents(fresco=True)) < 3:
+                    return
+            except ErrorFuente:
+                pass
+            time.sleep(PAUSA_DS)
+
+    def bajar_mejor(self, ruta: str) -> str:
+        """Descarga la versión mejor que se encontró. La actual no se toca."""
+        mejor = (self.archivos.get(ruta) or {}).get("mejor")
+        carpetas = [c for c in self.motor.torrents._carpetas() if os.path.isdir(c)]
+        if not mejor or not carpetas:
+            raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a buscar.")
+        carpeta = max(carpetas, key=lambda c: shutil.disk_usage(c).free)
+        self.motor.mover._cabe(carpeta, mejor["tamano"])
+        destino = self.motor.torrents._destino_ds(carpeta)
+        if not destino:
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama Descargas en Download Station.")
+        self.motor.download_station().anadir(self.motor.tracker().bajar(mejor["id"]), destino)
+        self.archivos[ruta]["mejor"] = None
+        self._guardar()
+        return mejor["nombre"]
+
+    def rastrear(self, rutas: list[str]) -> int:
+        """Para los nombres dudosos: si el tracker tiene un archivo de esos bytes exactos, dice qué película es."""
+        if not self.motor.tracker().configurado:
+            raise operaciones.ErrorOperacion("Conecta tu tracker en Ajustes.")
+        lista = [r for r in rutas if r in self.archivos]
+        if not lista:
+            raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a analizar.")
+        self.motor.repetidos.lanzar("rastreando", lambda: self._rastrear(lista))
+        return len(lista)
+
+    def _rastrear(self, lista: list[str]) -> None:
+        rep, tracker, tmdb, hallados, errores = self.motor.repetidos, self.motor.tracker(), self.motor.tmdb(), 0, []
+        rep.resultado = None
+        for i, ruta in enumerate(lista, 1):
+            if rep.parado:
+                break
+            rep.progreso, a = f"{i} de {len(lista)} · {os.path.basename(ruta)}", self.archivos[ruta]
+            etiqueta = str((mediainfo.leer(ruta).get("etiquetas") or {}).get("titulo") or "")
+            intentos = [{"file_name": os.path.splitext(a["descarga"])[0]} if a["descarga"] else None, {"tmdbId": a["propuesta"]["id"]} if a["propuesta"] else None,
+                        {"tmdbId": a["id"]} if a["id"] else None, {"name": analizar(etiqueta).titulo} if etiqueta else None, {"name": a["titulo"]}]
+            try:
+                t = next((x for f in intentos if f and all(f.values()) and (x := tracker.con_tamano(tracker.buscar(**f), a["tamano"]))), None)
+                if not t or not t["tmdb"]:
+                    continue
+                hallados += 1
+                if t["tmdb"] == a["id"]:
+                    a.update(motivo="", propuesta=None)          # el tracker confirma el nombre que tiene
+                else:
+                    d = tmdb.detalle("pelicula", t["tmdb"])
+                    a.update(propuesta={k: d[k] for k in ("id", "titulo", "anio", "poster", "minutos")}, confirmado=True,
+                             motivo=f"En el tracker, este archivo exacto es «{d['titulo']} ({d['anio']})».")
+            except ErrorFuente as e:
+                errores.append(str(e))
+                if len(errores) >= 3 or e.codigo in (401, 403):
+                    break
+        self._guardar()
+        rep.resultado = {"hechas": hallados, "liberado": 0, "errores": list(dict.fromkeys(errores)), "texto": f"{hallados} de {len(lista)} reconocidas por el tracker"}
+
+    # ---- reglas ----------------------------------------------------------
+    def reglas(self, ahora: float) -> None:
+        """De madrugada: analizar lo nuevo y llevar las 4K a su carpeta, sin salir de su disco."""
+        config, rep = self.motor.config, self.motor.repetidos
+        hoy = time.strftime("%Y-%m-%d", time.localtime(ahora))
+        if rep.fase or not (config.get("regla_4k") or config.get("regla_analizar")):
+            return
+        if self._regla == ("analizada", hoy):
+            self._regla = ("hecha", hoy)
+            if config.get("regla_4k"):
+                pedidos = [{"ruta": c["ruta"], "carpeta": c["destino"]} for c in self.estado()["cuatrok"]
+                           if c["es4k"] and c["destino"] and os.stat(c["destino"]).st_dev == os.stat(c["ruta"]).st_dev]
+                if pedidos:
+                    self.motor.mover.lanzar(pedidos)
+        elif self._regla[1] != hoy and time.localtime(ahora).tm_hour == HORA_REGLAS and self.motor.tmdb().configurado:
+            self._regla = ("analizada", hoy)
+            self.analizar()

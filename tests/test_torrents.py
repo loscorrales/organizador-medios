@@ -139,7 +139,7 @@ def test_rescatar_un_finalizado_sin_archivo(ds):
     uno, tres = lista["problemas"]
     assert uno["rescatable"] and uno["faltan"][0]["seguro"] and uno["faltan"][0]["candidatos"] == [str(peli)]
     assert not tres["rescatable"]
-    with pytest.raises(ErrorOperacion, match="Rescátalo"):   # reanudar a ciegas volvería a descargar
+    with pytest.raises(ErrorOperacion, match="Vincúlalo"):   # reanudar a ciegas volvería a descargar
         motor.torrents.reanudar(["1"])
     r = motor.torrents.rescatar("1")
     assert r == {"hechos": 1, "pendientes": [], "reanudado": True, "aviso": ""} and nas.reanudadas == ["1"]

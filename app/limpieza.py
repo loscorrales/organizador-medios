@@ -14,6 +14,7 @@ import unicodedata
 
 from . import operaciones
 from .analizador import EXT_SUBTITULOS
+from .compartiendo import NOMBRE as COMPARTIENDO
 from .red import ErrorFuente
 from .repetidos import huella
 
@@ -40,6 +41,10 @@ class Limpieza:
         from .motor import dentro_de_raices
         return list(dict.fromkeys(os.path.abspath(t["origen"]) for t in self.motor.config.tareas()
                                   if t.get("origen") and os.path.isdir(t["origen"]) and dentro_de_raices(t["origen"])))
+
+    def _sitios(self) -> list[str]:
+        """Descargas y, dentro, Compartiendo: sus elementos se miran uno a uno."""
+        return [s for o in self._origenes() for s in (o, os.path.join(o, COMPARTIENDO)) if os.path.isdir(s)]
 
     def _usados(self) -> tuple[set[str], set[int]]:
         """(rutas que usa algún torrent, tamaños de lo que les falta), en el estado que sean. Sin Download Station no se puede saber: se para."""
@@ -126,9 +131,9 @@ class Limpieza:
         origenes, usados = self._origenes(), self._usados()
         inodos, tamanos = self._biblioteca(origenes)
         salida, self.recientes = [], 0
-        for origen in origenes:
+        for origen in self._sitios():
             for nombre in sorted(os.listdir(origen), key=str.lower):
-                if nombre.startswith((".", "@", "#")) or nombre.endswith(".parcial"):
+                if nombre.startswith((".", "@", "#")) or nombre.endswith(".parcial") or origen in origenes and nombre == COMPARTIENDO:
                     continue
                 try:
                     r = self._ver(os.path.join(origen, nombre), usados, inodos, tamanos)
@@ -142,8 +147,8 @@ class Limpieza:
 
     def borrar(self, rutas: list[str], unicas: bool = False) -> None:
         """Borra lo elegido. Lo que es copia única solo se borra si se pide expresamente."""
-        origenes = self._origenes()
-        if not rutas or any(os.path.dirname(os.path.abspath(r)) not in origenes for r in rutas):
+        sitios = self._sitios()
+        if not rutas or any(os.path.dirname(os.path.abspath(r)) not in sitios or os.path.abspath(r) in sitios for r in rutas):
             raise operaciones.ErrorOperacion("No has elegido nada, o algo no está en Descargas.")
         self.motor.repetidos.lanzar("limpiando", lambda: self._borrar(rutas, unicas))
 
@@ -168,7 +173,10 @@ class Limpieza:
                         if not os.path.samefile(a, b) and not rep.iguales(a, b) and not unicas:
                             raise operaciones.ErrorOperacion("no es idéntico al de la biblioteca; no se ha tocado.")
                     with self.motor._lock:
-                        shutil.rmtree(ruta) if visto["carpeta"] else os.remove(ruta)
+                        if visto["tipo"] in ("unica", "restos"):       # no está en ningún otro sitio: se puede recuperar
+                            visto["libera"] = min(visto["libera"], self.motor.papelera.tirar(ruta, "Descargas"))
+                        else:
+                            shutil.rmtree(ruta) if visto["carpeta"] else os.remove(ruta)
                 except (OSError, operaciones.ErrorOperacion) as e:
                     errores.append(f"{nombre}: {e.strerror if isinstance(e, OSError) else e}")
                     continue

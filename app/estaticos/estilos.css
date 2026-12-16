@@ -366,3 +366,10 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .calidad { display: block; font-weight: 560; }
 .acciones-nombre { flex: none !important; display: grid; gap: 6px; }
 @media (max-width: 600px) { .previa-cab { flex-wrap: wrap; } }
+.volver { border: 0; background: none; color: var(--acento); font: inherit; font-weight: 600; padding: 0 0 10px; cursor: pointer; }
+.barra { position: sticky; bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; align-self: center; max-width: 100%; padding: 10px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--borde); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.barra[hidden] { display: none; }
+.copias select, .barra select { max-width: 100%; width: auto; margin-top: 6px; }
+.copias.fila { gap: 8px; align-items: center; }
+.suelta { align-self: flex-start; margin-left: 29px; }
+.bien { color: var(--verde) !important; }

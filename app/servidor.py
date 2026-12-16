@@ -26,6 +26,8 @@ from .red import ErrorFuente
 from .resembrar import TorrentNoValido
 from .subtitulos import OpenSubtitles, idiomas
 from .tmdb import TMDB
+from .torrents import FORMAS
+from .tracker import Tracker
 
 log = logging.getLogger("web")
 ESTATICOS = os.path.join(os.path.dirname(__file__), "estaticos")
@@ -172,8 +174,15 @@ class App:
         ("POST", r"/api/limpieza/borrar", "limpieza_borrar", True),
         ("GET", r"/api/repetidos", "repetidos", True),
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
+        ("GET", r"/api/archivos", "archivos_resumen", True),
+        ("GET", r"/api/papelera", "papelera", True),
+        ("POST", r"/api/papelera/(restaurar|vaciar)", "papelera_orden", True),
+        ("GET", r"/api/repartir", "repartir", True),
+        ("POST", r"/api/mover", "mover", True),
+        ("POST", r"/api/compartiendo/reintentar", "compartiendo_reintentar", True),
+        ("POST", r"/api/torrents/vincular", "vincular", True),
         ("GET", r"/api/peliculas", "peliculas", True),
-        ("POST", r"/api/peliculas/(analizar|renombrar|quitar|dejar)", "peliculas_orden", True),
+        ("POST", r"/api/peliculas/(analizar|renombrar|quitar|dejar|cotejar|compartir|rastrear|mejorar)", "peliculas_orden", True),
         ("GET", r"/api/copias", "copias", True),
         ("POST", r"/api/copias", "copia_nueva", True),
         ("GET", r"/api/copias/([\w-]+\.zip)", "copia_bajar", True),
@@ -241,7 +250,8 @@ class App:
         return self.resumen()
 
     def ajustes(self, ctx, cuerpo, q):
-        return {**self.config.publicos(), "mediainfo": mediainfo.disponible()}
+        c = self.motor.compartiendo
+        return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso}
 
     @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
@@ -263,7 +273,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -279,8 +289,12 @@ class App:
                 cambios[clave] = str(valor).strip()
             elif clave == "subtitulos_idiomas":
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
-            elif clave in ("ds_dias_minimos", "espacio_minimo"):
-                cambios[clave] = self._entero(valor, 0, 365 if clave == "ds_dias_minimos" else 50)
+            elif clave in ("ds_dias_minimos", "espacio_minimo", "papelera_dias"):
+                cambios[clave] = self._entero(valor, 0, {"ds_dias_minimos": 365, "papelera_dias": 60}.get(clave, 50))
+            elif clave == "enlaces_en":
+                cambios[clave] = "compartiendo" if valor == "compartiendo" else "descargas"
+            elif clave == "tracker_url":
+                cambios[clave] = Tracker(str(valor or ""), "").url
             elif clave == "confianza_minima":
                 cambios[clave] = max(40, min(100, int(valor)))
             elif clave in ("telegram_chat", "ds_url", "ds_usuario", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
@@ -330,6 +344,9 @@ class App:
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
             if servicio == "musicbrainz":
                 return {"mensaje": self.motor.musicbrainz().probar()}
+            if servicio == "tracker":
+                t = Tracker(valor("tracker_url"), valor("tracker_token"))
+                return {"mensaje": t.probar()}
             if servicio == "telegram":
                 avisos.telegram(valor("telegram_token"), valor("telegram_chat"),
                                 "👋 Prueba del <b>Organizador de medios</b>: los avisos llegarán aquí.")
@@ -433,6 +450,16 @@ class App:
                 p.analizar()
             elif orden == "dejar":
                 p.dejar(str(cuerpo.get("clave") or ""))
+            elif orden == "cotejar":
+                p.cotejar()
+            elif orden in ("compartir", "rastrear"):
+                rutas = cuerpo.get("rutas")
+                if not isinstance(rutas, list):
+                    raise ErrorHTTP(400, "No has elegido nada.")
+                rutas = [str(r) for r in rutas][:2000]
+                p.compartir(rutas, str(cuerpo.get("forma") or "auto")) if orden == "compartir" else p.rastrear(rutas)
+            elif orden == "mejorar":
+                return {"nombre": p.bajar_mejor(str(cuerpo.get("ruta") or ""))}
             elif orden == "renombrar":
                 return {"ruta": p.renombrar(str(cuerpo.get("ruta") or ""), self._entero(cuerpo.get("id"), 1, 2 ** 31))}
             else:
@@ -441,6 +468,55 @@ class App:
                     raise ErrorHTTP(400, "Petición no válida.")
                 p.quitar(grupos)
             return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def archivos_resumen(self, ctx, cuerpo, q):
+        """Los números de la portada de Archivos, con lo que ya se sabe: no recorre los discos."""
+        m, e = self.motor, self.motor.peliculas.estado()
+        papelera = m.papelera.lista()
+        return {"hecho": e["hecho"], "fase": m.repetidos.fase, "sin_archivo": (m.torrents.estado or {}).get("sin_archivo"), "sin_torrent": len(e["sin_torrent"]),
+                "repetidas": sum(g["tamano"] * (len(g["copias"]) - 1) for g in m.repetidos.estado()["grupos"]) if m.repetidos.buscado else None,
+                "versiones": sum(c["tamano"] for v in e["versiones"] for c in v["copias"][1:]), "nombres": sum(not n["no_se"] for n in e["nombres"]),
+                "cuatrok": len(e["cuatrok"]), "mejorar": len(e["mejorar"]), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
+                "papelera_dias": m.papelera.dias, "llenos": sum(d["libre"] * 100 < d["total"] * 10 for d in m.espacio.ultimo)}
+
+    def papelera(self, ctx, cuerpo, q):
+        return {"cosas": self.motor.papelera.lista(), "dias": self.motor.papelera.dias}
+
+    def papelera_orden(self, ctx, cuerpo, q, orden):
+        try:
+            if orden == "restaurar":
+                return {"ruta": self.motor.papelera.restaurar(str(cuerpo.get("id") or ""))}
+            ids = cuerpo.get("ids")
+            if not isinstance(ids, list) or not ids:
+                raise ErrorHTTP(400, "No has elegido nada.")
+            return {"liberado": self.motor.papelera.vaciar([str(i) for i in ids])}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def repartir(self, ctx, cuerpo, q):
+        return self.motor.mover.repartir()
+
+    def mover(self, ctx, cuerpo, q):
+        pedidos = cuerpo.get("pedidos")
+        if not isinstance(pedidos, list) or not all(isinstance(p, dict) for p in pedidos):
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            return {"cuantas": self.motor.mover.lanzar(pedidos[:2000])}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def compartiendo_reintentar(self, ctx, cuerpo, q):
+        self.motor.compartiendo.reintentar()
+        return {"ok": True}
+
+    def vincular(self, ctx, cuerpo, q):
+        ids = cuerpo.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            return {"cuantos": self.motor.torrents.vincular_varios([str(i) for i in ids][:500], str(cuerpo.get("forma") or "auto"))}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(409, str(e)) from e
 
@@ -610,8 +686,21 @@ class App:
         origenes = cuerpo.get("origenes")
         if not isinstance(origenes, list) or not all(isinstance(o, str) for o in origenes):
             raise ErrorHTTP(400, "No has marcado ningún archivo.")
+        forma = str(cuerpo.get("forma") or "auto")
+        if forma not in FORMAS:
+            raise ErrorHTTP(400, "Elige cómo vincularlo.")
+        rep = self.motor.repetidos
+
+        def copiar():
+            r = self.motor.reparar_enlaces(origenes, forma, lambda nombre: setattr(rep, "progreso", nombre))
+            rep.resultado = {"hechas": r["hechos"], "liberado": 0, "errores": r["errores"][:20], "texto": f"{r['hechos']} reparados"}
         try:
-            return self.motor.reparar_enlaces(origenes)
+            if forma == "copiar":
+                rep.lanzar("reparando", copiar)       # puede tardar horas
+                return {"en_curso": True}
+            return self.motor.reparar_enlaces(origenes, forma)
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
         except ErrorTarea as e:
             raise ErrorHTTP(409, str(e)) from e
 

@@ -12,12 +12,15 @@ from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtit
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
+from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
 from .copias import Copias
 from .descargas import DownloadStation, Indice
 from .espacio import Espacio
 from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
 from .historial import Historial
+from .mover import Mover
 from .novedades import Novedades
+from .papelera import Papelera
 from .plex import Plex
 from .limpieza import Limpieza
 from .red import ErrorFuente
@@ -25,6 +28,7 @@ from .peliculas import Peliculas
 from .repetidos import Repetidos
 from .tmdb import TMDB
 from .torrents import Vigilante
+from .tracker import Tracker
 
 log = logging.getLogger("motor")
 
@@ -70,6 +74,9 @@ class Motor:
         self.peliculas = Peliculas(self)
         self.espacio = Espacio(self)
         self.copias = Copias(self)
+        self.papelera = Papelera(self)
+        self.mover = Mover(self)
+        self.compartiendo = Compartiendo(self)
 
     # ---- fuentes ---------------------------------------------------------
     def _servicio(self, clase, *claves: str, **extra):
@@ -111,6 +118,9 @@ class Motor:
 
     def download_station(self) -> DownloadStation:
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
+
+    def tracker(self) -> Tracker:
+        return self._servicio(Tracker, "tracker_url", "tracker_token")
 
     def indice_torrents(self) -> tuple[Indice | None, str]:
         """(qué torrent usa cada archivo, error si Download Station no contesta)."""
@@ -175,7 +185,7 @@ class Motor:
         listos, esperando = [], []
         torrents, _ = self.indice_torrents()
         for raiz, dirs, archivos in os.walk(origen):
-            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "@eaDir")
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "@eaDir" and not (raiz == origen and d == COMPARTIENDO))
             hay_incompletos = any(os.path.splitext(a)[1].lower() in EXT_INCOMPLETOS for a in archivos)
             for nombre in sorted(archivos):
                 ruta = os.path.join(raiz, nombre)
@@ -726,8 +736,8 @@ class Motor:
         return enlaces.revisar(list(dict.fromkeys(origenes)), self.historial.con_enlace(), raices_permitidas(),
                                dentro_de_raices)
 
-    def reparar_enlaces(self, origenes: list[str]) -> dict:
-        """Repara solo lo pedido, y solo si sigue siendo un problema."""
+    def reparar_enlaces(self, origenes: list[str], forma: str = "auto", progreso=lambda texto: None) -> dict:
+        """Repara solo lo pedido, y solo si sigue siendo un problema. `forma`: como en `torrents.FORMAS`."""
         if not self._lock.acquire(blocking=False):
             raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
         try:
@@ -735,8 +745,14 @@ class Motor:
             for p in self.revisar_enlaces():
                 if p["origen"] not in pedidos or not p["accion"]:
                     continue
+                progreso(os.path.basename(p["origen"]))
                 try:
-                    modo = enlaces.reparar(p)
+                    if forma == "auto":
+                        modo = enlaces.reparar(p)
+                    else:
+                        self.torrents._vincular(p["origen"], p["destino"], forma, os.path.getsize(p["destino"]))
+                        hechos += 1
+                        continue
                 except operaciones.ErrorOperacion as e:
                     errores.append(f"{os.path.basename(p['origen'])}: {e}")
                     continue
