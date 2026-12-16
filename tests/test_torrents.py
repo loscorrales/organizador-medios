@@ -66,8 +66,8 @@ def ds(entorno, monkeypatch):  # noqa: F811
 
 def test_sesion_dos_pasos_y_caducidad():
     nas = NAS(dos_pasos=True)
-    d = DownloadStation("192.168.1.99:5000", "yo", "secreta", descargar=nas)
-    assert d.url == "http://192.168.1.99:5000"
+    d = DownloadStation("192.168.1.50:5000", "yo", "secreta", descargar=nas)
+    assert d.url == "http://192.168.1.50:5000"
     with pytest.raises(ErrorFuente, match="dos pasos"):
         d.probar()
     assert "Conectado" in d.probar("123456") and d.dispositivo == "D1"
@@ -182,10 +182,10 @@ def test_rescate_no_pisa_una_descarga_a_medias(ds):
 
 
 def test_rutas_del_nas(tmp_path):
-    (tmp_path / "volume5" / "Disco5" / "Descargas").mkdir(parents=True)
-    v5 = str(tmp_path / "volume5")
-    for raices in ([v5], [v5 + "/Disco5"]):
-        assert Vigilante.carpeta_local("Disco5/Descargas", raices) == v5 + "/Disco5/Descargas"
+    (tmp_path / "volume2" / "Datos" / "Descargas").mkdir(parents=True)
+    v5 = str(tmp_path / "volume2")
+    for raices in ([v5], [v5 + "/Datos"]):
+        assert Vigilante.carpeta_local("Datos/Descargas", raices) == v5 + "/Datos/Descargas"
     assert Vigilante.carpeta_local("../etc", [v5]) is None and Vigilante.carpeta_local("Otra", [v5]) is None
 
 
@@ -242,10 +242,10 @@ def test_un_corte_entre_enlazar_y_apuntar(entorno):  # noqa: F811
 
 def test_montaje_con_otro_nombre(tmp_path):
     tabla = tmp_path / "mountinfo"
-    tabla.write_text("1 0 0:1 / / rw - overlay o rw\n2 1 0:2 /@syno/Disco5 /volume5/Disco5 rw - btrfs d rw\n"
-                     "3 1 0:3 /@syno/Disco1 /volume1 rw - btrfs d rw\n4 1 0:4 / /volume4 rw - ext4 d rw\n")
+    tabla.write_text("1 0 0:1 / / rw - overlay o rw\n2 1 0:2 /@syno/Datos /volume2/Datos rw - btrfs d rw\n"
+                     "3 1 0:3 /@syno/Copia /volume1 rw - btrfs d rw\n4 1 0:4 / /volume4 rw - ext4 d rw\n")
     ver = lambda r: operaciones.montaje_coincide(r, str(tabla))  # noqa: E731
-    assert (ver("/volume5/Disco5/a/b"), ver("/volume1/a"), ver("/volume4/a"), ver("/otra")) == (True, False, None, None)
+    assert (ver("/volume2/Datos/a/b"), ver("/volume1/a"), ver("/volume4/a"), ver("/otra")) == (True, False, None, None)
 
 
 def test_no_deja_un_enlace_que_el_nas_no_entenderia(tmp_path, monkeypatch):
@@ -306,7 +306,7 @@ def test_busca_otro_camino_si_el_cortafuegos_corta(monkeypatch, tmp_path):
         if "172.17.0.1:5000" not in url:
             raise ErrorFuente("No se pudo conectar con Download Station.")
         return nas(url, cab, datos)
-    d = DownloadStation("http://192.168.1.99:5000", "yo", "secreta", descargar=red)
+    d = DownloadStation("http://192.168.1.50:5000", "yo", "secreta", descargar=red)
     d.probar()
     assert d.url == "http://172.17.0.1:5000" and not any(p and "172.17" not in u for u, p in vistas)
     fuera = DownloadStation("http://nas.ejemplo.com:5000", "yo", "secreta", descargar=red)
@@ -317,7 +317,7 @@ def test_busca_otro_camino_si_el_cortafuegos_corta(monkeypatch, tmp_path):
 
 def test_no_insiste_con_un_acceso_rechazado():
     nas = NAS(dos_pasos=True)
-    d = DownloadStation("192.168.1.99:5000", "yo", "secreta", descargar=nas)
+    d = DownloadStation("192.168.1.50:5000", "yo", "secreta", descargar=nas)
     for _ in range(5):
         with pytest.raises(ErrorFuente, match="dos pasos"):
             d.torrents(fresco=True)
@@ -328,7 +328,7 @@ def test_no_insiste_con_un_acceso_rechazado():
 
 def test_encuentra_la_pelicula_en_otro_disco(ds):
     base, descargas_, motor, tarea, nas, destino = ds
-    peli = base / "Disco4" / "Cine" / "Heat (1995).mkv"
+    peli = base / "Archivo" / "Cine" / "Heat (1995).mkv"
     peli.parent.mkdir(parents=True)
     with open(peli, "wb") as f:
         f.truncate(GRANDE)

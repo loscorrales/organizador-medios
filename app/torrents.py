@@ -48,7 +48,7 @@ class Vigilante:
     # ---- rutas -----------------------------------------------------------
     @staticmethod
     def carpeta_local(destino: str, raices: list[str]) -> str | None:
-        """Download Station dice «Disco5/Descargas»; aquí es «/volume5/Disco5/Descargas»."""
+        """Download Station dice «Datos/Descargas»; aquí es «/volume2/Datos/Descargas»."""
         destino = destino.strip("/")
         if not destino or ".." in destino.split("/"):
             return None
@@ -308,7 +308,7 @@ class Vigilante:
         return ruta
 
     def _destino_ds(self, carpeta: str) -> str | None:
-        """«/volume5/Disco5/Descargas» → «Disco5/Descargas», como lo escribe Download Station."""
+        """«/volume2/Datos/Descargas» → «Datos/Descargas», como lo escribe Download Station."""
         from .motor import raices_permitidas
         raices = raices_permitidas()
         for t in self.motor.download_station().torrents():

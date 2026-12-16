@@ -41,12 +41,12 @@ def test_entre_discos(tmp_path, monkeypatch):
 
 
 def test_enlace_relativo_aguanta_otro_montaje(tmp_path):
-    origen, destino = crear(tmp_path / "Disco5" / "D" / "a.mkv"), tmp_path / "Disco5" / "P" / "b.mkv"
+    origen, destino = crear(tmp_path / "Datos" / "D" / "a.mkv"), tmp_path / "Datos" / "P" / "b.mkv"
     operaciones.aplicar(str(origen), str(destino), "mover_y_enlazar")
     assert os.readlink(origen) == "../P/b.mkv"
-    os.rename(tmp_path / "Disco5", tmp_path / "otra-ruta")
+    os.rename(tmp_path / "Datos", tmp_path / "otra-ruta")
     assert (tmp_path / "otra-ruta" / "D" / "a.mkv").read_bytes() == b"video"
-    assert operaciones.texto_enlace("/volume5/Disco5/D/a", "/volume1/Disco1/P/a") == "/volume1/Disco1/P/a"
+    assert operaciones.texto_enlace("/volume2/Datos/D/a", "/volume1/Copia/P/a") == "/volume1/Copia/P/a"
 
 
 def test_los_subtitulos_del_torrent_tambien_se_quedan(entorno):  # noqa: F811

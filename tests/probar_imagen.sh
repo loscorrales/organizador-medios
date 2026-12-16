@@ -37,15 +37,15 @@ assert d["codec_video"] in ("x265", "HEVC"), d
 PY
 # Enlaces de verdad: mismo disco (no ocupa el doble) y entre dos discos distintos.
 mkdir -p /tmp/medios/{Descargas,Peliculas} && head -c 300M /dev/urandom > /tmp/medios/Descargas/Dune.2021.1080p.mkv && sudo chown -R 1026:100 /tmp/medios
-docker run --rm -i --user 1026:100 -v /tmp/medios:/volume5/Disco5 --mount type=tmpfs,destination=/volume4,tmpfs-mode=1777 -e RAICES=/volume4,/volume5 \
+docker run --rm -i --user 1026:100 -v /tmp/medios:/volume2/Datos --mount type=tmpfs,destination=/volume4,tmpfs-mode=1777 -e RAICES=/volume4,/volume2 \
   "$imagen" python - <<'PY'
 import hashlib, os
 from app import operaciones as o
-D = "/volume5/Disco5/Descargas/Dune.2021.1080p.mkv"
+D = "/volume2/Datos/Descargas/Dune.2021.1080p.mkv"
 huella = lambda r: hashlib.file_digest(open(r, "rb"), "sha256").hexdigest()
-libre = lambda: os.statvfs("/volume5/Disco5").f_bavail * os.statvfs("/volume5/Disco5").f_frsize // 2**20
+libre = lambda: os.statvfs("/volume2/Datos").f_bavail * os.statvfs("/volume2/Datos").f_frsize // 2**20
 antes, buena, n = libre(), huella(D), os.path.getsize(D)
-P = "/volume5/Disco5/Peliculas/Dune (2021)/Dune (2021).mkv"
+P = "/volume2/Datos/Peliculas/Dune (2021)/Dune (2021).mkv"
 assert o.aplicar(D, P, "enlace_duro") == "enlace_duro"
 assert os.path.samefile(D, P) and antes - libre() < 20 and o.comprobar_descarga(D, n) and huella(D) == buena
 print("Enlace duro: correcto,", antes - libre(), "MB de más")
@@ -54,7 +54,7 @@ assert o.aplicar(D, P, "mover_y_enlazar") == "mover_y_enlazar" and os.path.islin
 print("Acceso directo:", os.readlink(D))
 o.deshacer(D, P, "mover_y_enlazar")
 Q = "/volume4/Dune (2021).mkv"
-assert o.admite_enlace("/volume5/Disco5/Descargas", "/volume4") is False
+assert o.admite_enlace("/volume2/Datos/Descargas", "/volume4") is False
 assert o.aplicar(D, Q, "enlace_duro", "mover_y_enlazar") == "mover_y_enlazar" and os.readlink(D) == Q and huella(D) == buena
 o.deshacer(D, Q, "mover_y_enlazar")
 assert not os.path.islink(D) and huella(D) == buena

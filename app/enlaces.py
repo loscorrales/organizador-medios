@@ -31,7 +31,7 @@ def buscar_objetivo(enlace: str, raices: list[str]) -> str | None:
     """Adónde quería apuntar un acceso directo roto.
 
     Otro contenedor pudo crearlo con los discos montados en otra ruta: FileBot
-    veía «/volume1/Peliculas/…» donde el NAS tiene «/volume5/Disco5/Peliculas/…».
+    veía «/volume1/Peliculas/…» donde el NAS tiene «/volume2/Datos/Peliculas/…».
     Solo se acepta si hay un único archivo posible."""
     partes = os.path.normpath(os.path.join(os.path.dirname(enlace), os.readlink(enlace))).strip("/").split("/")
     bases = set(raices)
