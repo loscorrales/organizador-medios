@@ -60,6 +60,7 @@ def ds(entorno, monkeypatch):  # noqa: F811
     servicio = DownloadStation("nas:5000", "yo", "secreta", descargar=nas)
     servicio.DURACION_LISTA = 0
     motor.download_station = lambda: servicio
+    motor.config.actualizar({"ds_dias_minimos": 0})
     destino = os.path.relpath(descargas, base)
     return base, descargas, motor, tarea, nas, destino
 

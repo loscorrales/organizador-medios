@@ -31,6 +31,10 @@ def _igualar(ruta: str) -> str:
 class Limpieza:
     def __init__(self, motor):
         self.motor = motor
+        self.recientes = 0            # lo que no se ofrece todavía, para contarlo en la web
+
+    def _edad_minima(self) -> int:
+        return max(RECIENTE, int(self.motor.config.get("ds_dias_minimos", 7) or 0) * 86400)
 
     def _origenes(self) -> list[str]:
         from .motor import dentro_de_raices
@@ -95,7 +99,10 @@ class Limpieza:
         libera, grandes, pares, tipos = 0, 0, {}, set()
         for a in archivos:
             st = os.lstat(a)
-            if time.time() - max(st.st_mtime, st.st_ctime) < RECIENTE and not os.path.islink(a) and st.st_nlink == 1:
+            edad = time.time() - max(st.st_mtime, st.st_ctime)
+            suelto = not os.path.islink(a) and st.st_nlink == 1
+            if edad < (self._edad_minima() if suelto or self._edad_minima() > RECIENTE else 0) and os.path.exists(a):
+                self.recientes += 1       # quizá el tracker aún te pide compartirlo
                 return None
             if os.path.islink(a):
                 tipos.add("enlace")
@@ -118,7 +125,7 @@ class Limpieza:
     def revisar(self) -> list[dict]:
         origenes, usados = self._origenes(), self._usados()
         inodos, tamanos = self._biblioteca(origenes)
-        salida = []
+        salida, self.recientes = [], 0
         for origen in origenes:
             for nombre in sorted(os.listdir(origen), key=str.lower):
                 if nombre.startswith((".", "@", "#")) or nombre.endswith(".parcial"):

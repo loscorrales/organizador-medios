@@ -17,11 +17,13 @@ Download Station.
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
-| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, limpia Descargas y quita vídeos repetidos |
+| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, limpia Descargas, quita vídeos repetidos, elige entre versiones y corrige películas mal identificadas |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
+| **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
+| **Copias** | Guarda cada semana ajustes, tareas e historial, y los restaura con un botón |
 | **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio |
 
 Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
@@ -90,6 +92,31 @@ docker compose pull && docker compose up -d
 
 En Portainer: *Stack → Editor → Update the stack*, con *Re-pull image*. Los
 ajustes y el historial se conservan en el volumen `organizador-config`.
+
+#### Elegir versión y volver atrás
+
+| Etiqueta | Qué instala |
+|---|---|
+| `latest` | La última versión |
+| `2.10` | La última de la serie 2.10: solo correcciones |
+| `2.10.0` | Esa versión exacta |
+
+Si una actualización falla, cambia `latest` por la versión anterior en la línea
+`image:` y actualiza el stack. Las versiones anteriores a la 2.10 no tienen número:
+se usan por su código, por ejemplo `sha-eb23721` (2.9.2). Las imágenes con número
+se reconstruyen con los parches del sistema base mientras son la versión actual.
+
+Si usas Watchtower, una etiqueta fija evita que cambie de versión por su cuenta.
+
+### Copias de seguridad
+
+En **Ajustes → Copias de seguridad**. Se guarda una por semana en `/config/copias`
+y se conservan las 8 últimas. También puedes hacer una al momento, descargarla o
+restaurar un archivo en otra instalación.
+
+Incluyen ajustes, tareas e historial, no las películas. Al restaurar se guarda
+antes lo que hay, y la contraseña de la web no cambia. **Contienen las claves de
+tus servicios**: guárdalas en un sitio seguro.
 
 ## Cómo se protege el seeding
 
@@ -220,7 +247,7 @@ El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 Reúne la gestión de ficheros. Nada se borra sin confirmarlo, y **los borrados son
 definitivos**: no pasan por la papelera.
 
-<img src="docs/archivos.png" alt="Limpiar Descargas" width="320">
+<img src="docs/archivos.png" alt="Sin archivo" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
 
 ### Sin archivo
 
@@ -266,11 +293,14 @@ Muestra lo que ningún torrent de Download Station utiliza:
 | Restos (`.nfo`, `.txt`, imágenes, subtítulos sueltos) | Sí |
 | **Única copia**: no está en ningún otro sitio | No |
 
-No se ofrece lo que usa un torrent en cualquier estado, lo añadido en las últimas
-24 horas ni lo que ocupa exactamente lo que le falta a un torrent. Antes de borrar
+No se ofrece lo que usa un torrent en cualquier estado, lo añadido dentro del
+[tiempo mínimo del tracker](#tiempo-mínimo-del-tracker) (24 horas si lo desactivas)
+ni lo que ocupa exactamente lo que le falta a un torrent. Antes de borrar
 se repite la comprobación y las copias se comparan enteras. Solo se ven los
 torrents de la cuenta de DSM conectada: si otra persona usa la misma carpeta de
 Descargas, revisa la lista.
+
+Arriba aparece el espacio libre de cada disco y lo que falta por bajar.
 
 ### Repetidas
 
@@ -278,6 +308,38 @@ Encuentra vídeos idénticos en todos los discos. Eliges cuál se queda y las de
 se comparan **enteras**, de principio a fin, antes de quitarlas. Los enlaces duros
 no cuentan como repetidos. Los torrents que usaban la copia eliminada pasan a usar
 la que queda. El trabajo sigue aunque cierres la web.
+
+### Versiones
+
+Películas que tienes más de una vez con distinta calidad. Pulsa **Analizar mis
+películas**: la primera vez tarda, porque lee cada archivo; después solo mira los
+nuevos. Necesita la clave de TMDB.
+
+Sale marcada la mejor según idioma, resolución, HDR y tamaño, y puedes elegir otra.
+«Dejar todas» la quita de la lista, por ejemplo si guardas aparte la versión 4K. Si
+las copias duran distinto, lo avisa: puede ser otro montaje.
+
+Al quitar una versión:
+
+| Cómo la usa el torrent | Qué pasa |
+|---|---|
+| No la usa ninguno | Se borra y se libera el espacio |
+| Enlace duro | Se borra de la biblioteca; la de Descargas sigue compartiendo |
+| Acceso directo, mismo disco | El archivo pasa a Descargas y sigue compartiendo |
+| Acceso directo, otro disco | No se toca |
+
+### Nombres
+
+Películas que quizá tienen el nombre de otra. Se comparan la duración real con la de
+TMDB y el título actual con el de la descarga. Se admiten los márgenes habituales
+(créditos, versiones a 25 fotogramas).
+
+- **Corregir** propone la película correcta o te deja buscarla. Renombra el archivo
+  y sus subtítulos, y los accesos directos de Descargas pasan a apuntar al nombre
+  nuevo: el torrent no se interrumpe.
+- **Está bien** la descarta, por ejemplo si es una versión extendida.
+
+Nada se renombra solo.
 
 ### Enlaces
 
@@ -293,6 +355,21 @@ Revisa los accesos directos rotos o perdidos de Descargas y los repara.
 
 La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
 «Deshacer» se niega si en Descargas no queda el archivo completo.
+
+### Tiempo mínimo del tracker
+
+Muchos trackers privados exigen compartir cada torrent un número de días. Indícalo en
+**Ajustes → Download Station** (7 por defecto; 0 lo desactiva). Hasta cumplirlo, la
+aplicación no te deja quitar el torrent ni ofrece limpiar lo reciente de Descargas.
+
+El tiempo es el que cuenta Download Station. No afecta a los torrents que el tracker
+ya ha borrado.
+
+### Aviso de espacio
+
+Cada 10 minutos se comprueba cada disco. Avisa en Inicio y por Telegram, una vez,
+cuando queda menos del 5 % o cuando **lo que falta por bajar no cabe** en el disco de
+destino. El porcentaje se cambia en **Ajustes → Avisos**. Solo avisa: no pausa nada.
 
 ### Conexión con Download Station
 

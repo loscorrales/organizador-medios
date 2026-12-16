@@ -52,6 +52,13 @@ class ErrorHTTP(Exception):
         self.codigo = codigo
 
 
+class Descarga:
+    """Respuesta que el navegador guarda como archivo."""
+
+    def __init__(self, nombre: str, contenido: bytes):
+        self.nombre, self.contenido = nombre, contenido
+
+
 class App:
     def __init__(self, config: Configuracion, historial: Historial, motor: Motor,
                  registro: RegistroEnMemoria | None = None):
@@ -99,7 +106,8 @@ class App:
         return {"tareas": tareas, "en_curso": self.motor.en_curso, "raices": raices_permitidas(),
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if self.motor.download_station().configurado else None,
-                "avisos": self._avisos_configuracion()}
+                "avisos": self._avisos_configuracion(),
+                "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"]]}
 
     @staticmethod
     def _con_espacio(lista: list[dict]) -> list[dict]:
@@ -164,6 +172,12 @@ class App:
         ("POST", r"/api/limpieza/borrar", "limpieza_borrar", True),
         ("GET", r"/api/repetidos", "repetidos", True),
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
+        ("GET", r"/api/peliculas", "peliculas", True),
+        ("POST", r"/api/peliculas/(analizar|renombrar|quitar|dejar)", "peliculas_orden", True),
+        ("GET", r"/api/copias", "copias", True),
+        ("POST", r"/api/copias", "copia_nueva", True),
+        ("GET", r"/api/copias/([\w-]+\.zip)", "copia_bajar", True),
+        ("POST", r"/api/copias/restaurar", "copia_restaurar", True),
         ("POST", r"/api/torrents/rescatar", "rescatar", True),
         ("POST", r"/api/torrents/rescatar-todos", "rescatar_todos", True),
         ("POST", r"/api/torrents/recargar", "recargar", True),
@@ -229,6 +243,13 @@ class App:
     def ajustes(self, ctx, cuerpo, q):
         return {**self.config.publicos(), "mediainfo": mediainfo.disponible()}
 
+    @staticmethod
+    def _entero(valor, minimo: int, maximo: int) -> int:
+        try:
+            return max(minimo, min(maximo, int(valor or 0)))
+        except (TypeError, ValueError) as e:
+            raise ErrorHTTP(400, "Escribe un número.") from e
+
     def guardar_ajustes(self, ctx, cuerpo, q):
         cambios = {}
         for clave, valor in cuerpo.items():
@@ -258,6 +279,8 @@ class App:
                 cambios[clave] = str(valor).strip()
             elif clave == "subtitulos_idiomas":
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
+            elif clave in ("ds_dias_minimos", "espacio_minimo"):
+                cambios[clave] = self._entero(valor, 0, 365 if clave == "ds_dias_minimos" else 50)
             elif clave == "confianza_minima":
                 cambios[clave] = max(40, min(100, int(valor)))
             elif clave in ("telegram_chat", "ds_url", "ds_usuario", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
@@ -318,6 +341,7 @@ class App:
                 # Lo que funciona se guarda: el código de dos pasos solo vale una vez.
                 self.config.actualizar({"ds_url": ds.url, "ds_usuario": ds.usuario, "ds_contrasena": ds.contrasena,
                                         "ds_dispositivo": ds.dispositivo, "ds_sin_verificar": bool(cuerpo.get("ds_sin_verificar")),
+                                        "ds_dias_minimos": self._entero(cuerpo.get("ds_dias_minimos", self.config.get("ds_dias_minimos")), 0, 365),
                                         "ds_recargar_solo": bool(cuerpo.get("ds_recargar_solo", True))})
                 return {"mensaje": mensaje}
             if servicio != "plex":
@@ -365,7 +389,9 @@ class App:
 
     def limpieza(self, ctx, cuerpo, q):
         try:
-            return {"sobran": [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]}
+            sobran = [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]
+            return {"sobran": sobran, "recientes": self.motor.limpieza.recientes, "dias": self.config.get("ds_dias_minimos", 7),
+                    "discos": self.motor.espacio.discos()}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
 
@@ -396,6 +422,60 @@ class App:
             return self.motor.repetidos.estado()
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(409, str(e)) from e
+
+    def peliculas(self, ctx, cuerpo, q):
+        return self.motor.peliculas.estado()
+
+    def peliculas_orden(self, ctx, cuerpo, q, orden):
+        p = self.motor.peliculas
+        try:
+            if orden == "analizar":
+                p.analizar()
+            elif orden == "dejar":
+                p.dejar(str(cuerpo.get("clave") or ""))
+            elif orden == "renombrar":
+                return {"ruta": p.renombrar(str(cuerpo.get("ruta") or ""), self._entero(cuerpo.get("id"), 1, 2 ** 31))}
+            else:
+                grupos = cuerpo.get("grupos")
+                if not isinstance(grupos, list) or not all(isinstance(g, dict) for g in grupos):
+                    raise ErrorHTTP(400, "Petición no válida.")
+                p.quitar(grupos)
+            return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def copias(self, ctx, cuerpo, q):
+        return {"copias": self.motor.copias.lista()}
+
+    def copia_nueva(self, ctx, cuerpo, q):
+        try:
+            self.motor.copias.crear()
+        except OSError as e:
+            raise ErrorHTTP(500, f"No se pudo guardar la copia: {e.strerror}.") from e
+        return self.copias(ctx, cuerpo, q)
+
+    def _leer_copia(self, nombre: str) -> bytes:
+        try:
+            with open(self.motor.copias.ruta(nombre), "rb") as f:
+                return f.read()
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(404, str(e)) from e
+
+    def copia_bajar(self, ctx, cuerpo, q, nombre):
+        return Descarga(f"organizador_{nombre}", self._leer_copia(nombre))
+
+    def copia_restaurar(self, ctx, cuerpo, q):
+        if cuerpo.get("nombre"):
+            contenido = self._leer_copia(str(cuerpo["nombre"]))
+        else:
+            try:
+                contenido = base64.b64decode(str(cuerpo.get("archivo") or ""), validate=True)
+            except ValueError as e:
+                raise ErrorHTTP(400, "No se pudo leer el archivo.") from e
+        try:
+            return {"anterior": self.motor.copias.restaurar(contenido)}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
 
     def rescatar(self, ctx, cuerpo, q):
         elegidos = cuerpo.get("elegidos") or {}
@@ -665,6 +745,9 @@ def crear_manejador(app: App):
                                                f"Max-Age={acceso.DURACION_SESION}")
                     if ctx.get("borrar_sesion"):
                         extra["Set-Cookie"] = "sesion=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+                    if isinstance(respuesta, Descarga):
+                        return self._enviar(200, respuesta.contenido, "application/zip", {
+                            "Content-Disposition": f'attachment; filename="{respuesta.nombre}"', "Cache-Control": "no-store"})
                     return self._json(200, respuesta, extra)
                 except ErrorHTTP as e:
                     # Si queda cuerpo sin leer, se confundiría con la siguiente petición.

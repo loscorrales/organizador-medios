@@ -131,6 +131,34 @@ class Historial:
                        titulo=os.path.splitext(os.path.basename(destino))[0], tamano=tamano, estado="reparado",
                        mensaje="Enlace de Descargas reparado.")
 
+    def descargado_como(self) -> dict[str, str]:
+        """{archivo de la biblioteca: ruta que tenía en Descargas}."""
+        return {op["destino"]: op["origen"] for op in self._filas(
+            "SELECT origen, destino FROM operaciones WHERE estado IN ('hecho','reparado') AND destino IS NOT NULL ORDER BY id")}
+
+    def copiar_a(self, ruta: str) -> None:
+        copia = sqlite3.connect(ruta)
+        try:
+            with self._lock:
+                self._con.backup(copia)
+        finally:
+            copia.close()
+
+    def restaurar_de(self, ruta: str) -> None:
+        """Sustituye todo el contenido, solo si la copia está sana."""
+        copia = sqlite3.connect(ruta)
+        try:
+            if copia.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("estropeado")
+            copia.execute("SELECT id, origen, destino, estado, extras FROM operaciones LIMIT 1")
+            copia.execute("SELECT id, tarea_id, inicio FROM ejecuciones LIMIT 1")
+            with self._lock:
+                copia.backup(self._con)
+                self._con.executescript(ESQUEMA)
+                self._con.commit()
+        finally:
+            copia.close()
+
     def cambiar_destino(self, antes: str, ahora: str) -> None:
         self._ejecutar("UPDATE operaciones SET destino=? WHERE destino=?", (ahora, antes))
 

@@ -59,12 +59,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: version
+        run: |
+          v=$(sed -n 's/.*__version__ = "\([0-9.]*\)".*/\1/p' app/__init__.py)
+          echo "completa=$v" >> "$GITHUB_OUTPUT"
+          echo "corta=${v%.*}" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.version.outputs.completa }},enable={{is_default_branch}}
+            type=raw,value=${{ steps.version.outputs.corta }},enable={{is_default_branch}}
             type=ref,event=tag
             type=sha,format=short
       - name: Publicar
