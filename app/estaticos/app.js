@@ -30,14 +30,14 @@ const icono = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 
 const MODOS = {
   mover: { nombre: "Mover", icono: "mover", texto: "Quita los archivos de Descargas y los coloca en la biblioteca. Los torrents dejan de compartirse." },
-  mover_y_enlazar: { nombre: "Mover y dejar acceso directo", icono: "mover", texto: "Como FileBot ahora: el archivo va a la biblioteca y en Descargas queda un acceso directo para que el torrent siga compartiendo." },
-  enlace_duro: { nombre: "Enlace duro", icono: "enlace", texto: "El mismo archivo aparece en los dos sitios sin ocupar el doble y el torrent sigue compartiendo. Solo funciona dentro del mismo disco.", chip: "recomendado si compartes" },
+  mover_y_enlazar: { nombre: "Mover y dejar acceso directo", icono: "mover", texto: "Como FileBot: el archivo va a la biblioteca y en Descargas queda un acceso directo. Es más delicado: si luego mueves o renombras la película, el torrent deja de compartirse." },
+  enlace_duro: { nombre: "Enlace duro", icono: "enlace", texto: "El mismo archivo aparece en los dos sitios sin ocupar el doble. Download Station ve un archivo normal y sigue compartiendo. Solo funciona dentro del mismo disco.", chip: "recomendado si compartes" },
   copiar: { nombre: "Copiar", icono: "copiar", texto: "Deja el original y hace una copia en la biblioteca. Ocupa el doble de espacio." },
   enlace_simbolico: { nombre: "Acceso directo en la biblioteca", icono: "enlace", texto: "La biblioteca apunta a Descargas. Si borras la descarga, desaparece de Plex." },
 };
 const ESTADOS = {
   listo: ["verde", "Listo"], revisar: ["ambar", "Revisar"], existe: ["gris", "Ya existe"],
-  error: ["rojo", "Error"], sin_destino: ["gris", "Sin destino"], hecho: ["verde", "Hecho"], deshecho: ["gris", "Deshecho"],
+  error: ["rojo", "Error"], sin_destino: ["gris", "Sin destino"], hecho: ["verde", "Hecho"], reparado: ["azul", "Reparado"], deshecho: ["gris", "Deshecho"],
 };
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
@@ -271,7 +271,7 @@ function editarTarea(t) {
   const nueva = !t;
   t = structuredClone(t || {
     nombre: "Descargas", activa: true, origen: "", destino_peliculas: "", destino_peliculas_4k: "", destino_series: "", destino_anime: "", destino_musica: "", solo_anime: false, descargar_subtitulos: false,
-    modo: "mover", copiar_si_falla: true, programacion: { tipo: "intervalo", hora: "03:00", cada: 15, unidad: "minutos", dias: [] },
+    modo: "enlace_duro", si_no_enlace: "mover_y_enlazar", programacion: { tipo: "intervalo", hora: "03:00", cada: 15, unidad: "minutos", dias: [] },
     espera_minutos: 10, tamano_minimo_mb: 50, solo_seguros: true, si_existe: "saltar", limpiar_restos: true, notificar: true, actualizar_plex: true,
   });
   const p = t.programacion;
@@ -301,7 +301,9 @@ function editarTarea(t) {
         <div class="opciones">${Object.entries(MODOS).map(([id, mo]) => `<label class="opcion ${t.modo === id ? "elegida" : ""}">
           <input type="radio" name="modo" value="${id}" ${t.modo === id ? "checked" : ""}>
           <div><b>${esc(mo.nombre)}${mo.chip ? `<span class="chip azul">${esc(mo.chip)}</span>` : ""}</b><span>${esc(mo.texto)}</span></div></label>`).join("")}</div>
-        <div id="extra-enlace">${interruptor("copiar_si_falla", "Si el enlace duro no es posible, copiar", "Pasa cuando origen y destino están en discos distintos.")}</div>
+        <div id="extra-enlace"><label class="campo">Si el enlace duro no es posible<select name="si_no_enlace">
+          ${[["mover_y_enlazar", "Mover y dejar acceso directo"], ["copiar", "Copiar (ocupa el doble)"], ["error", "No hacer nada y avisar"]].map(([v, n]) => `<option value="${v}" ${t.si_no_enlace === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+          <span class="ayuda">Pasa cuando Descargas y la biblioteca están en discos o carpetas compartidas distintas.</span></label></div>
         <div id="extra-mover">${interruptor("limpiar_restos", "Borrar los restos de la descarga", "Archivos .nfo, .txt, imágenes y muestras que quedan en la carpeta, y la carpeta si queda vacía.")}</div>
       </div>
       <div class="seccion-form"><h3><span class="paso">4</span>¿Cuándo?</h3>
@@ -353,7 +355,7 @@ function editarTarea(t) {
       destino_peliculas: form.destino_peliculas.value.trim(), destino_peliculas_4k: form.destino_peliculas_4k.value.trim(),
       destino_series: form.destino_series.value.trim(), destino_anime: form.destino_anime.value.trim(),
       destino_musica: form.destino_musica.value.trim(), solo_anime: form.solo_anime.checked,
-      descargar_subtitulos: form.descargar_subtitulos.checked, modo: form.modo.value, copiar_si_falla: form.copiar_si_falla.checked,
+      descargar_subtitulos: form.descargar_subtitulos.checked, modo: form.modo.value, si_no_enlace: form.si_no_enlace.value,
       limpiar_restos: form.limpiar_restos.checked, solo_seguros: form.solo_seguros.checked, si_existe: form.si_existe.value,
       notificar: form.notificar.checked, actualizar_plex: form.actualizar_plex.checked,
       espera_minutos: +form.espera_minutos.value || 0, tamano_minimo_mb: +form.tamano_minimo_mb.value || 0,
@@ -580,13 +582,48 @@ async function vistaHistorial(texto = "") {
   try { datos = await api("GET", "/api/historial?texto=" + encodeURIComponent(texto)); } catch { return; }
   if (estado.vista !== "historial") return;
   v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Todo lo que se ha ordenado. Puedes deshacer cualquier movimiento.</p></div>
-      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div>
+      <div class="fila"><button class="boton" id="revisar-enlaces">${icono("enlace")}Revisar torrents</button>
+      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>
     <div class="tarjeta">${datos.operaciones.length ? `<div class="lista">${datos.operaciones.map(filaOperacion).join("")}</div>`
       : `<div class="vacio">${icono("historial")}<p>${texto ? "Nada coincide con la búsqueda." : "Aún no hay movimientos."}</p></div>`}</div>`;
   let espera;
   const caja = $("#buscar-h");
   caja.oninput = () => { clearTimeout(espera); espera = setTimeout(() => vistaHistorial(caja.value).then(() => { const n = $("#buscar-h"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
   activarDeshacer(v, () => vistaHistorial(texto));
+  $("#revisar-enlaces").onclick = revisarEnlaces;
+}
+
+async function revisarEnlaces() {
+  const m = abrirModal(`<header><div><h2>Revisar torrents</h2><p class="suave">Comprueba que cada archivo sigue en Descargas, para que Download Station pueda compartirlo.</p></div>
+    <button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header><div class="cuerpo pila" id="enlaces"><p class="suave">Revisando…</p></div>
+    <footer><button class="boton" data-cerrar>Cerrar</button><button class="boton primario" id="reparar" disabled>Reparar</button></footer>`, "");
+  $$("[data-cerrar]", m).forEach((b) => (b.onclick = cerrarModal));
+  const caja = $("#enlaces", m), boton = $("#reparar", m);
+  const NOMBRES = { roto: ["rojo", "Enlace roto"], falta: ["ambar", "No está en Descargas"], acceso_directo: ["gris", "Acceso directo"] };
+  const ACCIONES = { enlace_duro: "Se pondrá un enlace duro a", acceso_directo: "Se pondrá un acceso directo a" };
+  let problemas;
+  try { problemas = (await api("GET", "/api/enlaces")).problemas; }
+  catch (e) { caja.innerHTML = `<p class="motivo">${esc(e.message)}</p>`; return; }
+  if (!problemas.length) { caja.innerHTML = `<p>Todo en orden: no hay enlaces rotos ni accesos directos que convenga cambiar.</p>`; return; }
+  const cuenta = (e) => problemas.filter((p) => p.estado === e).length;
+  caja.innerHTML = `<p class="suave">${cuenta("roto")} rotos · ${cuenta("falta")} que no están · ${cuenta("acceso_directo")} accesos directos que pueden pasar a enlace duro.
+      No se mueve ni se borra ningún vídeo. Los que no están salen sin marcar por si los quitaste tú.</p>
+    <div class="lista">${problemas.map((p, i) => `<label class="elemento enlace-fila"><input type="checkbox" data-i="${i}" ${p.accion && p.estado !== "falta" ? "checked" : ""} ${p.accion ? "" : "disabled"}>
+      <div><b>${esc(p.origen)}</b><div class="suave">${p.accion ? `${ACCIONES[p.accion]} ${esc(p.destino)}` : esc(p.motivo)}</div></div>
+      <span class="chip ${NOMBRES[p.estado][0]}">${NOMBRES[p.estado][1]}</span></label>`).join("")}</div>`;
+  const marcados = () => $$("[data-i]:checked", caja).map((c) => problemas[+c.dataset.i].origen);
+  const contar = () => { const n = marcados().length; boton.disabled = !n; boton.textContent = n ? `Reparar ${n}` : "Reparar"; };
+  caja.onchange = contar; contar();
+  boton.onclick = async () => {
+    const origenes = marcados();
+    boton.disabled = true; boton.textContent = "Reparando…";
+    try {
+      const r = await api("POST", "/api/enlaces/reparar", { origenes });
+      caja.innerHTML = `<p><b>${r.hechos} reparado${r.hechos === 1 ? "" : "s"}.</b></p>${r.errores.map((e) => `<p class="motivo">${esc(e)}</p>`).join("")}
+        <p class="suave">Ahora, en Download Station, selecciona los torrents parados o con error y pulsa «Reanudar». Comprobará los archivos y volverá a compartir.</p>`;
+      boton.remove(); vistaHistorial();
+    } catch (e) { aviso(e.message, true); contar(); }
+  };
 }
 
 /* ---------- nombres ---------- */

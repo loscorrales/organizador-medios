@@ -8,7 +8,7 @@ import os
 import threading
 import time
 
-from . import avisos, formatos, mediainfo, musica, nombres, operaciones, subtitulos
+from . import avisos, enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
@@ -490,18 +490,20 @@ class Motor:
                         continue
                 lados = operaciones.acompanantes(item["origen"])
                 tamano = os.path.getsize(item["origen"])
-                modo_real = operaciones.aplicar(item["origen"], destino, modo, tarea.get("copiar_si_falla", False))
+                modo_real = operaciones.aplicar(item["origen"], destino, modo, tarea.get("si_no_enlace", "error"))
                 hechos_subs = []
                 for sub in lados:
                     destino_sub = operaciones.destino_acompanante(sub, item["origen"], destino)
                     try:
-                        operaciones.aplicar(sub, destino_sub, modo_real if modo_real != "mover_y_enlazar" else "mover",
-                                            True)
-                        hechos_subs.append([sub, destino_sub])
+                        # También forman parte del torrent: se tratan igual que el vídeo.
+                        hechos_subs.append([sub, destino_sub, operaciones.aplicar(sub, destino_sub, modo_real, "copiar")])
                     except operaciones.ErrorOperacion as e:
                         log.warning("Subtítulo %s: %s", sub, e)
                 info = Analisis(**item["analisis"])
-                mensajes = ["Copiado porque el enlace duro no era posible."] if modo_real != modo else []
+                mensajes = []
+                if modo_real != modo:
+                    mensajes.append("El enlace duro no era posible: " + (
+                        "copiado." if modo_real == "copiar" else "movido, con acceso directo en Descargas."))
                 bajados = []
                 if tarea.get("descargar_subtitulos") and info.tipo != "musica":
                     bajados, avisos_sub = self.bajar_subtitulos(destino, info, item.get("coincidencia") or {})
@@ -609,6 +611,33 @@ class Motor:
                             {"revisar": revisar, "revisar_nuevos": nuevos, "existen": existen,
                              "esperando": len(previa["esperando"])})
 
+    # ---- seguir compartiendo ---------------------------------------------
+    def revisar_enlaces(self) -> list[dict]:
+        origenes = [t["origen"] for t in self.config.tareas() if os.path.isdir(t["origen"]) and dentro_de_raices(t["origen"])]
+        return enlaces.revisar(list(dict.fromkeys(origenes)), self.historial.con_enlace(), raices_permitidas(),
+                               dentro_de_raices)
+
+    def reparar_enlaces(self, origenes: list[str]) -> dict:
+        """Repara solo lo pedido, y solo si sigue siendo un problema."""
+        if not self._lock.acquire(blocking=False):
+            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
+        try:
+            pedidos, hechos, errores = set(origenes), 0, []
+            for p in self.revisar_enlaces():
+                if p["origen"] not in pedidos or not p["accion"]:
+                    continue
+                try:
+                    modo = enlaces.reparar(p)
+                except operaciones.ErrorOperacion as e:
+                    errores.append(f"{os.path.basename(p['origen'])}: {e}")
+                    continue
+                self.historial.enlace_reparado(p["origen"], p["destino"], modo, os.path.getsize(p["destino"]))
+                log.info("Enlace reparado: %s → %s (%s)", p["origen"], p["destino"], modo)
+                hechos += 1
+            return {"hechos": hechos, "errores": errores}
+        finally:
+            self._lock.release()
+
     def deshacer(self, id_operacion: int) -> dict:
         op = self.historial.operacion(id_operacion)
         if not op:
@@ -617,8 +646,9 @@ class Motor:
             raise operaciones.ErrorOperacion("Esta operación no se puede deshacer.")
         extras = op.get("extras") or {}
         operaciones.deshacer(op["origen"], op["destino"], op["modo"], extras.get("base"))
-        for origen_sub, destino_sub in extras.get("subtitulos", []):
-            modo_sub = "mover" if op["modo"] == "mover_y_enlazar" else op["modo"]
+        for origen_sub, destino_sub, *resto in extras.get("subtitulos", []):
+            # Hasta la versión 2.0 no se guardaba el modo y se movían sin enlace.
+            modo_sub = resto[0] if resto else "mover" if op["modo"] == "mover_y_enlazar" else op["modo"]
             try:
                 operaciones.deshacer(origen_sub, destino_sub, modo_sub, extras.get("base"))
             except operaciones.ErrorOperacion as e:

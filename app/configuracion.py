@@ -67,7 +67,7 @@ TAREA_INICIAL = {
     "solo_anime": False,         # todo lo que hay en el origen es anime
     "descargar_subtitulos": False,
     "modo": "mover",
-    "copiar_si_falla": False,
+    "si_no_enlace": "error",     # enlace duro imposible: «error», «copiar» o «mover_y_enlazar»
     "programacion": {"tipo": "manual", "hora": "03:00", "cada": 15, "unidad": "minutos", "dias": []},
     "espera_minutos": 10,
     "tamano_minimo_mb": 50,
@@ -107,7 +107,10 @@ class Configuracion:
     def _completar_tarea(tarea: dict) -> dict:
         completa = copy.deepcopy(TAREA_INICIAL)
         programacion = {**completa["programacion"], **(tarea.get("programacion") or {})}
+        if "si_no_enlace" not in tarea and tarea.get("copiar_si_falla"):  # versión 2.0
+            completa["si_no_enlace"] = "copiar"
         completa.update(tarea)
+        completa.pop("copiar_si_falla", None)
         completa["programacion"] = programacion
         completa.setdefault("id", uuid.uuid4().hex[:10])
         completa.setdefault("creada", time.time())
@@ -155,7 +158,7 @@ class Configuracion:
 
     def guardar_tarea(self, tarea: dict) -> dict:
         with self._lock:
-            tarea = self._completar_tarea({k: v for k, v in tarea.items() if k in TAREA_INICIAL or k in ("id", "creada")})
+            tarea = self._completar_tarea({k: v for k, v in tarea.items() if k in TAREA_INICIAL or k in ("id", "creada", "copiar_si_falla")})
             lista = self._datos["tareas"]
             for i, t in enumerate(lista):
                 if t["id"] == tarea["id"]:

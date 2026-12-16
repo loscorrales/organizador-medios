@@ -275,3 +275,6 @@ summary { cursor: pointer; }
 .servicio > summary .chip { margin-left: 10px; }
 .servicio > .pila { margin-top: 14px; }
 .con-boton { align-items: center; }
+
+.enlace-fila { cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; }
+.enlace-fila b, .enlace-fila .suave { overflow-wrap: anywhere; font-size: 13.5px; }

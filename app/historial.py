@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS operaciones (
     tipo TEXT,
     titulo TEXT,
     tamano INTEGER,
-    estado TEXT NOT NULL,          -- hecho | deshecho | error
+    estado TEXT NOT NULL,          -- hecho | deshecho | error | reparado
     mensaje TEXT,
     extras TEXT,                   -- JSON: subtítulos, carpeta base…
     deshecho_en REAL
@@ -76,9 +76,29 @@ class Historial:
         """Evita repetir un archivo que sigue en Descargas (enlace duro, copia…)."""
         with self._lock:
             fila = self._con.execute(
-                "SELECT 1 FROM operaciones WHERE origen=? AND tamano=? AND estado='hecho' LIMIT 1",
+                "SELECT 1 FROM operaciones WHERE origen=? AND tamano=? AND estado IN ('hecho','reparado') LIMIT 1",
                 (origen, tamano)).fetchone()
         return fila is not None
+
+    def con_enlace(self) -> list[dict]:
+        """Lo que se movió dejando un acceso directo en Descargas."""
+        return self._filas("SELECT * FROM operaciones WHERE estado IN ('hecho','reparado') AND modo='mover_y_enlazar'")
+
+    def enlace_reparado(self, origen: str, destino: str, modo: str, tamano: int) -> None:
+        """Actualiza el movimiento original; si era de otro programa (FileBot), lo apunta
+        para no volver a ordenar ese archivo."""
+        for op in self.con_enlace():
+            if op["origen"] == origen:
+                self._ejecutar("UPDATE operaciones SET modo=? WHERE id=?", (modo, op["id"]))
+                return
+            subs = (op.get("extras") or {}).get("subtitulos", [])
+            if any(s[0] == origen for s in subs):
+                op["extras"]["subtitulos"] = [[s[0], s[1], modo] if s[0] == origen else s for s in subs]
+                self.guardar_extras(op["id"], op["extras"])
+                return
+        self.registrar(tarea=None, origen=origen, destino=destino, modo=modo, tipo=None,
+                       titulo=os.path.splitext(os.path.basename(destino))[0], tamano=tamano, estado="reparado",
+                       mensaje="Enlace de Descargas reparado.")
 
     def operacion(self, id_: int) -> dict | None:
         filas = self._filas("SELECT * FROM operaciones WHERE id=?", (id_,))
