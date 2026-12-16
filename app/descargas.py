@@ -13,6 +13,7 @@ import ssl
 import threading
 import time
 import urllib.parse
+import uuid
 
 from .red import ClienteJSON, ErrorFuente, pedir
 
@@ -94,7 +95,7 @@ class DownloadStation(ClienteJSON):
     def _ruta(self, api: str) -> str:
         if not self._rutas:
             r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
-                             query="SYNO.API.Auth,SYNO.DownloadStation.Task")
+                             query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task")
             self._rutas = r.get("data") or {}
         ruta = (self._rutas.get(api) or {}).get("path")
         if not ruta:
@@ -147,6 +148,36 @@ class DownloadStation(ClienteJSON):
         if ids:
             self._tarea("resume", id=",".join(ids))
             self._lista = (0, [])
+
+    def pausar(self, ids: list[str]) -> None:
+        if ids:
+            self._tarea("pause", id=",".join(ids))
+            self._lista = (0, [])
+
+    def anadir(self, torrent: bytes, destino: str) -> None:
+        """Añade un .torrent. DSM 7 solo lo acepta por DownloadStation2; los anteriores, por la API clásica."""
+        with self._turno:
+            self.torrents(fresco=True)   # deja la sesión renovada: esta petición no se repite nunca
+            nueva = (self._rutas.get("SYNO.DownloadStation2.Task") or {}).get("path")
+            if nueva:
+                ruta, parte = nueva, "torrent"
+                campos = {"api": "SYNO.DownloadStation2.Task", "version": 2, "method": "create", "type": '"file"',
+                          "file": '["torrent"]', "destination": json.dumps(destino, ensure_ascii=False),
+                          "create_list": "false", "size": len(torrent), "_sid": self._sid}
+            else:
+                ruta, parte = self._ruta("SYNO.DownloadStation.Task"), "file"
+                campos = {"api": "SYNO.DownloadStation.Task", "version": 1, "method": "create",
+                          "destination": destino, "_sid": self._sid}
+            marca = uuid.uuid4().hex
+            cuerpo = b"".join(f'--{marca}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                              for k, v in campos.items())
+            cuerpo += (f'--{marca}\r\nContent-Disposition: form-data; name="{parte}"; filename="volver.torrent"\r\n'
+                       "Content-Type: application/x-bittorrent\r\n\r\n").encode() + torrent + f"\r\n--{marca}--\r\n".encode()
+            r = self._descargar(f"{self.url}/webapi/{ruta}", {"Content-Type": f"multipart/form-data; boundary={marca}"}, cuerpo)
+            self._lista = (0, [])
+            if not isinstance(r, dict) or not r.get("success"):
+                numero = ((r.get("error") if isinstance(r, dict) else None) or {}).get("code")
+                raise ErrorFuente(f"Download Station no ha aceptado el .torrent (error {numero}).", numero)
 
     def probar(self, codigo: str = "") -> str:
         self._sid, self._rutas = "", {}

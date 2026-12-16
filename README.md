@@ -136,6 +136,32 @@ se localiza en la biblioteca por su **tamaño exacto en bytes**, se enlaza en la
 ruta original y se reanuda el torrent, que Download Station verifica antes de
 compartir. Si hay varios candidatos, decides tú. No se borra ni se mueve nada.
 
+### Volver a compartir con un .torrent
+
+Para atender una petición de resiembra de algo que ya no está en Download
+Station. En **Torrents → Volver a compartir**, elige el `.torrent` del tracker:
+
+1. Busca los archivos por tamaño en la biblioteca y en Descargas, aunque estén
+   renombrados.
+2. Compara su contenido con las huellas SHA-1 del `.torrent`, en 24 puntos
+   repartidos por cada archivo. Otra versión o un archivo modificado se descartan.
+3. Los enlaza en Descargas con su nombre original y añade el torrent.
+4. Vigila la verificación. Si Download Station empieza a descargarlos de nuevo,
+   pausa el torrent y avisa.
+
+El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
+
+### Borrar una descarga antigua
+
+| Modo | Al borrar la descarga |
+|---|---|
+| Enlace duro, copia o mover | La biblioteca no cambia |
+| Mover y dejar acceso directo | La biblioteca no cambia; solo desaparece el enlace |
+| Acceso directo en la biblioteca | **Se pierde el archivo**: el real está en Descargas |
+
+La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
+«Deshacer» se niega si en Descargas no queda el archivo completo.
+
 ### Conexión con Download Station
 
 Usa la cuenta de DSM con la que añades los torrents: cada usuario ve solo los

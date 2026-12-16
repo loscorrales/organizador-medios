@@ -6,12 +6,13 @@ tamaño exacto en bytes y se vuelve a enlazar. Nunca se borra ni se mueve nada.
 """
 from __future__ import annotations
 
+import html
 import logging
 import os
 import threading
 import time
 
-from . import enlaces, operaciones
+from . import enlaces, operaciones, resembrar
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO
 from .descargas import Indice, Torrent
 from .red import ErrorFuente
@@ -28,6 +29,7 @@ class Vigilante:
         self._previos: dict[str, str] = {}
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
+        self._notas: dict[str, str] = {}            # id → lo que hay que contar en la lista
         self._turno = threading.Lock()
 
     # ---- rutas -----------------------------------------------------------
@@ -75,17 +77,18 @@ class Vigilante:
         except OSError:
             return False
 
-    def _por_tamano(self, buscados: set[int]) -> dict[int, list[str]]:
-        """Recorre las bibliotecas una sola vez, buscando esos tamaños."""
+    def _por_tamano(self, buscados: set[int], todo: bool = False) -> dict[int, list[str]]:
+        """Recorre las bibliotecas una sola vez, buscando esos tamaños. `todo`: también Descargas y cualquier extensión."""
         from .configuracion import DESTINOS
         hallados: dict[int, list[str]] = {}
-        bases = {t[c] for t in self.motor.config.tareas() for c in DESTINOS if t.get(c)}
+        campos = (*DESTINOS, "origen") if todo else DESTINOS
+        bases = {t[c] for t in self.motor.config.tareas() for c in campos if t.get(c)}
         bases = [b for b in bases if not any(b != o and b.startswith(o + os.sep) for o in bases)]
         for base in bases if buscados else []:
             for raiz, dirs, archivos in os.walk(base):
                 dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
                 for nombre in archivos:
-                    if os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | EXT_SUBTITULOS:
+                    if not todo and os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | EXT_SUBTITULOS:
                         continue
                     ruta = os.path.join(raiz, nombre)
                     try:
@@ -111,6 +114,7 @@ class Vigilante:
         for t in torrents:
             d = t.a_dict()
             d["visible"] = t.id not in sin_ver
+            d["nota"] = self._notas.get(t.id, "")
             if t.id in faltan:
                 d["faltan"] = [self._falta(r, n, historial, biblioteca) for r, n in faltan[t.id]]
                 d["rescatable"] = any(f["candidatos"] for f in d["faltan"])
@@ -119,11 +123,124 @@ class Vigilante:
                 d["faltan"], d["rescatable"] = [], False
                 grupos["problemas"].append(d)
             elif t.completo:
+                self._notas.pop(t.id, None)
                 grupos["compartiendo"].append(d)
             else:
                 grupos["descargando"].append(d)
         self._resumir(grupos)
-        return {"configurado": True, **grupos}
+        return {"configurado": True, **grupos, "carpetas": self._carpetas()}
+
+    def _carpetas(self) -> list[str]:
+        return list(dict.fromkeys(t["origen"] for t in self.motor.config.tareas() if t.get("origen")))
+
+    # ---- volver a compartir ----------------------------------------------
+    def _destino_ds(self, carpeta: str) -> str | None:
+        """«/volume5/Disco5/Descargas» → «Disco5/Descargas», como lo escribe Download Station."""
+        from .motor import raices_permitidas
+        raices = raices_permitidas()
+        for t in self.motor.download_station().torrents():
+            if t.carpeta and self.carpeta_local(t.carpeta, raices) == carpeta:
+                return t.carpeta.strip("/")
+        for raiz in raices:
+            if carpeta == raiz or carpeta.startswith(raiz + os.sep):
+                for base in (os.path.dirname(raiz), raiz):
+                    destino = os.path.relpath(carpeta, base)
+                    if destino != "." and base != "/" and self.carpeta_local(destino, raices) == carpeta:
+                        return destino
+        return None
+
+    def resembrar(self, datos: bytes, carpeta: str, aplicar: bool = False) -> dict:
+        """Busca en el NAS los archivos de un .torrent; con `aplicar`, los enlaza y lo añade a Download Station."""
+        from .motor import ErrorTarea, dentro_de_raices
+        ficha = resembrar.Ficha(datos)
+        carpeta = os.path.abspath(carpeta)
+        if carpeta not in self._carpetas() or not dentro_de_raices(carpeta) or not os.path.isdir(carpeta):
+            raise operaciones.ErrorOperacion("Elige la carpeta de Descargas de una de tus tareas.")
+        ds = self.motor.download_station()
+        tamanos = sorted(n for _, n, r in ficha.archivos if not r)
+        for t in ds.torrents(fresco=True):
+            if t.titulo == ficha.nombre or sorted(a[1] for a in t.archivos) == tamanos and t.tamano == ficha.total:
+                raise operaciones.ErrorOperacion("Ese torrent ya está en Download Station. Búscalo en la lista: si le falta "
+                                                 "el archivo, pulsa «Rescatar»; si está parado, «Reanudar».")
+        rutas, distintos = ficha.emparejar(self._por_tamano({n for n in tamanos if n}, todo=True))
+        faltan = [i for i, (_, n, relleno) in enumerate(ficha.archivos) if i not in rutas and n and not relleno]
+        sin = sum(ficha.archivos[i][1] for i in faltan)
+        ocupados = [ficha.archivos[i][0] for i in rutas if self._ocupado(os.path.join(carpeta, ficha.archivos[i][0]), rutas[i])]
+        ocupados += [ficha.archivos[i][0] for i in faltan if os.path.lexists(os.path.join(carpeta, ficha.archivos[i][0]))]
+        motivo = ""
+        if not rutas:
+            motivo = "El archivo está, pero no es igual que el del torrent: es otra versión o se ha modificado." if distintos \
+                else "No está en tus carpetas. Habría que descargarlo de nuevo."
+        elif sin > resembrar.MAX_FALTA:
+            motivo = "Falta una parte y Download Station la volvería a descargar."
+        elif ocupados:
+            motivo = f"En Descargas ya hay otro archivo llamado «{os.path.basename(ocupados[0])}»."
+        r = {"nombre": ficha.nombre, "tamano": ficha.total, "posible": not motivo, "motivo": motivo, "falta": sin,
+             "archivos": [{"nombre": os.path.basename(n), "tamano": t, "encontrado": rutas.get(i),
+                           "distinto": i in distintos} for i, (n, t, relleno) in enumerate(ficha.archivos) if not relleno][:300]}
+        if not aplicar:
+            return r
+        if motivo:
+            raise operaciones.ErrorOperacion(motivo)
+        destino = self._destino_ds(carpeta)
+        if not destino:
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station.")
+        if not self.motor._lock.acquire(blocking=False):
+            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
+        try:
+            for i, archivo in rutas.items():
+                ruta = os.path.join(carpeta, ficha.archivos[i][0])
+                if not dentro_de_raices(os.path.realpath(os.path.dirname(ruta))):
+                    raise operaciones.ErrorOperacion("La ruta de ese torrent sale de las carpetas permitidas.")
+                if os.path.exists(ruta):
+                    continue
+                modo = enlaces.reparar({"origen": ruta, "destino": archivo,
+                                        "accion": "enlace_duro" if enlaces.mismo_disco(ruta, archivo) else "acceso_directo"})
+                self.motor.historial.enlace_reparado(ruta, archivo, modo, ficha.archivos[i][1])
+        finally:
+            self.motor._lock.release()
+        antes = {t.id for t in ds.torrents()}
+        try:
+            ds.anadir(datos, destino)
+        except ErrorFuente as e:
+            return {**r, "anadido": False, "aviso": f"{e} Los archivos ya están en su sitio: añade el .torrent a mano en "
+                                                    f"Download Station con destino «{destino}»."}
+        threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total - sin), daemon=True,
+                         name="custodia").start()
+        return {**r, "anadido": True, "aviso": ""}
+
+    @staticmethod
+    def _ocupado(ruta: str, archivo: str) -> bool:
+        return os.path.lexists(ruta) and not (os.path.exists(ruta) and os.path.samefile(ruta, archivo))
+
+    def custodiar(self, antes: set[str], nombre: str, total: int, tenemos: int, pausa: float = 2, limite: float = 6 * 3600) -> str:
+        """Mientras Download Station lo verifica: si se pone a descargar lo que ya está, lo pausa.
+
+        Descargarlo otra vez gastaría ratio y escribiría sobre el archivo de la biblioteca."""
+        ds, fin, sospechas = self.motor.download_station(), time.monotonic() + limite, 0
+        while time.monotonic() < fin:
+            try:
+                t = next((x for x in ds.torrents(fresco=True) if x.id not in antes
+                          and (x.titulo == nombre or x.tamano == total)), None)
+                if t and t.estado in ("seeding", "finished"):
+                    self._notas.pop(t.id, None)
+                    return "compartiendo"
+                if t and t.estado == "downloading":
+                    if t.bajado >= tenemos * 0.97:
+                        return "casi"                     # solo le faltan extras pequeños
+                    sospechas += 1
+                    if sospechas >= 2 or t.bajado or t.velocidad:
+                        ds.pausar([t.id])
+                        self._notas[t.id] = ("En pausa para no gastar ratio: Download Station no ha reconocido los archivos y "
+                                             "los estaba descargando otra vez.")
+                        self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + html.escape(f"«{nombre}»: {self._notas[t.id]}"))
+                        return "pausado"
+                else:
+                    sospechas = 0
+            except ErrorFuente as e:
+                log.warning("%s", e)
+            time.sleep(pausa)
+        return "sin saber"
 
     def _falta(self, ruta: str, tamano: int, historial: dict, biblioteca: dict) -> dict:
         ext = os.path.splitext(ruta)[1].lower()
