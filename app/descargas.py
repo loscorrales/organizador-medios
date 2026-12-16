@@ -6,6 +6,7 @@ así la contraseña no queda en los registros del NAS.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import ssl
@@ -37,9 +38,10 @@ class Torrent:
         self.tamano = int(t.get("size") or 0)
         self.bajado = int((extra.get("transfer") or {}).get("size_downloaded") or 0)
         self.subido = int((extra.get("transfer") or {}).get("size_uploaded") or 0)
+        self.velocidad = int((extra.get("transfer") or {}).get("speed_download") or 0)
         self.carpeta = (extra.get("detail") or {}).get("destination") or ""
-        self.archivos = [(os.path.basename(str(a.get("filename") or "")), int(a.get("size") or 0),
-                          int(a.get("size_downloaded") or 0)) for a in extra.get("file") or []]
+        self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
+                         for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]
         if not self.archivos:
             self.archivos = [(self.titulo, self.tamano, self.bajado)]
 
@@ -50,7 +52,7 @@ class Torrent:
 
     def a_dict(self) -> dict:
         return {"id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
-                "error": self.error, "tamano": self.tamano, "subido": self.subido,
+                "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
                 "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
 
 
@@ -78,7 +80,6 @@ class DownloadStation(ClienteJSON):
         return bool(self.url and self.usuario and self.contrasena)
 
     def _post(self, url: str, cabeceras: dict, datos: bytes | None = None):
-        import json
         crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto)
         try:
             return json.loads(crudo.decode("utf-8"))
@@ -165,7 +166,7 @@ class Indice:
         self._por_archivo: dict[tuple[str, int], list[tuple[Torrent, int]]] = {}
         for t in torrents:
             for nombre, tamano, bajado in t.archivos:
-                self._por_archivo.setdefault((nombre, tamano), []).append((t, bajado))
+                self._por_archivo.setdefault((os.path.basename(nombre), tamano), []).append((t, bajado))
 
     def de(self, ruta: str, tamano: int) -> list[Torrent]:
         return [t for t, _ in self._por_archivo.get((os.path.basename(ruta), tamano), [])]

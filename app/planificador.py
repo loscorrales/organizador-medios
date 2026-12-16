@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import logging
 import threading
 import time
 
 log = logging.getLogger("planificador")
+VIGILAR_CADA = 600
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
@@ -75,6 +77,8 @@ class Planificador(threading.Thread):
         self.config, self.historial, self.motor = config, historial, motor
         self.paso = paso
         self._parar = threading.Event()
+        self.latido = time.time()
+        self._vigilado = self._limpiado = 0.0
 
     def parar(self) -> None:
         self._parar.set()
@@ -100,10 +104,27 @@ class Planificador(threading.Thread):
             lanzadas.append(tarea["id"])
         return lanzadas
 
+    def mantener(self, ahora: float | None = None) -> None:
+        """Entre tareas: torrents cada 10 minutos, avisos de Plex y limpieza diaria del historial."""
+        ahora = ahora or time.time()
+        self.motor.novedades.revisar_plex(ahora)
+        if ahora - self._vigilado >= VIGILAR_CADA and not self.motor.en_curso:
+            self._vigilado = ahora
+            mensajes = self.motor.torrents.vigilar()
+            for m in mensajes:
+                log.warning("%s", m)
+            if mensajes and self.config.get("aviso_torrents", True):
+                self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + "\n".join(html.escape(m) for m in mensajes[:10]))
+        if ahora - self._limpiado >= 86400:
+            self._limpiado = ahora
+            self.historial.limpiar()
+
     def run(self) -> None:
         log.info("Planificador en marcha")
         while not self._parar.wait(self.paso):
-            try:
-                self.revisar()
-            except Exception:  # noqa: BLE001
-                log.exception("Error en el planificador")
+            self.latido = time.time()
+            for trabajo in (self.revisar, self.mantener):
+                try:
+                    trabajo()
+                except Exception:  # noqa: BLE001 - el planificador nunca debe morir
+                    log.exception("Error en el planificador")

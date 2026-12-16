@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
 import time
 
+log = logging.getLogger("historial")
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,12 +42,26 @@ CREATE INDEX IF NOT EXISTS idx_ej_tarea ON ejecuciones(tarea_id, inicio);
 class Historial:
     def __init__(self, ruta: str):
         os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
-        self._con = sqlite3.connect(ruta, check_same_thread=False)
-        self._con.row_factory = sqlite3.Row
         self._lock = threading.Lock()
-        with self._lock:
-            self._con.executescript(ESQUEMA)
-            self._con.commit()
+        try:
+            self._abrir(ruta)
+        except sqlite3.DatabaseError:
+            # Un corte de luz puede estropearlo: se aparta y se empieza otro, en vez de no arrancar.
+            apartado = f"{ruta}.estropeado-{int(time.time())}"
+            os.replace(ruta, apartado)
+            log.error("El historial estaba estropeado; se ha apartado en %s.", apartado)
+            self._abrir(ruta)
+
+    def _abrir(self, ruta: str) -> None:
+        self._con = sqlite3.connect(ruta, check_same_thread=False, timeout=15)
+        self._con.row_factory = sqlite3.Row
+        if self._con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            self._con.close()
+            raise sqlite3.DatabaseError("estropeado")
+        self._con.execute("PRAGMA journal_mode=WAL")
+        self._con.execute("PRAGMA synchronous=FULL")
+        self._con.executescript(ESQUEMA)
+        self._con.commit()
 
     def _filas(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -80,6 +96,20 @@ class Historial:
                 (origen, tamano)).fetchone()
         return fila is not None
 
+    def origenes(self) -> dict:
+        """Lo ordenado que debería seguir en Descargas: (nombre, tamaño) → rutas y ("destinos", ruta) → archivos."""
+        salida: dict = {}
+        for op in self._filas("SELECT origen, destino, tamano FROM operaciones WHERE estado IN ('hecho','reparado')"
+                              " ORDER BY id DESC"):
+            salida.setdefault((os.path.basename(op["origen"]), op["tamano"]), []).append(op["origen"])
+            salida.setdefault(("destinos", op["origen"]), []).append(op["destino"])
+        return salida
+
+    def limpiar(self, dias: int = 60) -> None:
+        """Las ejecuciones sin novedades se acumulan: se guardan las recientes y la última de cada tarea."""
+        self._ejecutar("DELETE FROM ejecuciones WHERE inicio < ? AND id NOT IN"
+                       " (SELECT MAX(id) FROM ejecuciones GROUP BY tarea_id, disparo)", (time.time() - dias * 86400,))
+
     def con_enlace(self) -> list[dict]:
         """Lo que se movió dejando un acceso directo en Descargas."""
         return self._filas("SELECT * FROM operaciones WHERE estado IN ('hecho','reparado') AND modo='mover_y_enlazar'")
@@ -87,10 +117,11 @@ class Historial:
     def enlace_reparado(self, origen: str, destino: str, modo: str, tamano: int) -> None:
         """Actualiza el movimiento original; si era de otro programa (FileBot), lo apunta
         para no volver a ordenar ese archivo."""
+        for op in self._filas("SELECT * FROM operaciones WHERE origen=? AND estado IN ('hecho','reparado')"
+                              " ORDER BY id DESC LIMIT 1", (origen,)):
+            self._ejecutar("UPDATE operaciones SET modo=?, destino=? WHERE id=?", (modo, destino, op["id"]))
+            return
         for op in self.con_enlace():
-            if op["origen"] == origen:
-                self._ejecutar("UPDATE operaciones SET modo=? WHERE id=?", (modo, op["id"]))
-                return
             subs = (op.get("extras") or {}).get("subtitulos", [])
             if any(s[0] == origen for s in subs):
                 op["extras"]["subtitulos"] = [[s[0], s[1], modo] if s[0] == origen else s for s in subs]

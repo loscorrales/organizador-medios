@@ -27,6 +27,7 @@ const ICONOS = {
   plex: '<path d="M8 4l8 8-8 8"/>',
   telegram: '<path d="M21 4L3 11l6 2.5L18 7l-6.5 7.5L12 20l3-3.5 4 2.5z"/>',
   descargas: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  torrents: '<path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3"/>',
   hoja: '<path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 20c2-5 5-8 9-10"/>',
   campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -153,7 +154,7 @@ function pintarAcceso(configurada) {
   $("#app").innerHTML = `<div class="acceso"><form class="tarjeta" id="form-acceso">
       <img src="/estaticos/icono.svg" alt="">
       <div><h1>${configurada ? "Hola de nuevo" : "Bienvenido"}</h1>
-      <p class="suave" style="margin-top:6px">${configurada ? "Escribe la contraseña para entrar." : "Es la primera vez. Elige una contraseña para proteger la web (mínimo 6 caracteres)."}</p></div>
+      <p class="suave" style="margin-top:6px">${configurada ? "Escribe la contraseña para entrar." : "Es la primera vez. Elige una contraseña para proteger la web (mínimo 8 caracteres)."}</p></div>
       <label class="campo">Contraseña<input type="password" name="contrasena" autocomplete="${configurada ? "current-password" : "new-password"}" required autofocus></label>
       ${configurada ? "" : '<label class="campo">Repítela<input type="password" name="repetir" autocomplete="new-password" required></label>'}
       <button class="boton primario" type="submit">${configurada ? "Entrar" : "Crear contraseña y entrar"}</button>
@@ -171,7 +172,7 @@ function pintarAcceso(configurada) {
 
 /* ---------- marco ---------- */
 function pintarMarco() {
-  const navs = [["inicio", "Inicio"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
+  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
   $("#app").innerHTML = `<div class="marco">
     <aside class="lateral">
       <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios</small></div></div>
@@ -186,7 +187,7 @@ function pintarMarco() {
 function irA(vista) {
   estado.vista = vista;
   $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === ({ nombres: "ajustes", registro: "ajustes" }[vista] || vista)));
-  ({ inicio: vistaInicio, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
+  ({ inicio: vistaInicio, torrents: vistaTorrents, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
 }
 
 /* ---------- inicio ---------- */
@@ -216,7 +217,7 @@ async function vistaInicio() {
       </div>
     </div>`;
   pintarEnCurso();
-  if ($("#ver-torrents")) $("#ver-torrents").onclick = revisarEnlaces;
+  if ($("#ver-torrents")) $("#ver-torrents").onclick = () => irA("torrents");
   $("#nueva").onclick = () => editarTarea();
   $("#ver-historial").onclick = () => irA("historial");
   $$("[data-editar]").forEach((b) => (b.onclick = () => editarTarea(r.tareas.find((t) => t.id === b.dataset.editar))));
@@ -229,7 +230,7 @@ function franjaTorrents(d) {
   if (!d) return "";
   if (d.error) return `<div class="franja mal">${icono("hoja")}<div><b>No se puede consultar Download Station</b><span>${esc(d.error)}</span></div></div>`;
   const mal = d.parados;
-  return `<div class="franja ${mal ? "mal" : ""}">${icono("hoja")}<div><b>${d.compartiendo} torrents compartiendo</b>
+  return `<div class="franja ${mal ? "mal" : ""}">${icono("hoja")}<div><b>${d.compartiendo} compartiendo${d.descargando ? ` · ${d.descargando} descargando` : ""}</b>
     <span>${mal ? `${mal} ${mal > 1 ? "necesitan" : "necesita"} atención` : "Todo en orden"}${d.visto ? ` · revisado ${esc(fecha(d.visto))}` : ""}</span></div>
     <button class="boton pequeno" id="ver-torrents">${mal ? "Revisar" : "Ver"}</button></div>`;
 }
@@ -571,7 +572,7 @@ function filaOperacion(o) {
   return `<div class="elemento"><div class="icono-modo" title="${esc(m.nombre)}">${icono(m.icono)}</div>
     <div><div class="titulo">${esc(o.titulo || o.origen)}</div>
       <div class="ruta" title="${esc(o.destino || o.origen)}">${esc((o.destino || o.origen).split("/").pop())}</div>
-      <div class="tenue">${esc(fecha(o.fecha))} · ${esc(m.nombre)}${o.tarea ? " · " + esc(o.tarea) : ""}${o.mensaje ? " · " + esc(o.mensaje) : ""}</div></div>
+      <div class="tenue">${esc(fecha(o.fecha))} · ${esc(m.nombre)}${o.doble === false ? " · no ocupa el doble" : o.doble ? " · ocupa el doble" : ""}${o.tarea ? " · " + esc(o.tarea) : ""}${o.mensaje ? " · " + esc(o.mensaje) : ""}</div></div>
     <div class="fila">${chipEstado(o.estado)}${o.estado === "hecho" && o.tipo !== "musica" && extras().includes("subtitulos") ? `<button class="boton pequeno" data-subtitulos="${o.id}" title="Buscar en OpenSubtitles">${icono("subtitulos")}Subtítulos</button>` : ""}${o.estado === "hecho" ? `<button class="boton pequeno" data-deshacer="${o.id}" title="Deshacer">${icono("deshacer")}Deshacer</button>` : ""}</div></div>`;
 }
 
@@ -598,7 +599,7 @@ async function vistaHistorial(texto = "") {
   try { datos = await api("GET", "/api/historial?texto=" + encodeURIComponent(texto)); } catch { return; }
   if (estado.vista !== "historial") return;
   v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Todo lo que se ha ordenado. Puedes deshacer cualquier movimiento.</p></div>
-      <div class="fila"><button class="boton" id="revisar-enlaces">${icono("enlace")}Revisar torrents</button>
+      <div class="fila">
       <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>
     <div class="tarjeta">${datos.operaciones.length ? `<div class="lista">${datos.operaciones.map(filaOperacion).join("")}</div>`
       : `<div class="vacio">${icono("historial")}<p>${texto ? "Nada coincide con la búsqueda." : "Aún no hay movimientos."}</p></div>`}</div>`;
@@ -606,11 +607,85 @@ async function vistaHistorial(texto = "") {
   const caja = $("#buscar-h");
   caja.oninput = () => { clearTimeout(espera); espera = setTimeout(() => vistaHistorial(caja.value).then(() => { const n = $("#buscar-h"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
   activarDeshacer(v, () => vistaHistorial(texto));
-  $("#revisar-enlaces").onclick = revisarEnlaces;
+}
+
+/* ---------- torrents ---------- */
+async function vistaTorrents(filtro) {
+  const v = $("#vista");
+  v.innerHTML = `<div class="cabecera"><div><h1>Torrents</h1><p class="suave">Lo que hay en Download Station.</p></div>
+    <button class="boton" id="enlaces-rotos">${icono("enlace")}Revisar enlaces</button></div><div id="torrents"><div class="progreso indeterminado"><div></div></div></div>`;
+  $("#enlaces-rotos").onclick = revisarEnlaces;
+  let d;
+  try { d = await api("GET", "/api/torrents"); }
+  catch (e) { if ($("#torrents")) $("#torrents").innerHTML = `<div class="aviso ambar">${icono("info")}<p>${esc(e.message)}</p></div>`; return; }
+  if (estado.vista !== "torrents") return;
+  const caja = $("#torrents");
+  if (!d.configurado) {
+    caja.innerHTML = `<div class="tarjeta vacio">${icono("descargas")}<p>Conecta Download Station para ver tus torrents, protegerlos y rescatar los que hayan perdido su archivo.</p><button class="boton primario" style="margin-top:14px">Conectar</button></div>`;
+    $("button", caja).onclick = async () => { irA("ajustes"); abrirPanel("ds", await api("GET", "/api/ajustes")); };
+    return;
+  }
+  const PESTANAS = [["problemas", "Con problemas"], ["descargando", "Descargando"], ["compartiendo", "Compartiendo"]];
+  filtro = filtro || (d.problemas.length ? "problemas" : d.descargando.length ? "descargando" : "compartiendo");
+  const fila = (t) => {
+    const pct = t.tamano ? Math.min(100, Math.floor((100 * t.bajado) / t.tamano)) : 0;
+    let detalle = `${tamano(t.tamano)} · ratio ${(t.ratio ?? 0).toLocaleString("es-ES")}`, boton = "";
+    if (filtro === "descargando") detalle = `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
+    if (filtro === "problemas") {
+      detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. Está en tu biblioteca.` : "Falta su archivo y no se encuentra en la biblioteca.")
+        : t.error ? `Error: ${t.error}` : t.texto;
+      boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
+        : t.faltan.length ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+    }
+    return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
+  };
+  const lista = d[filtro], rescatables = d.problemas.filter((t) => t.rescatable && t.faltan.every((f) => f.seguro));
+  caja.innerHTML = `<div class="previa-cab">${PESTANAS.map(([id, n]) => `<button class="filtro ${id === filtro ? "si" : ""}" data-f="${id}">${n} · ${d[id].length}</button>`).join("")}</div>
+    ${filtro === "problemas" && rescatables.length > 1 ? `<div class="aviso">${icono("hoja")}<p style="flex:1">Se pueden rescatar ${rescatables.length} torrents sin dudas.</p><button class="boton primario pequeno" id="rescatar-todos">Rescatar todos</button></div>` : ""}
+    <div class="tarjeta">${lista.map(fila).join("") || `<div class="vacio"><p>${filtro === "problemas" ? "Ningún torrent tiene problemas." : "Nada por aquí."}</p></div>`}</div>`;
+  $$("[data-f]", caja).forEach((b) => (b.onclick = () => vistaTorrents(b.dataset.f)));
+  $$("[data-rescatar]", caja).forEach((b) => (b.onclick = () => rescatar(d.problemas.find((t) => t.id === b.dataset.rescatar))));
+  $$("[data-reanudar]", caja).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api("POST", "/api/torrents/reanudar", { ids: [b.dataset.reanudar] }); aviso("Reanudado."); setTimeout(() => estado.vista === "torrents" && vistaTorrents("problemas"), 2500); }
+    catch (e) { aviso(e.message, true); b.disabled = false; }
+  }));
+  if ($("#rescatar-todos")) $("#rescatar-todos").onclick = async () => {
+    if (!(await confirmar("¿Rescatar todos?", `Se enlazarán los archivos de ${rescatables.length} torrents desde tu biblioteca y se reanudarán. No se mueve ni se borra nada.`, "Rescatar"))) return;
+    let bien = 0;
+    for (const t of rescatables) {
+      try { if ((await api("POST", "/api/torrents/rescatar", { id: t.id })).reanudado) bien++; } catch (e) { aviso(`${t.titulo}: ${e.message}`, true); }
+    }
+    aviso(`${bien} de ${rescatables.length} rescatados. Download Station los está verificando.`);
+    vistaTorrents();
+  };
+}
+
+function rescatar(t) {
+  const corto = (r) => esc(r.split("/").slice(-2).join("/"));
+  const m = abrirModal(`<header><h2>Rescatar torrent</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+    <form class="cuerpo pila" id="form-rescate"><p><b>${esc(t.titulo)}</b></p>
+      ${t.faltan.map((f, i) => `<label class="campo"><span>${esc(f.nombre)} <span class="ayuda">${tamano(f.tamano)}</span></span>
+        ${f.candidatos.length ? `<select data-i="${i}">${f.seguro ? "" : '<option value="">Elige el archivo…</option>'}${f.candidatos.map((c) => `<option value="${esc(c)}">${corto(c)}</option>`).join("")}</select>
+          <span class="ayuda">${f.seguro ? "Coincide el tamaño exacto en bytes." : "Mismo tamaño, pero compruébalo: si no fuera el mismo, Download Station lo sobrescribiría al repararlo."}</span>` : '<span class="ayuda">No está en la biblioteca.</span>'}</label>`).join("")}
+      <p class="suave">Se enlaza el archivo en Descargas y se reanuda. Tu biblioteca no cambia y Download Station lo verifica antes de compartir.</p></form>
+    <footer><button class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="form-rescate">Rescatar</button></footer>`, "medio");
+  $("#form-rescate", m).onsubmit = async (e) => {
+    e.preventDefault();
+    const elegidos = {};
+    $$("[data-i]", m).forEach((s) => { if (s.value) elegidos[t.faltan[+s.dataset.i].ruta] = s.value; });
+    try {
+      const r = await api("POST", "/api/torrents/rescatar", { id: t.id, elegidos });
+      cerrarModal();
+      if (r.pendientes.length) aviso(`Faltan por encontrar: ${r.pendientes.join(", ")}. No se ha reanudado.`, true);
+      else aviso(r.reanudado ? "Rescatado. Download Station lo está verificando." : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
+      vistaTorrents("problemas");
+    } catch (err) { aviso(err.message, true); }
+  };
 }
 
 async function revisarEnlaces() {
-  const m = abrirModal(`<header><div><h2>Revisar torrents</h2><p class="suave">Comprueba que cada archivo sigue en Descargas, para que Download Station pueda compartirlo.</p></div>
+  const m = abrirModal(`<header><div><h2>Revisar enlaces</h2><p class="suave">Comprueba que cada archivo sigue en Descargas, para que Download Station pueda compartirlo.</p></div>
     <button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header><div class="cuerpo pila" id="enlaces"><p class="suave">Revisando…</p></div>
     <footer><button class="boton" data-cerrar>Cerrar</button><button class="boton primario" id="reparar" disabled>Reparar</button></footer>`, "");
   $$("[data-cerrar]", m).forEach((b) => (b.onclick = cerrarModal));
@@ -637,7 +712,7 @@ async function revisarEnlaces() {
       const r = await api("POST", "/api/enlaces/reparar", { origenes });
       caja.innerHTML = `<p><b>${r.hechos} reparado${r.hechos === 1 ? "" : "s"}.</b></p>${r.errores.map((e) => `<p class="motivo">${esc(e)}</p>`).join("")}
         <p class="suave">Ahora, en Download Station, selecciona los torrents parados o con error y pulsa «Reanudar». Comprobará los archivos y volverá a compartir.</p>`;
-      boton.remove(); vistaHistorial();
+      boton.remove();
     } catch (e) { aviso(e.message, true); contar(); }
   };
 }

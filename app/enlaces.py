@@ -17,7 +17,7 @@ log = logging.getLogger("enlaces")
 EXTENSIONES = EXT_VIDEO | EXT_AUDIO | EXT_SUBTITULOS | {".lrc"}
 
 
-def _mismo_disco(origen: str, destino: str) -> bool:
+def mismo_disco(origen: str, destino: str) -> bool:
     carpeta = os.path.dirname(origen)
     while not os.path.isdir(carpeta) and carpeta != os.path.dirname(carpeta):
         carpeta = os.path.dirname(carpeta)
@@ -60,7 +60,7 @@ def revisar(origenes: list[str], operaciones_hechas: list[dict], raices: list[st
             destino, motivo = None, "Apunta fuera de las carpetas permitidas."
         accion = None
         if destino:
-            accion = "enlace_duro" if _mismo_disco(origen, destino) else "acceso_directo"
+            accion = "enlace_duro" if mismo_disco(origen, destino) else "acceso_directo"
         if estado == "acceso_directo" and accion != "enlace_duro":
             return  # funciona y no se puede mejorar: no es un problema
         salida[origen] = {"origen": origen, "destino": destino, "estado": estado, "accion": accion, "motivo": motivo}

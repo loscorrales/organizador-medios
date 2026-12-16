@@ -214,7 +214,8 @@ class TVmaze(Fuente):
                 "titulo_original": s.get("name"), "anio": anio_de(s.get("premiered")),
                 "popularidad": s.get("weight") or 0, "poster": (s.get("image") or {}).get("medium"),
                 "anime": s.get("language") == "Japanese" and s.get("type") == "Animation",
-                "imdb_id": (s.get("externals") or {}).get("imdb"),
+                "imdb_id": (s.get("externals") or {}).get("imdb"), "nota": (s.get("rating") or {}).get("average"),
+                "sinopsis": re.sub(r"<[^>]+>", "", s.get("summary") or ""),
                 "genero": next(iter(s.get("genres") or []), None), "coleccion": None}
 
     def buscar(self, tipo, consulta, anio=None):
@@ -269,7 +270,8 @@ class OMDb(Fuente):
         valor = lambda c: None if r.get(c) in (None, "N/A", "") else r[c]  # noqa: E731
         return {"id": r.get("imdbID"), "fuente": self.nombre, "tipo": tipo, "titulo": r.get("Title") or "",
                 "titulo_original": r.get("Title"), "anio": anio_de(r.get("Year")), "popularidad": 0,
-                "poster": valor("Poster"), "imdb_id": r.get("imdbID"),
+                "poster": valor("Poster"), "imdb_id": r.get("imdbID"), "sinopsis": valor("Plot"),
+                "nota": float(valor("imdbRating") or 0) or None,
                 "genero": (valor("Genre") or "").split(",")[0] or None, "coleccion": None, "anime": False}
 
     def buscar(self, tipo, consulta, anio=None):

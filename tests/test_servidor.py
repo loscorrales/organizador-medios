@@ -55,7 +55,7 @@ def cliente(tmp_path, monkeypatch):
 
 def test_flujo_completo(cliente):
     c, base = cliente
-    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.1.0"}
+    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.2.0"}
     assert c("GET", "/api/resumen")[0] == 401
     assert c("POST", "/api/primera-vez", {"contrasena": "123"})[0] == 400
     assert c("POST", "/api/primera-vez", {"contrasena": "secreta1"})[0] == 200
@@ -114,3 +114,27 @@ def test_ajustes_y_formatos(cliente):
     assert c("GET", "/api/formatos")[1]["plantillas"]["musica"]
     assert c("POST", "/api/probar/nada", {})[0] == 404
     assert c("POST", "/api/historial/99/subtitulos", {})[0] == 400
+
+
+def test_endurecimiento(cliente):
+    import http.client
+    c, base = cliente
+    puerto = int(c.base.rsplit(":", 1)[1])
+    assert c("POST", "/api/primera-vez", {"contrasena": "corta"})[0] == 400
+
+    def crudo(metodo, ruta, cuerpo=b"{}", **cab):
+        h = http.client.HTTPConnection("127.0.0.1", puerto, timeout=5)
+        h.putrequest(metodo, ruta)
+        for k, v in {"Content-Type": "application/json", "Content-Length": str(len(cuerpo)), **cab}.items():
+            h.putheader(k.replace("_", "-"), v)
+        h.endheaders(cuerpo)
+        r = h.getresponse()
+        return r.status, r.read().decode()
+    assert crudo("POST", "/api/primera-vez", b'{"contrasena":"de-prueba"}', Sec_Fetch_Site="cross-site")[0] == 403
+    assert crudo("POST", "/api/entrar", b"", Content_Length="-5")[0] == 400
+    assert crudo("POST", "/api/entrar", b"[" * 100000)[0] == 400
+    assert crudo("GET", "/api/resumen")[0] == 401
+    assert crudo("GET", "/estaticos/..%2f..%2fconfiguracion.py")[0] == 404
+    assert c("POST", "/api/primera-vez", {"contrasena": "de-prueba"})[0] == 200
+    assert c("POST", "/api/primera-vez", {"contrasena": "otra-mas-larga"})[0] == 403
+    assert c("GET", "/api/torrents")[1] == {"configurado": False}

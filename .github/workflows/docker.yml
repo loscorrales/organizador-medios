@@ -6,6 +6,8 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"   # cada lunes, para recoger los parches de seguridad de la base
 
 permissions:
   contents: read
@@ -34,6 +36,8 @@ jobs:
         with:
           context: .
           load: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           tags: organizador-medios:prueba
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -39,15 +39,35 @@ def _respetar_ritmo(servicio: str, pausa: float) -> None:
         time.sleep(espera)
 
 
+class _Redireccion(urllib.request.HTTPRedirectHandler):
+    """Al saltar a otro servidor no se le mandan las claves del primero."""
+    PRIVADAS = ("authorization", "x-plex-token", "api-key", "cookie", "acoustid-app-key", "acoustid-user-key")
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        nueva = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if nueva:
+            viejo, nuevo = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+            if viejo.scheme == "https" and nuevo.scheme != "https":
+                raise urllib.error.URLError("redirección insegura")
+            if viejo.netloc != nuevo.netloc:
+                nueva.headers = {k: v for k, v in nueva.headers.items() if k.lower() not in self.PRIVADAS}
+        return nueva
+
+
+def _abrir(peticion, espera: float, contexto=None):
+    return urllib.request.build_opener(_Redireccion, urllib.request.HTTPSHandler(context=contexto)) \
+        .open(peticion, timeout=espera)
+
+
 def pedir(servicio: str, url: str, *, cabeceras: dict | None = None, datos: bytes | None = None,
-          metodo: str | None = None, pausa: float = 0, espera: float = 20) -> bytes:
+          metodo: str | None = None, pausa: float = 0, espera: float = 20, contexto=None) -> bytes:
     """Los mensajes de error nunca incluyen la dirección: puede llevar la clave."""
     peticion = urllib.request.Request(url, data=datos, method=metodo,
                                       headers={"User-Agent": AGENTE, "Accept-Encoding": "gzip", **(cabeceras or {})})
     for intento in (1, 2, 3):
         _respetar_ritmo(servicio, pausa)
         try:
-            with urllib.request.urlopen(peticion, timeout=espera) as r:
+            with _abrir(peticion, espera, contexto) as r:
                 cuerpo = r.read(MAX_RESPUESTA + 1)
             if len(cuerpo) > MAX_RESPUESTA:
                 raise ErrorFuente(f"{servicio} envió una respuesta demasiado grande.")
@@ -70,8 +90,12 @@ def pedir(servicio: str, url: str, *, cabeceras: dict | None = None, datos: byte
             except OSError:
                 cuerpo = ""
             raise ErrorFuente(f"{servicio} respondió con un error ({e.code}).", e.code, cuerpo) from None
-        except (urllib.error.URLError, TimeoutError, OSError, EOFError):
-            raise ErrorFuente(f"No se pudo conectar con {servicio}. ¿Hay conexión a internet?") from None
+        except (urllib.error.URLError, TimeoutError, OSError, EOFError) as e:
+            if intento == 1 and datos is None:  # un corte puntual: solo se repite lo que es seguro repetir
+                time.sleep(1)
+                continue
+            certificado = " Tiene un certificado propio." if "CERTIFICATE_VERIFY" in str(e) else ""
+            raise ErrorFuente(f"No se pudo conectar con {servicio}.{certificado}") from None
     raise ErrorFuente(f"{servicio} no responde.")
 
 

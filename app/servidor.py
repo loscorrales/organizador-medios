@@ -14,11 +14,13 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, planificador
-from .configuracion import DESTINOS, SECRETOS, Configuracion
+from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
+from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
 from .historial import Historial
 from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
 from .musica import AcoustID
+from .plex import Plex, limpiar_token, limpiar_url, nuevo_cliente
 from .red import ErrorFuente
 from .subtitulos import OpenSubtitles, idiomas
 from .tmdb import TMDB
@@ -27,7 +29,8 @@ log = logging.getLogger("web")
 ESTATICOS = os.path.join(os.path.dirname(__file__), "estaticos")
 FUENTES = {"fuente_peliculas": ("tmdb", "omdb", "tvdb"), "fuente_series": ("tmdb", "tvdb", "tvmaze", "omdb"),
            "fuente_anime": ("tmdb", "tvdb", "anidb", "tvmaze"), "fuente_musica": ("acoustid", "musicbrainz", "etiquetas"),
-           "orden_tvdb": ("official", "dvd", "absolute")}
+           "orden_tvdb": ("official", "dvd", "absolute"), "quien_avisa": ("organizador", "plex", "nadie")}
+MAX_CONEXIONES = 40
 
 
 class RegistroEnMemoria(logging.Handler):
@@ -54,6 +57,7 @@ class App:
         self.sesiones = acceso.Sesiones()
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
+        self._reserva = threading.Lock()
 
     # ---------------------------------------------------------------- tareas
     def _tarea(self, id_: str) -> dict:
@@ -63,9 +67,6 @@ class App:
         return tarea
 
     def _en_segundo_plano(self, tarea: dict, funcion, *args) -> None:
-        if self.motor.en_curso:
-            raise ErrorHTTP(409, "Ya hay otra tarea en marcha; espera a que termine.")
-
         def trabajo():
             try:
                 self.resultados[tarea["id"]] = {"fin": time.time(), "resumen": funcion(*args)}
@@ -78,8 +79,11 @@ class App:
                 self.motor.en_curso = None
 
         # Marcamos «en curso» ya, para que la web lo vea al momento.
-        self.motor.en_curso = {"tarea": tarea["nombre"], "inicio": time.time(), "total": 0, "hechos": 0,
-                               "preparando": True}
+        with self._reserva:
+            if self.motor.en_curso:
+                raise ErrorHTTP(409, "Ya hay otra tarea en marcha; espera a que termine.")
+            self.motor.en_curso = {"tarea": tarea["nombre"], "inicio": time.time(), "total": 0, "hechos": 0,
+                                   "preparando": True}
         threading.Thread(target=trabajo, daemon=True).start()
 
     def resumen(self) -> dict:
@@ -91,8 +95,17 @@ class App:
             tareas.append({**t, "descripcion_programa": planificador.describir(t["programacion"]),
                            "proxima": prox, "ultima": ultima, "resultado": self.resultados.get(t["id"])})
         return {"tareas": tareas, "en_curso": self.motor.en_curso, "raices": raices_permitidas(),
-                "recientes": self.historial.lista(8),
+                "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
+                "torrents": self.motor.torrents.estado if self.motor.download_station().configurado else None,
                 "avisos": self._avisos_configuracion()}
+
+    @staticmethod
+    def _con_espacio(lista: list[dict]) -> list[dict]:
+        """Comprueba en el disco si cada archivo está una sola vez o dos."""
+        for op in lista:
+            if op["estado"] in ("hecho", "reparado") and op["modo"] in ("enlace_duro", "copiar", "mover_y_enlazar"):
+                op["doble"] = operaciones.ocupa_doble(op["origen"], op["destino"])
+        return lista
 
     def _avisos_configuracion(self) -> list[str]:
         avisos_ = self.motor.avisos_fuentes()
@@ -139,6 +152,11 @@ class App:
         ("POST", r"/api/tareas/([\w-]+)/aplicar", "aplicar", True),
         ("POST", r"/api/tareas/([\w-]+)/ejecutar", "ejecutar", True),
         ("GET", r"/api/buscar", "buscar", True),
+        ("GET", r"/api/torrents", "torrents", True),
+        ("POST", r"/api/torrents/rescatar", "rescatar", True),
+        ("POST", r"/api/torrents/reanudar", "reanudar", True),
+        ("POST", r"/api/plex/conectar", "plex_conectar", True),
+        ("POST", r"/api/plex/comprobar", "plex_comprobar", True),
         ("GET", r"/api/enlaces", "enlaces", True),
         ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
         ("GET", r"/api/historial", "historial_", True),
@@ -154,21 +172,31 @@ class App:
                 "version": __version__}
 
     def _validar_contrasena(self, contrasena: str) -> None:
-        if len(contrasena or "") < 6:
-            raise ErrorHTTP(400, "La contraseña debe tener al menos 6 caracteres.")
+        if not isinstance(contrasena, str) or not 8 <= len(contrasena) <= 200:
+            raise ErrorHTTP(400, "La contraseña debe tener al menos 8 caracteres.")
 
     def primera_vez(self, ctx, cuerpo, q):
         if self.config.get("contrasena"):
             raise ErrorHTTP(403, "La contraseña ya está configurada.")
         self._validar_contrasena(cuerpo.get("contrasena"))
-        self.config.poner_contrasena(acceso.hash_contrasena(cuerpo["contrasena"]))
+        if not self.config.poner_contrasena(acceso.hash_contrasena(cuerpo["contrasena"]), solo_si_falta=True):
+            raise ErrorHTTP(403, "La contraseña ya está configurada.")
         ctx["nueva_sesion"] = self.sesiones.crear()
         return {"ok": True}
 
     def entrar(self, ctx, cuerpo, q):
         if self.sesiones.bloqueado(ctx["ip"]):
             raise ErrorHTTP(429, "Demasiados intentos. Espera unos minutos.")
-        if not acceso.comprobar(cuerpo.get("contrasena", ""), self.config.get("contrasena", "")):
+        guardada, escrita = self.config.get("contrasena", ""), str(cuerpo.get("contrasena") or "")[:200]
+        if not self.sesiones.turno.acquire(timeout=5):
+            raise ErrorHTTP(429, "Demasiados intentos. Espera unos segundos.")
+        try:
+            correcta = acceso.comprobar(escrita, guardada)
+            if correcta and f"${acceso.ITERACIONES}$" not in guardada:  # se refuerza la de versiones anteriores
+                self.config.poner_contrasena(acceso.hash_contrasena(escrita))
+        finally:
+            self.sesiones.turno.release()
+        if not correcta:
             self.sesiones.fallo(ctx["ip"])
             time.sleep(0.8)
             raise ErrorHTTP(401, "Contraseña incorrecta.")
@@ -193,8 +221,13 @@ class App:
                 if valor is None:
                     cambios[clave] = ""
                 elif isinstance(valor, str) and valor.strip():
-                    cambios[clave] = valor.strip()
-            elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo"):
+                    cambios[clave] = valor if "contrasena" in clave else limpiar_token(valor) if clave == "plex_token" else valor.strip()
+            elif clave == "plex_url":
+                cambios[clave] = limpiar_url(str(valor or ""))
+            elif clave == "extras":
+                cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
+            elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar",
+                           "aviso_ficha", "aviso_torrents"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -212,9 +245,11 @@ class App:
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
             elif clave == "confianza_minima":
                 cambios[clave] = max(40, min(100, int(valor)))
-            elif clave in ("telegram_chat", "plex_url", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
+            elif clave in ("telegram_chat", "ds_url", "ds_usuario", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
                            "opensubtitles_usuario"):
                 cambios[clave] = str(valor or "").strip()
+        if any(c in cambios and cambios[c] != self.config.get(c) for c in ("ds_url", "ds_usuario")):
+            cambios["ds_dispositivo"] = ""
         self.config.actualizar(cambios)
         return self.ajustes(ctx, cuerpo, q)
 
@@ -261,11 +296,64 @@ class App:
                 avisos.telegram(valor("telegram_token"), valor("telegram_chat"),
                                 "👋 Prueba del <b>Organizador de medios</b>: los avisos llegarán aquí.")
                 return {"mensaje": "Mensaje de prueba enviado. Míralo en Telegram."}
+            if servicio == "ds":
+                ds = DownloadStation(valor("ds_url"), valor("ds_usuario"), cuerpo.get("ds_contrasena") or self.config.get("ds_contrasena"),
+                                     self.config.get("ds_dispositivo"), bool(cuerpo.get("ds_sin_verificar", self.config.get("ds_sin_verificar"))))
+                mensaje = ds.probar(re.sub(r"\D", "", str(cuerpo.get("ds_codigo") or "")))
+                # Lo que funciona se guarda: el código de dos pasos solo vale una vez.
+                self.config.actualizar({"ds_url": ds.url, "ds_usuario": ds.usuario, "ds_contrasena": ds.contrasena,
+                                        "ds_dispositivo": ds.dispositivo, "ds_sin_verificar": bool(cuerpo.get("ds_sin_verificar"))})
+                return {"mensaje": mensaje}
             if servicio != "plex":
                 raise ErrorHTTP(404, "Ese servicio no existe.")
-            n = avisos.plex_actualizar(valor("plex_url"), valor("plex_token"))
-            return {"mensaje": f"Plex responde. Se han actualizado {n} biblioteca(s)."}
+            return {"mensaje": Plex(valor("plex_url"), valor("plex_token"), self.config.get("plex_cliente")).probar()}
         except (ErrorFuente, avisos.ErrorAviso) as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def _plex_nuevo(self, url: str) -> Plex:
+        if not self.config.get("plex_cliente"):
+            self.config.actualizar({"plex_cliente": nuevo_cliente()})
+        return Plex(url or self.config.get("plex_url"), "", self.config.get("plex_cliente"))
+
+    def plex_conectar(self, ctx, cuerpo, q):
+        self._plex_url = str(cuerpo.get("plex_url") or "")
+        try:
+            return self._plex_nuevo(self._plex_url).empezar_conexion()
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def plex_comprobar(self, ctx, cuerpo, q):
+        try:
+            r = self._plex_nuevo(getattr(self, "_plex_url", "")).terminar_conexion(int(cuerpo.get("pin") or 0), str(cuerpo.get("codigo") or ""))
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+        if not r:
+            return {"conectado": False}
+        self.config.actualizar({"plex_url": r["url"], "plex_token": r["token"]})
+        return {"conectado": True, "servidor": r["servidor"]}
+
+    def torrents(self, ctx, cuerpo, q):
+        try:
+            return self.motor.torrents.lista()
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def rescatar(self, ctx, cuerpo, q):
+        elegidos = cuerpo.get("elegidos") or {}
+        if not isinstance(elegidos, dict):
+            raise ErrorHTTP(400, "Petición no válida.")
+        try:
+            return self.motor.torrents.rescatar(str(cuerpo.get("id") or ""), elegidos)
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(400, str(e)) from e
+        except ErrorTarea as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def reanudar(self, ctx, cuerpo, q):
+        try:
+            self.motor.torrents.reanudar([str(i) for i in cuerpo.get("ids") or []][:500])
+            return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
 
     def guardar_tarea(self, ctx, cuerpo, q):
@@ -332,7 +420,7 @@ class App:
 
     def historial_(self, ctx, cuerpo, q):
         antes = q.get("antes")
-        return {"operaciones": self.historial.lista(100, int(antes) if antes else None, q.get("texto", ""))}
+        return {"operaciones": self._con_espacio(self.historial.lista(100, int(antes) if antes else None, q.get("texto", "")))}
 
     def deshacer(self, ctx, cuerpo, q, id_):
         if self.motor.en_curso:
@@ -387,6 +475,7 @@ def crear_manejador(app: App):
     class Manejador(BaseHTTPRequestHandler):
         server_version = "OrganizadorMedios"
         protocol_version = "HTTP/1.1"
+        timeout = 30                  # una conexión parada no ocupa sitio para siempre
 
         def log_message(self, formato, *args):  # silencio: ya registramos lo importante
             pass
@@ -405,7 +494,8 @@ def crear_manejador(app: App):
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com "
                              "https://static.tvmaze.com https://m.media-amazon.com https://cdn.anidb.net; "
-                             "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+                             "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; "
+                             "base-uri 'none'; form-action 'self'; object-src 'none'")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -440,13 +530,19 @@ def crear_manejador(app: App):
                     return self._estatico(url.path)
                 return self._json(405, {"error": "Método no permitido"})
             q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
-            token = self._token()
+            try:
+                token = self._token()
+            except cookies.CookieError:
+                token = None
             ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token)}
             for metodo, patron, funcion, requiere in rutas:
                 m = patron.match(url.path)
                 if not m or metodo != self.command:
                     continue
+                leido = False
                 try:
+                    if self.headers.get("Sec-Fetch-Site") == "cross-site" and self.command != "GET":
+                        raise ErrorHTTP(403, "Petición desde otra web rechazada.")
                     if requiere and not ctx["sesion_valida"]:
                         raise ErrorHTTP(401, "Inicia sesión para continuar.")
                     cuerpo = {}
@@ -454,13 +550,18 @@ def crear_manejador(app: App):
                         # Exigir JSON evita que otra web envíe formularios en tu nombre.
                         if "application/json" not in self.headers.get("Content-Type", ""):
                             raise ErrorHTTP(415, "Se esperaba JSON.")
-                        longitud = int(self.headers.get("Content-Length") or 0)
+                        largo = self.headers.get("Content-Length") or "0"
+                        if not largo.isdigit() or self.headers.get("Transfer-Encoding") \
+                                or len(self.headers.get_all("Content-Length") or []) > 1:
+                            raise ErrorHTTP(400, "Petición no válida.")
+                        longitud = int(largo)
                         if longitud > 5 * 1024 * 1024:
                             raise ErrorHTTP(413, "Petición demasiado grande.")
                         crudo = self.rfile.read(longitud) if longitud else b"{}"
+                        leido = True
                         try:
                             cuerpo = json.loads(crudo or b"{}")
-                        except json.JSONDecodeError as e:
+                        except (ValueError, RecursionError) as e:
                             raise ErrorHTTP(400, "JSON no válido.") from e
                         if not isinstance(cuerpo, dict):
                             raise ErrorHTTP(400, "JSON no válido.")
@@ -473,10 +574,16 @@ def crear_manejador(app: App):
                         extra["Set-Cookie"] = "sesion=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
                     return self._json(200, respuesta, extra)
                 except ErrorHTTP as e:
+                    # Si queda cuerpo sin leer, se confundiría con la siguiente petición.
+                    self.close_connection = self.close_connection or not leido
                     return self._json(e.codigo, {"error": str(e)})
-                except Exception as e:  # noqa: BLE001
+                except (ConnectionError, TimeoutError):
+                    self.close_connection = True
+                    return None
+                except Exception:  # noqa: BLE001
                     log.exception("Error en %s %s", self.command, url.path)
-                    return self._json(500, {"error": f"Error inesperado: {e}"})
+                    self.close_connection = True
+                    return self._json(500, {"error": "Error inesperado. Mira el registro (Ajustes → Registro)."})
             return self._json(404, {"error": "No encontrado"})
 
         do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = _atender
@@ -484,7 +591,32 @@ def crear_manejador(app: App):
     return Manejador
 
 
+class Servidor(ThreadingHTTPServer):
+    """Un hilo por conexión, con un tope para que nadie agote la memoria."""
+    daemon_threads = True
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._huecos = threading.BoundedSemaphore(MAX_CONEXIONES)
+
+    def process_request(self, request, client_address):
+        if not self._huecos.acquire(timeout=2):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._huecos.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._huecos.release()
+
+    def handle_error(self, request, client_address):
+        log.debug("Conexión cortada por %s", client_address[0])
+
+
 def crear_servidor(app: App, host: str = "0.0.0.0", puerto: int = 8765) -> ThreadingHTTPServer:
-    servidor = ThreadingHTTPServer((host, puerto), crear_manejador(app))
-    servidor.daemon_threads = True
-    return servidor
+    return Servidor((host, puerto), crear_manejador(app))

@@ -7,6 +7,7 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 log = logging.getLogger("avisos")
 MAX_PIE = 1024      # límite de Telegram para el texto de una foto
@@ -17,10 +18,21 @@ class ErrorAviso(Exception):
     pass
 
 
-def _llamar(token: str, metodo: str, datos: dict) -> None:
-    cuerpo = urllib.parse.urlencode(datos).encode()
+def _con_imagen(datos: dict, imagen: bytes) -> tuple[bytes, str]:
+    marca = "----organizador" + uuid.uuid4().hex
+    partes = [f'--{marca}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in datos.items()]
+    partes += [f'--{marca}\r\nContent-Disposition: form-data; name="photo"; filename="caratula.jpg"\r\n'
+               'Content-Type: image/jpeg\r\n\r\n'.encode(), imagen, f"\r\n--{marca}--\r\n".encode()]
+    return b"".join(partes), f"multipart/form-data; boundary={marca}"
+
+
+def _llamar(token: str, metodo: str, datos: dict, imagen: bytes | None = None) -> None:
+    cuerpo, tipo = _con_imagen(datos, imagen) if imagen else \
+        (urllib.parse.urlencode(datos).encode(), "application/x-www-form-urlencoded")
     try:
-        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{metodo}", cuerpo, timeout=20) as r:
+        peticion = urllib.request.Request(f"https://api.telegram.org/bot{urllib.parse.quote(token, safe=':')}/{metodo}", cuerpo,
+                                          {"Content-Type": tipo})
+        with urllib.request.urlopen(peticion, timeout=30) as r:
             respuesta = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         try:
@@ -34,12 +46,15 @@ def _llamar(token: str, metodo: str, datos: dict) -> None:
         raise ErrorAviso("Telegram rechazó el mensaje.")
 
 
-def telegram(token: str, chat: str, texto: str, foto: str | None = None) -> None:
+def telegram(token: str, chat: str, texto: str, foto: str | bytes | None = None) -> None:
     if not token or not chat:
         raise ErrorAviso("Faltan el token del bot o el chat de Telegram.")
     if foto:
         try:
-            return _llamar(token, "sendPhoto", {"chat_id": chat, "photo": foto, "caption": texto, "parse_mode": "HTML"})
+            datos = {"chat_id": chat, "caption": texto, "parse_mode": "HTML"}
+            if isinstance(foto, bytes):
+                return _llamar(token, "sendPhoto", datos, foto)
+            return _llamar(token, "sendPhoto", {**datos, "photo": foto.replace("/t/p/w154/", "/t/p/w500/")})
         except ErrorAviso as e:
             log.warning("La carátula no se pudo enviar (%s); va solo el texto.", e)
     _llamar(token, "sendMessage", {"chat_id": chat, "text": texto, "parse_mode": "HTML",
@@ -110,6 +125,8 @@ def ficha(grupo: list[dict]) -> str:
                       + (" · 💬 " + e(", ".join(m["idiomas_subtitulos"])) if m.get("idiomas_subtitulos") else ""))
     lineas.append("💾 " + tamano(sum(x.get("tamano") or 0 for x in grupo)))
     lineas += [COMPARTE[modo] for modo in dict.fromkeys(x["modo"] for x in grupo) if modo in COMPARTE]
+    if h.get("en_plex"):
+        lineas.append("▶️ Ya se puede ver en Plex")
     url = _enlace(d)
     final = ["", f'<a href="{e(url)}">Ver ficha</a>'] if url else []
     sinopsis = (d.get("sinopsis") or "").strip()

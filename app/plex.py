@@ -8,7 +8,7 @@ import urllib.parse
 import uuid
 
 from . import __version__
-from .red import ClienteJSON, ErrorFuente
+from .red import ClienteJSON, ErrorFuente, pedir
 
 log = logging.getLogger("plex")
 NUBE = "https://plex.tv/api/v2"
@@ -130,7 +130,6 @@ class Plex(ClienteJSON):
         if self._descargar != self._http:
             self._descargar(url, self._cabeceras(self.token))
             return
-        from .red import pedir
         pedir("Plex", url, cabeceras=self._cabeceras(self.token))
 
     def actualizar(self, archivos: list[tuple[str, str]]) -> int:
@@ -148,6 +147,41 @@ class Plex(ClienteJSON):
         for biblioteca, carpeta in pendientes:
             self._refrescar(biblioteca, carpeta)
         return len(pendientes)
+
+    def buscar_archivo(self, nombre: str, tipo: str) -> dict | None:
+        """¿Está ya en la biblioteca? Mira solo lo último añadido."""
+        clase, hoja = {"serie": ("show", 4), "musica": ("artist", 10)}.get(tipo, ("movie", 1))
+        for b in self.bibliotecas():
+            if b["tipo"] != clase:
+                continue
+            r = self._servidor(f"/library/sections/{b['id']}/all",
+                               {"type": hoja, "sort": "addedAt:desc", "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 100})
+            for m in ((r or {}).get("MediaContainer") or {}).get("Metadata") or []:
+                archivos = [p.get("file") or "" for x in m.get("Media") or [] for p in x.get("Part") or []]
+                if nombre in (os.path.basename(a) for a in archivos):
+                    return self._ficha(m, tipo)
+        return None
+
+    @staticmethod
+    def _ficha(m: dict, tipo: str) -> dict:
+        detalle = {"sinopsis": m.get("summary"), "nota": m.get("audienceRating") or m.get("rating")}
+        if tipo == "pelicula":
+            detalle.update(titulo=m.get("title"), anio=m.get("year"),
+                           genero=next((g.get("tag") for g in m.get("Genre") or []), None))
+        caratula = m.get("grandparentThumb") if tipo == "serie" else m.get("parentThumb") if tipo == "musica" else m.get("thumb")
+        return {"detalle": detalle, "caratula": caratula or m.get("thumb")}
+
+    def caratula(self, ruta: str) -> bytes | None:
+        """La imagen en sí: Telegram no puede entrar en la red de casa a buscarla."""
+        if not ruta.startswith("/"):
+            return None
+        try:
+            imagen = pedir("Plex", f"{self.url}/photo/:/transcode?" + urllib.parse.urlencode(
+                {"width": 600, "height": 900, "minSize": 1, "upscale": 0, "url": ruta}), cabeceras=self._cabeceras(self.token))
+            return imagen if imagen[:3] == b"\xff\xd8\xff" or imagen[:4] == b"\x89PNG" else None
+        except ErrorFuente as e:
+            log.info("Sin carátula de Plex: %s", e)
+            return None
 
     def probar(self) -> str:
         lista = self.bibliotecas()
