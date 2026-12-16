@@ -237,3 +237,57 @@ def test_un_corte_entre_enlazar_y_apuntar(entorno):  # noqa: F811
     os.link(f, destino)
     motor.ejecutar(tarea)
     assert motor.vista_previa(tarea)["items"] == [] and json.dumps(motor.historial.lista()[0]["modo"]) == '"enlace_duro"'
+
+
+def test_montaje_con_otro_nombre(tmp_path):
+    tabla = tmp_path / "mountinfo"
+    tabla.write_text("1 0 0:1 / / rw - overlay o rw\n2 1 0:2 /@syno/Disco5 /volume5/Disco5 rw - btrfs d rw\n"
+                     "3 1 0:3 /@syno/Disco1 /volume1 rw - btrfs d rw\n4 1 0:4 / /volume4 rw - ext4 d rw\n")
+    ver = lambda r: operaciones.montaje_coincide(r, str(tabla))  # noqa: E731
+    assert (ver("/volume5/Disco5/a/b"), ver("/volume1/a"), ver("/volume4/a"), ver("/otra")) == (True, False, None, None)
+
+
+def test_no_deja_un_enlace_que_el_nas_no_entenderia(tmp_path, monkeypatch):
+    origen, destino = crear(tmp_path / "D" / "a.mkv"), tmp_path / "P" / "a.mkv"
+    monkeypatch.setattr(operaciones, "texto_enlace", lambda o, d: d)
+    monkeypatch.setattr(operaciones, "montaje_coincide", lambda r: False)
+    with pytest.raises(ErrorOperacion, match="no se ha movido nada.*deben ser iguales"):
+        operaciones.aplicar(str(origen), str(destino), "mover_y_enlazar")
+    assert origen.read_bytes() == b"video" and not origen.is_symlink() and not destino.exists()
+
+
+def test_deshacer_nunca_deja_el_hueco(tmp_path, monkeypatch):
+    origen, destino = crear(tmp_path / "D" / "a.mkv"), tmp_path / "P" / "a.mkv"
+    operaciones.aplicar(str(origen), str(destino), "mover_y_enlazar")
+    monkeypatch.setattr(operaciones.os, "remove", lambda r: pytest.fail(f"borra {r}"))
+    operaciones.deshacer(str(origen), str(destino), "mover_y_enlazar")
+    assert origen.read_bytes() == b"video" and not origen.is_symlink() and not destino.exists()
+
+
+def test_comprobar_con_carpetas_reales(ds):
+    base, descargas, motor, tarea, nas, destino = ds
+    r = motor.probar_enlaces(str(descargas), {"destino_peliculas": str(base / "Peliculas")})
+    assert r == [{"carpeta": "Películas", "duro": True, "simbolico": True, "motivo": ""}]
+    assert os.listdir(descargas) == [] and os.listdir(base / "Peliculas") == []
+    with pytest.raises(Exception, match="Descargas"):
+        motor.probar_enlaces("/etc", {"destino_peliculas": str(base / "Peliculas")})
+
+
+def test_limpiar_respeta_lo_de_los_torrents(ds):
+    base, descargas, motor, tarea, nas, destino = ds
+    crear(descargas / "x" / "Dune.Part.Two.2024.mkv", b"suelto!")
+    nfo, basura = crear(descargas / "x" / "info.nfo", b"nfo"), crear(descargas / "x" / "otro.txt", b"t")
+    nas.tareas = [tarea_ds("1", "seeding", destino, ("info.nfo", 3), titulo="x")]
+    assert motor.ejecutar(tarea)["hechos"] == 1
+    assert nfo.exists() and not basura.exists()
+
+
+def test_no_reanuda_lo_que_no_puede_ver(ds):
+    base, descargas, motor, tarea, nas, destino = ds
+    nas.tareas = [tarea_ds("1", "seeding", "OtroDisco/Cosas", ("a.mkv", 5))]
+    motor.torrents.vigilar()
+    nas.tareas[0]["status"] = "error"
+    motor.torrents.vigilar()
+    with pytest.raises(ErrorOperacion, match="no está montada"):
+        motor.torrents.reanudar(["1"])
+    assert nas.reanudadas == []

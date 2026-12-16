@@ -93,13 +93,40 @@ def texto_enlace(origen: str, destino: str) -> str:
     return destino
 
 
+def montaje_coincide(ruta: str, tabla: str = "/proc/self/mountinfo") -> bool | None:
+    """¿La carpeta se llama igual dentro del contenedor que en el NAS? None si no se puede saber.
+
+    Con «/volume5/Disco5:/volume1», un acceso directo a «/volume1/…» no existe para Download Station."""
+    try:
+        with open(tabla, encoding="utf-8") as f:
+            filas = [linea.split() for linea in f]
+    except OSError:
+        return None
+    ruta = os.path.realpath(ruta)
+    mejor = ("", "")
+    for campos in filas:
+        if len(campos) < 5:
+            continue
+        raiz, punto = (c.replace("\\040", " ") for c in campos[3:5])
+        if (ruta == punto or ruta.startswith(punto.rstrip("/") + "/")) and len(punto) >= len(mejor[1]):
+            mejor = (raiz, punto)
+    raiz, punto = mejor
+    if raiz in ("", "/") or punto == "/":
+        return None
+    return os.path.basename(raiz) == os.path.basename(punto)
+
+
 def sustituir_por_enlace(origen: str, destino: str, duro: bool) -> None:
     """Pone en `origen` un enlace a `destino` sin que falte el archivo en ningún momento."""
     temporal = os.path.join(os.path.dirname(origen), f".organizador-{uuid.uuid4().hex[:8]}")
     if duro:
         os.link(destino, temporal)
     else:
-        os.symlink(texto_enlace(origen, destino), temporal)
+        texto = texto_enlace(origen, destino)
+        if os.path.isabs(texto) and montaje_coincide(destino) is False:
+            raise OSError(errno.EINVAL, "el disco tiene otra ruta en el NAS y el acceso directo no le serviría a "
+                                        "Download Station; en el stack, las dos rutas del volumen deben ser iguales")
+        os.symlink(texto, temporal)
     try:
         if not os.path.samefile(temporal, destino):
             raise OSError(errno.ENOENT, "el enlace no lleva al archivo")
@@ -264,7 +291,7 @@ def _borrar_carpetas_vacias(carpeta: str, limite: str) -> None:
         carpeta = os.path.dirname(carpeta)
 
 
-def limpiar_restos(carpeta_item: str, carpeta_origen: str) -> list[str]:
+def limpiar_restos(carpeta_item: str, carpeta_origen: str, protegido=lambda ruta, tamano: False) -> list[str]:
     """Tras mover, borra restos pequeños (.nfo, .txt, muestras…) de la
     subcarpeta de la descarga y la elimina si queda vacía. Nunca toca la
     carpeta de origen principal ni archivos de vídeo grandes."""
@@ -280,6 +307,8 @@ def limpiar_restos(carpeta_item: str, carpeta_origen: str) -> list[str]:
                 if os.path.islink(ruta):
                     continue
                 tamano = os.path.getsize(ruta)
+                if protegido(ruta, tamano):
+                    continue
                 es_muestra = "sample" in nombre.lower() or "muestra" in nombre.lower()
                 if (ext in EXT_RESTOS and tamano <= MAX_RESTO) or (es_muestra and tamano <= 300 * 1024 * 1024):
                     os.remove(ruta)
@@ -295,18 +324,56 @@ def limpiar_restos(carpeta_item: str, carpeta_origen: str) -> list[str]:
     return borrados
 
 
+def _devolver(destino: str, origen: str) -> None:
+    """El archivo sustituye a su acceso directo de una vez: el torrent nunca lo echa en falta."""
+    try:
+        os.replace(destino, origen)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        provisional = os.path.join(os.path.dirname(origen), f".organizador-{uuid.uuid4().hex[:8]}")
+        copiar_seguro(destino, provisional)
+        os.replace(provisional, origen)
+        os.remove(destino)
+
+
+def probar_enlaces(origen: str, destino: str) -> dict:
+    """Crea un archivo de prueba, lo enlaza de las dos formas, lo lee y lo borra todo."""
+    r: dict = {"duro": None, "simbolico": None, "motivo": ""}
+    marca = f".organizador-{uuid.uuid4().hex[:8]}"
+    a, b = os.path.join(origen, marca), os.path.join(destino, marca)
+    contenido = os.urandom(64 * 1024)
+    try:
+        for modo, clave in (("enlace_duro", "duro"), ("mover_y_enlazar", "simbolico")):
+            with open(a, "wb") as f:
+                f.write(contenido)
+            try:
+                aplicar(a, b, modo)
+                with open(a, "rb") as f:
+                    r[clave] = f.read() == contenido and (modo != "enlace_duro" or os.path.samefile(a, b))
+            except ErrorOperacion as e:
+                r[clave] = False
+                if clave == "simbolico":
+                    r["motivo"] = str(e)
+            finally:
+                for x in (a, b):
+                    if os.path.lexists(x):
+                        os.remove(x)
+    except OSError as e:
+        r["motivo"] = str(_explicar(e, "escribir en esas carpetas"))
+    return r
+
+
 def deshacer(origen: str, destino: str, modo: str, raiz_destino: str | None = None) -> None:
     """Revierte una operación anterior."""
     if modo in ("mover", "mover_y_enlazar"):
         if not os.path.lexists(destino):
             raise ErrorOperacion("El archivo ya no está en la biblioteca; no se puede deshacer.")
-        if os.path.islink(origen):
-            os.remove(origen)
-        if os.path.lexists(origen):
+        if os.path.lexists(origen) and not os.path.islink(origen):
             raise ErrorOperacion("Ya hay otro archivo en la ruta original.")
         os.makedirs(os.path.dirname(origen), exist_ok=True)
         try:
-            _mover(destino, origen)
+            _devolver(destino, origen)
         except OSError as e:
             raise _explicar(e, "devolver el archivo") from e
     elif modo in ("enlace_duro", "copiar"):

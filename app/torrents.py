@@ -103,12 +103,14 @@ class Vigilante:
             return {"configurado": False}
         torrents = ds.torrents(fresco=fresco)
         historial = self.motor.historial.origenes()
+        sin_ver = {t.id for t in torrents if not self.rutas(t)}
         faltan = {t.id: f for t in torrents if t.completo
                   if (f := [(r, n) for r, n in self.rutas(t, historial) if not self._bien(r, n)])}
         biblioteca = self._por_tamano({n for f in faltan.values() for _, n in f})
         grupos: dict[str, list] = {"descargando": [], "compartiendo": [], "problemas": []}
         for t in torrents:
             d = t.a_dict()
+            d["visible"] = t.id not in sin_ver
             if t.id in faltan:
                 d["faltan"] = [self._falta(r, n, historial, biblioteca) for r, n in faltan[t.id]]
                 d["rescatable"] = any(f["candidatos"] for f in d["faltan"])
@@ -177,6 +179,9 @@ class Vigilante:
         """Solo los que tienen todos sus archivos: si falta alguno, volvería a descargarlo."""
         datos = self.lista()
         rotos = {t["id"] for t in datos["problemas"] if t["faltan"]}
+        if {t["id"] for t in datos["problemas"] if not t["visible"]} & set(ids):
+            raise operaciones.ErrorOperacion("Su carpeta no está montada en el contenedor y no se puede comprobar que tenga "
+                                             "sus archivos. Compruébalo y reanúdalo desde Download Station.")
         if rotos & set(ids):
             raise operaciones.ErrorOperacion("A ese torrent le faltan archivos. Rescátalo primero.")
         self.motor.download_station().reanudar(ids)
@@ -220,7 +225,7 @@ class Vigilante:
         reanudar = []
         for t in datos["problemas"]:
             antes, id_ = self._previos.get(t["id"]), t["id"]
-            if t["estado"] == "error" and not t["faltan"] and (id_ in propios or antes == "seeding") \
+            if t["estado"] == "error" and t["visible"] and not t["faltan"] and (id_ in propios or antes == "seeding") \
                     and self._reintentos.get(id_, 0) < MAX_REINTENTOS:
                 self._reintentos[id_] = self._reintentos.get(id_, 0) + 1
                 reanudar.append(id_)

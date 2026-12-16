@@ -157,6 +157,7 @@ class App:
         ("POST", r"/api/torrents/reanudar", "reanudar", True),
         ("POST", r"/api/plex/conectar", "plex_conectar", True),
         ("POST", r"/api/plex/comprobar", "plex_comprobar", True),
+        ("POST", r"/api/enlaces/probar", "probar_enlaces", True),
         ("GET", r"/api/enlaces", "enlaces", True),
         ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
         ("GET", r"/api/historial", "historial_", True),
@@ -428,6 +429,13 @@ class App:
         try:
             return self.motor.deshacer(int(id_))
         except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def probar_enlaces(self, ctx, cuerpo, q):
+        rutas = {c: os.path.abspath(str(cuerpo[c]).strip()) for c in ("origen", *DESTINOS) if str(cuerpo.get(c) or "").strip()}
+        try:
+            return {"resultados": self.motor.probar_enlaces(rutas.pop("origen", ""), rutas)}
+        except ErrorTarea as e:
             raise ErrorHTTP(400, str(e)) from e
 
     def enlaces(self, ctx, cuerpo, q):

@@ -333,3 +333,6 @@ details.mas > .pila { margin-top: 14px; }
 #torrents { display: grid; gap: 14px; }
 @media (max-width: 600px) { .lateral .nav { flex-direction: column; gap: 2px; font-size: 12.5px; text-align: center; } }
 @media (max-width: 820px) { .marco { grid-template-rows: auto 1fr; } }
+.prueba { background: var(--verde-suave); border-radius: 9px; padding: 9px 13px; font-size: 13.5px; }
+.prueba b { display: block; }
+.prueba.mal { background: var(--rojo-suave); }
