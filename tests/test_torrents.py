@@ -4,7 +4,7 @@ import urllib.parse
 
 import pytest
 
-from app import operaciones
+from app import descargas, operaciones
 from app.descargas import DownloadStation
 from app.operaciones import ErrorOperacion
 from app.red import ErrorFuente
@@ -292,3 +292,35 @@ def test_no_reanuda_lo_que_no_puede_ver(ds):
     with pytest.raises(ErrorOperacion, match="no está montada"):
         motor.torrents.reanudar(["1"])
     assert nas.reanudadas == []
+
+
+def test_busca_otro_camino_si_el_cortafuegos_corta(monkeypatch, tmp_path):
+    tabla = tmp_path / "route"
+    tabla.write_text("Iface\tDestination\tGateway\neth0\t00000000\t010015AC\neth0\t000015AC\t00000000\n")
+    assert descargas.puertas_de_enlace(str(tabla)) == ["172.21.0.1", "172.17.0.1"]
+    monkeypatch.setattr(descargas, "puertas_de_enlace", lambda: ["172.21.0.1", "172.17.0.1"])
+    nas, vistas = NAS(), []
+
+    def red(url, cab, datos):
+        vistas.append((url, b"passwd" in datos))
+        if "172.17.0.1:5000" not in url:
+            raise ErrorFuente("No se pudo conectar con Download Station.")
+        return nas(url, cab, datos)
+    d = DownloadStation("http://192.168.1.99:5000", "yo", "secreta", descargar=red)
+    d.probar()
+    assert d.url == "http://172.17.0.1:5000" and not any(p and "172.17" not in u for u, p in vistas)
+    fuera = DownloadStation("http://nas.ejemplo.com:5000", "yo", "secreta", descargar=red)
+    with pytest.raises(ErrorFuente):
+        fuera.probar()
+    assert fuera.url == "http://nas.ejemplo.com:5000"
+
+
+def test_no_insiste_con_un_acceso_rechazado():
+    nas = NAS(dos_pasos=True)
+    d = DownloadStation("192.168.1.99:5000", "yo", "secreta", descargar=nas)
+    for _ in range(5):
+        with pytest.raises(ErrorFuente, match="dos pasos"):
+            d.torrents(fresco=True)
+    assert len(nas.entradas) == 1
+    d.probar("123456")
+    assert d.torrents(fresco=True) == []
