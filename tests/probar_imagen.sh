@@ -27,7 +27,7 @@ PY
 sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
 ffmpeg -loglevel error -f lavfi -i testsrc=s=1920x800:d=2 -f lavfi -i sine=d=2 -c:v libx265 -x265-params log-level=error \
   -c:a ac3 -ac 6 -metadata:s:a:0 language=spa /tmp/v.mkv
-docker cp /tmp/v.mkv prueba:/tmp/v.mkv
+docker exec -i prueba sh -c "cat > /tmp/v.mkv" < /tmp/v.mkv
 docker exec -i prueba python - <<'PY'
 from app import mediainfo
 d = mediainfo.leer("/tmp/v.mkv")
