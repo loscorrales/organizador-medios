@@ -51,7 +51,7 @@ def mejor(fuente: str, info: Analisis, resultados: list[dict]) -> Coincidencia |
         nota = max(parecido(info.titulo, t) for t in titulos)
         if info.anio and r["anio"]:
             diferencia = abs(info.anio - r["anio"])
-            nota += 0.15 if diferencia == 0 else 0.05 if diferencia == 1 else -0.25
+            nota += 0.15 if diferencia == 0 else 0.05 if diferencia == 1 else -0.35
         nota += min(r.get("popularidad") or 0, 100) / 2000  # desempata a favor de lo conocido
         if nota > mejor_nota:
             elegido, mejor_nota = r, nota

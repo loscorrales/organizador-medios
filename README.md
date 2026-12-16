@@ -316,6 +316,9 @@ películas**: la primera vez tarda, porque lee cada archivo; después solo mira 
 nuevos. Necesita la clave de TMDB.
 
 Sale marcada la mejor según idioma, resolución, HDR y tamaño, y puedes elegir otra.
+Solo se juntan archivos con el mismo título y año; si el nombre es distinto, deben
+además durar lo mismo. Antes de borrar se enseña el nombre de cada archivo.
+
 «Dejar todas» la quita de la lista, por ejemplo si guardas aparte la versión 4K. Si
 las copias duran distinto, lo avisa: puede ser otro montaje.
 

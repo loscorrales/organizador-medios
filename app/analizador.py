@@ -22,7 +22,7 @@ _ETIQUETAS = (
     r"aac|dd5|ddp5|5\.1|7\.1|castellano|espa[nñ]ol|spanish|latino|vose|vo|dual|multi|"
     r"subs?|subtitulado|proper|repack|extended|unrated|remastered|imax|3d|"
     r"montaje del director|directors? cut|version extendida|temporada|season|"
-    r"completa|complete|capitulo|cap[ií]tulo|cap|episodio|nf|amzn|dsnp|hmax|atvp"
+    r"completa|complete|nf|amzn|dsnp|hmax|atvp"
 )
 _RE_ETIQUETA = re.compile(r"(?<![a-z0-9])(?:" + _ETIQUETAS + r")(?![a-z0-9])", re.I)
 _RE_ANIO = re.compile(r"(?<![0-9])(19[0-9]{2}|20[0-9]{2})(?![0-9]|p\b)")

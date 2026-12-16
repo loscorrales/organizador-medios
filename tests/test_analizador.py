@@ -19,6 +19,8 @@ CASOS = [
     ("El.Hoyo.2.2024.1080p.NF.WEB-DL.mkv", None, "pelicula", "El Hoyo 2", 2024, None, [], "1080p"),
     ("Avatar El sentido del agua 4K.mkv", None, "pelicula", "Avatar El sentido del agua", None, None, [], "2160p"),
     ("Cap.1012.mkv", "Anatomia de Grey Temporada 10", "serie", "Anatomia de Grey", None, 10, [12], None),
+    ("John Wick Capítulo 3 - Parabellum (2019).mkv", None, "pelicula", "John Wick Capítulo 3 - Parabellum", 2019, None, [], None),
+    ("Resident Evil Capítulo final (2017) 4K.mkv", None, "pelicula", "Resident Evil Capítulo final", 2017, None, [], "2160p"),
     ("Severance - Temporada 1 Capitulo 3.mkv", None, "serie", "Severance", None, 1, [3], None),
     ("2001.A.Space.Odyssey.1968.REMASTERED.1080p.mkv", None, "pelicula", "2001 A Space Odyssey", 1968, None, [], "1080p"),
 ]

@@ -887,8 +887,9 @@ async function archivosVersiones(caja) {
     const marcados = elegibles(caja, $("#quitar-v", caja), (m) => `Quitar las otras versiones de ${m.length} · ${tamano(m.reduce((s, i) => s + d.versiones[i].copias.reduce((x, c) => x + c.tamano, 0) - conservar(i).tamano, 0))}`);
     $("#quitar-v", caja).onclick = async () => {
       const m = marcados(), fuera = m.flatMap((i) => d.versiones[i].copias.filter((c) => c !== conservar(i))), usadas = fuera.filter((c) => c.torrent).length;
-      const texto = [`Se borra${fuera.length === 1 ? "" : "n"} de tu biblioteca ${fuera.length} archivo${fuera.length === 1 ? "" : "s"}. Es definitivo, no pasa por la papelera.`,
-        `Se queda${m.length === 1 ? `: ${conservar(m[0]).ruta.split("/").pop()}.` : "n las versiones marcadas."}`,
+      const nombre = (c) => `${c.ruta.split("/").pop()} (${[c.media.resolucion, tamano(c.tamano)].filter(Boolean).join(", ")})`;
+      const texto = [...m.map((i) => `Se borra: ${d.versiones[i].copias.filter((c) => c !== conservar(i)).map(nombre).join(", ")}\nSe queda: ${nombre(conservar(i))}\n`),
+        "Es definitivo, no pasa por la papelera.",
         usadas ? `${usadas} ${usadas === 1 ? "la usa un torrent: se queda" : "las usa un torrent: se quedan"} en Descargas para seguir compartiendo, y no libera${usadas === 1 ? "" : "n"} espacio todavía.` : ""].filter(Boolean).join("\n");
       if (!(await confirmar(`¿Quitar ${fuera.length === 1 ? "1 versión" : `${fuera.length} versiones`}?`, texto, "Quitar", true))) return;
       try { await api("POST", "/api/peliculas/quitar", { grupos: m.map((i) => ({ id: d.versiones[i].id, conservar: conservar(i).ruta })) }); } catch (err) { aviso(err.message, true); }

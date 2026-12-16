@@ -18,7 +18,8 @@ from tests.test_servidor import cliente  # noqa: F401
 from tests.test_torrents import ds, tarea_ds  # noqa: F401
 
 FICHAS = {1: ("Conspiración en El Cairo", 2022, 126), 2: ("Irati", 2022, 114), 3: ("El mediador", 2022, 104), 4: ("Robin Hood", 1991, 143),
-          5: ("Robin Hood", 2010, 140), 6: ("Robin Hood", 2018, 116), 7: ("El señor de los anillos", 2001, 178), 8: ("Larga", 2015, 150)}
+          5: ("Robin Hood", 2010, 140), 6: ("Robin Hood", 2018, 116), 7: ("El señor de los anillos", 2001, 178), 8: ("Larga", 2015, 150),
+          9: ("Saga", 2014, 101), 10: ("El caso Perez", 2019, 131)}
 
 
 def tmdb_falso(url, cabeceras):
@@ -225,3 +226,30 @@ def test_copia_semanal_y_solo_ocho(entorno):  # noqa: F811
         motor.copias.crear()
     assert len(motor.copias.lista()) == 8 and not [n for n in os.listdir(motor.copias.carpeta) if n.startswith(".")]
     assert sqlite3.connect(motor.historial._con.execute("PRAGMA database_list").fetchone()[2])
+
+
+def test_no_junta_peliculas_distintas(cine, monkeypatch):
+    base, descargas, motor, nas, destino, minutos, analizar = cine
+    for i, (n, m) in enumerate({"Saga (2014)": 101, "Saga Capítulo 3 - Final (2019)": 131, "Saga Vendetta (2014)": 97, "Saga Capítulo final (2014)": 106,
+                                "Saga 2 (2015)": 101, "Saga (2014) 4K": 103, "El caso Perez (2019)": 131, "Perez (2019)": 131}.items()):
+        grande(base / "Peliculas" / f"{n}.mkv", bytes([i + 1]))
+        minutos[f"{n}.mkv"] = m
+    falso = motor.tmdb()
+    real = falso.identificar                                   # en el peor caso: TMDB dice que todas son la misma
+    monkeypatch.setattr(falso, "identificar", lambda info: real(type(info)("pelicula", "El caso Perez" if "Perez" in info.titulo else "Saga", None)))
+    v = {tuple(sorted(os.path.basename(c["ruta"]) for c in x["copias"])) for x in analizar()["versiones"]}
+    assert v == {("Saga (2014) 4K.mkv", "Saga (2014).mkv"), ("El caso Perez (2019).mkv", "Perez (2019).mkv")}
+
+
+def test_reidentifica_lo_analizado_con_reglas_antiguas(cine, monkeypatch):
+    base, descargas, motor, nas, destino, minutos, analizar = cine
+    a = grande(base / "Peliculas" / "Irati (2022).mkv")
+    minutos[a.name] = 114
+    analizar()
+    datos = json.loads(open(motor.peliculas.ruta).read())
+    datos.pop("formato")
+    open(motor.peliculas.ruta, "w").write(json.dumps(datos))
+    monkeypatch.setattr(mediainfo, "leer", lambda r: pytest.fail("no hace falta volver a leer el vídeo"))
+    from app.peliculas import Peliculas
+    motor.peliculas = Peliculas(motor)
+    assert not motor.peliculas.hecho and analizar()["total"] == 1 and motor.peliculas.archivos[str(a)]["id"] == 2

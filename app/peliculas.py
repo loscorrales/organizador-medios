@@ -10,6 +10,7 @@ import html
 import json
 import logging
 import os
+import re
 
 from . import formatos, mediainfo, nombres, operaciones
 from .analizador import EXT_VIDEO, analizar
@@ -20,6 +21,7 @@ from .repetidos import _peor_nombre
 log = logging.getLogger("peliculas")
 MINIMO = 50 * 1024 * 1024
 CALIDADES = ("480p", "576p", "720p", "1080p", "2160p")
+FORMATO = 2                          # cambia cuando cambian las reglas de identificación
 FRECUENTE = 25                       # cada cuántas películas se guarda lo analizado
 
 
@@ -31,6 +33,21 @@ def encaja(real: float | None, oficial: int | None) -> bool | None:
     return min(abs(real - oficial), abs(real * 25 / 24 - oficial)) <= margen
 
 
+def misma(a: dict, b: dict) -> bool:
+    """¿Son dos versiones de la misma película? Que TMDB diga el mismo id no basta: también han de cuadrar el nombre y el año."""
+    x, y = (analizar(os.path.basename(c["ruta"]), os.path.basename(os.path.dirname(c["ruta"]))) for c in (a, b))
+    if x.anio and y.anio and abs(x.anio - y.anio) > 1 or _numeros(x.titulo) != _numeros(y.titulo):
+        return False
+    if parecido(x.titulo, y.titulo) >= .85:
+        return True
+    # Con nombres distintos («Richard Jewell» y «El caso de Richard Jewell») solo si además duran lo mismo.
+    return bool(a["minutos"] and b["minutos"] and abs(a["minutos"] - b["minutos"]) <= 1)
+
+
+def _numeros(titulo: str) -> list[str]:
+    return re.findall(r"\b(?:\d+|[ivx]{2,})\b", normalizar(titulo))
+
+
 class Peliculas:
     def __init__(self, motor):
         self.motor = motor
@@ -40,12 +57,16 @@ class Peliculas:
             with open(self.ruta, encoding="utf-8") as f:
                 datos = json.load(f)
             self.archivos, self.ignorar, self.hecho = dict(datos["archivos"]), set(datos["ignorar"]), bool(datos["hecho"])
+            if datos.get("formato") != FORMATO:      # identificadas con reglas antiguas: se repite, sin volver a leer los vídeos
+                for a in self.archivos.values():
+                    a.update(id=None, propuesta=None, motivo="")
+                self.hecho = False
         except (OSError, ValueError, KeyError, TypeError):
             self.archivos, self.ignorar, self.hecho = {}, set(), False
 
     def _guardar(self) -> None:
         with open(self.ruta + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"archivos": self.archivos, "ignorar": sorted(self.ignorar), "hecho": self.hecho}, f, ensure_ascii=False)
+            json.dump({"formato": FORMATO, "archivos": self.archivos, "ignorar": sorted(self.ignorar), "hecho": self.hecho}, f, ensure_ascii=False)
         os.replace(self.ruta + ".tmp", self.ruta)
 
     # ---- analizar --------------------------------------------------------
@@ -117,7 +138,7 @@ class Peliculas:
                 if antes and (antes["tamano"], antes["fecha"]) == (st.st_size, st.st_mtime_ns) and antes.get("id"):
                     continue
                 descarga = next(iter(self._usan(ruta, usos)), None) or origen_de.get(ruta) or ""
-                self.archivos[ruta] = {"tamano": st.st_size, "fecha": st.st_mtime_ns, **self._ficha(ruta, descarga)}
+                self.archivos[ruta] = {"tamano": st.st_size, "fecha": st.st_mtime_ns, **self._ficha(ruta, descarga, antes if antes and (antes["tamano"], antes["fecha"]) == (st.st_size, st.st_mtime_ns) else None)}
             except ErrorFuente as e:
                 self.error, fallos = str(e), fallos + 1
                 if fallos >= 5:              # sin internet o con la clave caducada no tiene sentido seguir
@@ -131,8 +152,9 @@ class Peliculas:
         self.hecho = self.hecho or bool(self.archivos)
         self._guardar()
 
-    def _ficha(self, ruta: str, descarga: str) -> dict:
-        tmdb, media = self.motor.tmdb(), mediainfo.leer(ruta)
+    def _ficha(self, ruta: str, descarga: str, antes: dict | None = None) -> dict:
+        tmdb = self.motor.tmdb()
+        media = {**antes["media"], "segundos": antes["minutos"] * 60} if antes and antes["minutos"] else mediainfo.leer(ruta)
         info = analizar(os.path.basename(ruta), os.path.basename(os.path.dirname(ruta)))
         real = media["segundos"] / 60 if media.get("segundos") else None
         datos = {"media": {c: media.get(c) for c in ("resolucion", "codec_video", "hdr", "codec_audio", "canales", "atmos", "idiomas_audio")},
@@ -171,9 +193,11 @@ class Peliculas:
         for r in tmdb.buscar("pelicula", datos["titulo"])[:6]:
             if r["id"] != d["id"] and parecido(r["titulo"], datos["titulo"]) >= .85:
                 otra = tmdb.detalle("pelicula", r["id"])
-                if encaja(real, otra["minutos"]):
+                if encaja(real, otra["minutos"]) and abs(real - d["minutos"]) > d["minutos"] * .12:
                     datos["propuesta"] = ficha(otra)
                     return
+        if abs(real - d["minutos"]) <= d["minutos"] * .18:
+            datos["motivo"] = ""             # el nombre y el año cuadran: será otro montaje, no otra película
 
     # ---- lo que se enseña ------------------------------------------------
     @staticmethod
@@ -198,8 +222,8 @@ class Peliculas:
                 "ruta": ruta, "tamano": a["tamano"], "minutos": a["minutos"], "dudosa": dudosa, "media": a["media"],
                 "titulo": a["titulo"], "anio": a["anio"], "torrent": bool(self._usan(ruta, usos))})
         versiones = []
-        for clave, copias in grupos.items():
-            copias = sorted(sorted(copias.values(), key=lambda c: _peor_nombre(c["ruta"])), key=self._calidad, reverse=True)
+        for clave, copias in ((c, p) for c, todas in grupos.items() for p in self._separar(list(todas.values()))):
+            copias = sorted(sorted(copias, key=lambda c: _peor_nombre(c["ruta"])), key=self._calidad, reverse=True)
             id_ = f"v:{clave}:" + "-".join(str(c["tamano"]) for c in copias)
             if len(copias) > 1 and id_ not in self.ignorar:
                 tiempos = [c["minutos"] for c in copias if c["minutos"]]
@@ -208,6 +232,18 @@ class Peliculas:
         dudosas.sort(key=lambda x: (not x["propuesta"], x["titulo"]))
         versiones.sort(key=lambda v: -sum(c["tamano"] for c in v["copias"][1:]))
         return {"hecho": self.hecho, "total": len(self.archivos), "nombres": dudosas, "versiones": versiones, "error": self.error}
+
+    @staticmethod
+    def _separar(copias: list[dict]) -> list[list[dict]]:
+        """Parte un grupo en los que de verdad son la misma película: cada copia ha de cuadrar con todas las demás."""
+        partes: list[list[dict]] = []
+        for c in copias:
+            suya = next((p for p in partes if all(misma(c, x) for x in p)), None)
+            if suya is None:
+                partes.append([c])
+            else:
+                suya.append(c)
+        return partes
 
     def _calidad(self, c: dict) -> tuple:
         """La mejor primero: la que tiene tu idioma, luego resolución, HDR y tamaño."""
