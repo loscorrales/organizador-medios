@@ -17,10 +17,11 @@ Download Station.
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
+| **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
-| **Historial** | Todas las operaciones se pueden deshacer |
+| **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio |
 
 Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
 
@@ -129,6 +130,14 @@ Con Download Station conectado, además:
 - Cada 10 minutos se revisan los torrents, se reparan los enlaces rotos y se
   reanudan los que muestran un error. Si alguno deja de compartir, se avisa.
 
+### ¿Rescatar o volver a compartir?
+
+| Situación | Qué usar |
+|---|---|
+| El torrent sigue en Download Station, pero no encuentra su archivo | **Rescatar** |
+| Lo borraste de Download Station y alguien pide resiembra | **Volver a compartir**, con el `.torrent` |
+| El archivo ya no está en el NAS | Ninguna: hay que descargarlo de nuevo |
+
 ### Rescatar torrents sin archivo
 
 **Torrents → Con problemas** muestra los que han perdido su archivo. El archivo
@@ -138,16 +147,46 @@ compartir. Si hay varios candidatos, decides tú. No se borra ni se mueve nada.
 
 ### Volver a compartir con un .torrent
 
-Para atender una petición de resiembra de algo que ya no está en Download
-Station. En **Torrents → Volver a compartir**, elige el `.torrent` del tracker:
+Para atender una petición de resiembra de algo que bajaste hace tiempo y ya no
+está en Download Station. No importa que la película esté renombrada.
 
-1. Busca los archivos por tamaño en la biblioteca y en Descargas, aunque estén
-   renombrados.
-2. Compara su contenido con las huellas SHA-1 del `.torrent`, en 24 puntos
-   repartidos por cada archivo. Otra versión o un archivo modificado se descartan.
-3. Los enlaza en Descargas con su nombre original y añade el torrent.
-4. Vigila la verificación. Si Download Station empieza a descargarlos de nuevo,
-   pausa el torrent y avisa.
+<img src="docs/volver-a-compartir.png" alt="Volver a compartir" width="320">
+
+**Requisitos:** Download Station conectado, una tarea con su carpeta de Descargas
+y el archivo original, sin recodificar ni editar.
+
+**Pasos:**
+
+1. Descarga el `.torrent` desde su página en el tracker. No lo añadas a Download
+   Station.
+2. Abre **Torrents → Volver a compartir** y elige ese archivo.
+3. Revisa el resultado. Hasta aquí no se ha cambiado nada en el NAS.
+4. Pulsa **Compartir**. Download Station verifica los archivos, lo que puede
+   tardar varios minutos si son grandes, y empieza a compartir.
+
+**Qué ocurre por dentro:**
+
+1. Se buscan archivos del mismo tamaño en las bibliotecas y en Descargas.
+2. Se compara su contenido con las huellas SHA-1 del `.torrent`, en unos 24
+   puntos repartidos por cada archivo. La verificación completa la hace después
+   Download Station.
+3. Se enlazan en Descargas con el nombre y las carpetas del torrent. No ocupan
+   más espacio y la biblioteca no cambia.
+4. El torrent se añade a Download Station con esa carpeta como destino.
+
+**Protección del ratio.** Algunas versiones de Download Station no reconocen los
+archivos que ya existen y los descargan otra vez. La aplicación vigila el torrent
+cada 2 segundos y, si ocurre, lo pausa y avisa. No reinicies el contenedor
+mientras se verifica: la vigilancia no continúa tras un reinicio.
+
+| Mensaje | Significado |
+|---|---|
+| «Es el mismo archivo» | El contenido coincide y se puede compartir |
+| «Es otra versión o se ha modificado» | Coincide el tamaño, pero no el contenido. Ocurre al cambiar etiquetas o pistas |
+| «No está en tus carpetas» | Ningún archivo tiene ese tamaño |
+| «Falta una parte» | Faltan más de 100 MB, por ejemplo un episodio. No se añade para no descargarlo. Los extras pequeños (`.nfo`, muestras) sí los baja Download Station |
+| «Ya está en Download Station» | Usa «Rescatar» o «Reanudar» en la lista |
+| «No ha aceptado el .torrent» | Los enlaces ya están creados: añádelo a mano con el destino que se indica y vigila que no empiece a descargar |
 
 El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
@@ -204,6 +243,7 @@ habituales de FileBot, pero no expresiones Groovy.
 | «Sin permisos» | `user` no coincide con el propietario de las carpetas |
 | El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
 | Torrent finalizado que no comparte | **Torrents → Con problemas**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
+| Al volver a compartir queda en pausa | Download Station estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
 | Plex no acepta el token | **Ajustes → Plex → Conectar** |
 
