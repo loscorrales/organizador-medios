@@ -20,6 +20,7 @@ from .red import ErrorFuente
 log = logging.getLogger("torrents")
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
+INDICE_VALE = 1800                   # segundos que se aprovecha el recorrido de todos los discos
 FORMAS = ("auto", "enlace_duro", "acceso_directo", "copiar")
 
 
@@ -30,6 +31,7 @@ class Vigilante:
         self._previos: dict[str, str] = {}
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
+        self._discos: tuple[float, dict[int, list[str]]] = (0, {})
         self.proceso = ""                           # copia en marcha o cómo acabó la última
         self._notas: dict[str, str] = {}            # id → lo que hay que contar en la lista
         self._turno = threading.Lock()
@@ -101,6 +103,36 @@ class Vigilante:
                         hallados.setdefault(st.st_size, []).append(ruta)
         return hallados
 
+    def _en_discos(self, buscados: set[int]) -> dict[int, list[str]]:
+        """Busca en todos los discos montados: la película pudo acabar en otro, fuera de las carpetas de las tareas."""
+        from .motor import raices_permitidas
+        if not buscados:
+            return {}
+        if not self._discos[0] or time.monotonic() - self._discos[0] > INDICE_VALE:
+            indice: dict[int, list[str]] = {}
+            descargas = {os.path.abspath(c) for c in self._carpetas()}
+            for base in raices_permitidas():
+                for raiz, dirs, archivos in os.walk(base):
+                    dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#")) and os.path.join(raiz, d) not in descargas]
+                    for nombre in archivos:
+                        if os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | {".iso"}:
+                            continue
+                        ruta = os.path.join(raiz, nombre)
+                        try:
+                            st = os.lstat(ruta)
+                        except OSError:
+                            continue
+                        if st.st_size >= MINIMO_SEGURO and not os.path.islink(ruta):
+                            indice.setdefault(st.st_size, []).append(ruta)
+            self._discos = (time.monotonic(), indice)
+        return {n: r for n in buscados if (r := [x for x in self._discos[1].get(n, []) if self._bien(x, n)])}
+
+    def _falta_alguno(self, t: Torrent, historial: dict) -> list[tuple[str, int]]:
+        rutas = self.rutas(t, historial)
+        if t.sin_lista and rutas and os.path.isdir(rutas[0][0]):
+            return []      # es una carpeta y no se sabe qué debería contener: no se inventa nada
+        return [(r, n) for r, n in rutas if not self._bien(r, n)]
+
     # ---- lista para la web -----------------------------------------------
     def lista(self, fresco: bool = True) -> dict:
         ds = self.motor.download_station()
@@ -110,13 +142,16 @@ class Vigilante:
         historial = self.motor.historial.origenes()
         sin_ver = {t.id for t in torrents if not self.rutas(t)}
         faltan = {t.id: f for t in torrents if t.completo
-                  if (f := [(r, n) for r, n in self.rutas(t, historial) if not self._bien(r, n)])}
-        biblioteca = self._por_tamano({n for f in faltan.values() for _, n in f})
+                  if (f := self._falta_alguno(t, historial))}
+        tamanos = {n for f in faltan.values() for _, n in f}
+        biblioteca = self._por_tamano(tamanos)
+        biblioteca |= self._en_discos(tamanos - set(biblioteca))
         grupos: dict[str, list] = {"descargando": [], "compartiendo": [], "problemas": []}
         for t in torrents:
             d = t.a_dict()
             d["visible"] = t.id not in sin_ver
             d["nota"] = self._notas.get(t.id, "")
+            d["repetido"] = t.repetido
             if t.id in faltan:
                 d["faltan"] = [self._falta(r, n, historial, biblioteca) for r, n in faltan[t.id]]
                 d["rescatable"] = any(f["candidatos"] for f in d["faltan"])
@@ -230,6 +265,7 @@ class Vigilante:
         if es_archivo and os.path.getsize(elegido) not in tamanos:
             raise operaciones.ErrorOperacion("Ese archivo no es el del torrent: no ocupa lo mismo.")
         hallados = self._por_tamano({n for n in tamanos if n}, todo=True, ademas="" if es_archivo else elegido)
+        hallados |= self._en_discos(set(tamanos) - set(hallados))
         if es_archivo:
             hallados[os.path.getsize(elegido)] = [elegido] if len(tamanos) == 1 else \
                 [elegido, *(x for x in hallados.get(os.path.getsize(elegido), []) if x != elegido)]
@@ -324,10 +360,24 @@ class Vigilante:
                        "parados": len(grupos["problemas"]), "visto": time.time()}
 
     # ---- rescate ---------------------------------------------------------
-    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None, forma: str = "auto") -> dict:
+    def rescatar_todos(self) -> dict:
+        """Los que no ofrecen dudas, con una sola consulta a Download Station."""
+        lista = [t for t in self.lista()["problemas"] if t["rescatable"] and all(f["seguro"] for f in t["faltan"])]
+        hechos, errores = 0, []
+        for t in lista:
+            try:
+                r = self.rescatar(t["id"], t=t)
+                hechos += not r["pendientes"]
+                if r["aviso"]:
+                    errores.append(f"{t['titulo']}: {r['aviso']}")
+            except operaciones.ErrorOperacion as e:
+                errores.append(f"{t['titulo']}: {e}")
+        return {"hechos": hechos, "total": len(lista), "errores": errores[:20]}
+
+    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None, forma: str = "auto", t: dict | None = None) -> dict:
         """Vuelve a vincular lo que falta y reanuda el torrent. `elegidos`: ruta → archivo, aunque no sea candidato."""
         from .motor import dentro_de_raices
-        t = next((x for x in self.lista()["problemas"] if x["id"] == id_), None)
+        t = t or next((x for x in self.lista()["problemas"] if x["id"] == id_), None)
         if not t:
             raise operaciones.ErrorOperacion("Ese torrent ya no tiene problemas.")
         for f in t["faltan"]:
@@ -355,7 +405,10 @@ class Vigilante:
                 self._vincular(f["ruta"], archivo, forma, f["tamano"])
                 hechos += 1
             reanudado, aviso = False, ""
-            if not pendientes:
+            # Si para Download Station nunca dejó de compartir, reanudarlo podría cargarlo dos veces.
+            if not pendientes and t["estado"] == "seeding":
+                reanudado = True
+            elif not pendientes:
                 try:
                     self.motor.download_station().reanudar([id_])
                     reanudado = True
@@ -368,6 +421,9 @@ class Vigilante:
         """Solo los que tienen todos sus archivos: si falta alguno, volvería a descargarlo."""
         datos = self.lista()
         rotos = {t["id"] for t in datos["problemas"] if t["faltan"]}
+        if {t["id"] for t in datos["problemas"] if t["repetido"]} & set(ids):
+            raise operaciones.ErrorOperacion("Download Station ya lo tiene cargado y reanudarlo no lo arregla. Reinicia Download "
+                                             "Station desde el Centro de paquetes.")
         if {t["id"] for t in datos["problemas"] if not t["visible"]} & set(ids):
             raise operaciones.ErrorOperacion("Su carpeta no está montada en el contenedor y no se puede comprobar que tenga "
                                              "sus archivos. Compruébalo y reanúdalo desde Download Station.")
@@ -414,7 +470,7 @@ class Vigilante:
         reanudar = []
         for t in datos["problemas"]:
             antes, id_ = self._previos.get(t["id"]), t["id"]
-            if t["estado"] == "error" and t["visible"] and not t["faltan"] and (id_ in propios or antes == "seeding") \
+            if t["estado"] == "error" and not t["repetido"] and t["visible"] and not t["faltan"] and (id_ in propios or antes == "seeding") \
                     and self._reintentos.get(id_, 0) < MAX_REINTENTOS:
                 self._reintentos[id_] = self._reintentos.get(id_, 0) + 1
                 reanudar.append(id_)

@@ -146,6 +146,13 @@ ruta original y se reanuda el torrent, que Download Station verifica antes de
 compartir. Si hay varios candidatos o no aparece, puedes elegir el archivo a mano: debe
 ocupar lo mismo. También eliges cómo vincularlo. No se borra ni se mueve nada.
 
+Si no está en las carpetas de las tareas, se busca en todos los discos montados.
+
+Cuando Download Station muestra un torrent como «compartiendo» aunque le falte el
+archivo, después de rescatarlo hay que **reiniciar Download Station** (Centro de
+paquetes → Detener → Ejecutar) para que lo vuelva a leer. Es también lo primero que probar con el
+error *torrent duplicate*.
+
 ### Volver a compartir con un .torrent
 
 Para atender una petición de resiembra de algo que bajaste hace tiempo y ya no

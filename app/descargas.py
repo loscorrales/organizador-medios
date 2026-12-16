@@ -58,7 +58,9 @@ class Torrent:
         self.carpeta = (extra.get("detail") or {}).get("destination") or ""
         self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
                          for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]
-        if not self.archivos:
+        self.sin_lista = not self.archivos       # con un error, Download Station no dice qué archivos tiene
+        self.repetido = "duplicate" in self.error
+        if self.sin_lista:
             self.archivos = [(self.titulo, self.tamano, self.bajado)]
 
     @property

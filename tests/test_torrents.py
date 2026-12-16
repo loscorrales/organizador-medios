@@ -324,3 +324,33 @@ def test_no_insiste_con_un_acceso_rechazado():
     assert len(nas.entradas) == 1
     d.probar("123456")
     assert d.torrents(fresco=True) == []
+
+
+def test_encuentra_la_pelicula_en_otro_disco(ds):
+    base, descargas_, motor, tarea, nas, destino = ds
+    peli = base / "Disco4" / "Cine" / "Heat (1995).mkv"
+    peli.parent.mkdir(parents=True)
+    with open(peli, "wb") as f:
+        f.truncate(GRANDE)
+    (descargas_ / "heat.mkv").symlink_to("/volume1/Peliculas/no-existe.mkv")        # lo que dejó FileBot
+    nas.tareas = [tarea_ds("1", "seeding", destino, ("heat.mkv", GRANDE))]
+    t = motor.torrents.lista()["problemas"][0]
+    assert t["rescatable"] and t["faltan"][0]["candidatos"] == [str(peli)]
+    assert motor.torrents.rescatar_todos() == {"hechos": 1, "total": 1, "errores": []}
+    assert (descargas_ / "heat.mkv").samefile(peli) and nas.reanudadas == []         # ya constaba como compartiendo
+    assert motor.torrents.lista()["problemas"] == []
+
+
+def test_pack_sin_lista_de_archivos_no_se_da_por_perdido(ds):
+    base, descargas_, motor, tarea, nas, destino = ds
+    crear(descargas_ / "Serie S01" / "e1.mkv")
+    t = tarea_ds("1", "error", destino, ("x", 5), titulo="Serie S01")
+    t["additional"]["file"], t["status_extra"] = [], {"error_detail": "torrent_duplicate"}
+    nas.tareas = [t]
+    visto = motor.torrents.lista()["problemas"][0]
+    assert visto["faltan"] == [] and visto["repetido"]
+    motor.torrents._previos = {"1": "seeding"}
+    motor.torrents.vigilar()
+    assert nas.reanudadas == []
+    with pytest.raises(ErrorOperacion, match="Reinicia"):
+        motor.torrents.reanudar(["1"])
