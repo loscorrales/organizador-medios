@@ -185,3 +185,63 @@ def test_deshacer_no_borra_el_unico_bueno(tmp_path):
     with pytest.raises(ErrorOperacion, match="único bueno"):
         operaciones.deshacer(str(origen), str(destino), "enlace_duro")
     assert destino.read_bytes() == VIDEO
+
+
+def esperar(motor):
+    with motor._lock:
+        pass
+
+
+@pytest.mark.parametrize("forma", ["enlace_duro", "acceso_directo", "copiar"])
+def test_elegir_como_vincularlo(listo, forma):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    peli = crear(base / "Peliculas" / "Dune.mkv", VIDEO)
+    r = motor.torrents.resembrar(torrent("b.mkv", (None, VIDEO)), str(descargas), aplicar=True, forma=forma)
+    esperar(motor)
+    b = descargas / "b.mkv"
+    assert r.get("en_curso") if forma == "copiar" else r["anadido"]
+    assert b.read_bytes() == VIDEO and b.is_symlink() == (forma == "acceso_directo") and len(nuevo.subidas) == len(custodias) == 1
+    assert b.samefile(peli) == (forma != "copiar") and motor.torrents.proceso == ""
+    with pytest.raises(ErrorOperacion):
+        motor.torrents.resembrar(torrent("c.mkv", (None, VIDEO)), str(descargas), aplicar=True, forma="mover")
+
+
+def test_enlace_duro_imposible_no_hace_otra_cosa(listo, monkeypatch):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    crear(base / "Peliculas" / "Dune.mkv", VIDEO)
+
+    def no(*a, **k):
+        raise OSError(18, "EXDEV")
+    monkeypatch.setattr(operaciones.os, "link", no)
+    with pytest.raises(ErrorOperacion, match="acceso directo o copia"):
+        motor.torrents.resembrar(torrent("b.mkv", (None, VIDEO)), str(descargas), aplicar=True, forma="enlace_duro")
+    assert not (descargas / "b.mkv").exists() and not nuevo.subidas and not motor._lock.locked()
+
+
+def test_elegir_el_archivo_a_mano(listo, tmp_path_factory):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    otro = crear(base / "Otra" / "carpeta" / "x.mkv", VIDEO)        # fuera de las bibliotecas de las tareas
+    falso = crear(base / "Otra" / "falso.mkv", os.urandom(len(VIDEO)))
+    t = torrent("b.mkv", (None, VIDEO))
+    ver = lambda en: motor.torrents.resembrar(t, str(descargas), buscar_en=str(en))  # noqa: E731
+    assert not ver("")["posible"]
+    assert ver(otro)["archivos"][0]["encontrado"] == str(otro) and ver(base / "Otra")["posible"]
+    assert "modificado" in ver(falso)["motivo"]                     # mismo tamaño, pero no es el mismo
+    with pytest.raises(ErrorOperacion, match="no ocupa lo mismo"):
+        ver(crear(base / "Otra" / "corto.mkv", b"x"))
+    fuera = crear(tmp_path_factory.mktemp("fuera") / "x.mkv", VIDEO)
+    (base / "Otra" / "enlace.mkv").symlink_to(fuera)
+    for malo in (fuera, base / "Otra" / "enlace.mkv"):
+        with pytest.raises(ErrorOperacion, match="permitidas"):
+            ver(malo)
+
+
+def test_rescatar_eligiendo_archivo_y_forma(ds):  # noqa: F811
+    base, descargas, motor, tarea, nas, destino = ds
+    nas.tareas = [tarea_ds("1", "finished", destino, ("a.mkv", len(VIDEO)))]
+    otro = crear(base / "Otra" / "x.mkv", VIDEO)
+    assert motor.torrents.rescatar("1")["pendientes"] == ["a.mkv"]
+    with pytest.raises(ErrorOperacion, match="no ocupa lo mismo"):
+        motor.torrents.rescatar("1", {str(descargas / "a.mkv"): str(crear(base / "Otra" / "y.mkv"))})
+    r = motor.torrents.rescatar("1", {str(descargas / "a.mkv"): str(otro)}, "acceso_directo")
+    assert r["reanudado"] and (descargas / "a.mkv").is_symlink() and (descargas / "a.mkv").samefile(otro)

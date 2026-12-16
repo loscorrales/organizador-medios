@@ -117,7 +117,7 @@ class App:
 
     # --------------------------------------------------------------- carpetas
     @staticmethod
-    def carpetas(ruta: str) -> dict:
+    def carpetas(ruta: str, con_archivos: bool = False) -> dict:
         raices = raices_permitidas()
         if not ruta:
             return {"ruta": "", "padre": None, "carpetas": [{"nombre": r, "ruta": r} for r in raices if os.path.isdir(r)]}
@@ -132,7 +132,11 @@ class App:
             raise ErrorHTTP(403, f"No se puede leer la carpeta: {e.strerror}") from e
         lista = [{"nombre": n, "ruta": os.path.join(ruta, n)} for n in nombres if os.path.isdir(os.path.join(ruta, n))]
         padre = os.path.dirname(ruta)
-        return {"ruta": ruta, "padre": padre if dentro_de_raices(padre) else "", "carpetas": lista}
+        r = {"ruta": ruta, "padre": padre if dentro_de_raices(padre) else "", "carpetas": lista}
+        if con_archivos:
+            r["archivos"] = [{"nombre": n, "ruta": p, "tamano": os.path.getsize(p)} for n in nombres
+                             if os.path.isfile(p := os.path.join(ruta, n))][:1000]
+        return r
 
     # ------------------------------------------------------------ enrutado
     RUTAS = [
@@ -347,7 +351,7 @@ class App:
         if not isinstance(elegidos, dict):
             raise ErrorHTTP(400, "Petición no válida.")
         try:
-            return self.motor.torrents.rescatar(str(cuerpo.get("id") or ""), elegidos)
+            return self.motor.torrents.rescatar(str(cuerpo.get("id") or ""), elegidos, str(cuerpo.get("forma") or "auto"))
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
         except ErrorTarea as e:
@@ -356,7 +360,8 @@ class App:
     def resembrar(self, ctx, cuerpo, q):
         try:
             datos = base64.b64decode(str(cuerpo.get("torrent") or ""), validate=True)
-            return self.motor.torrents.resembrar(datos, str(cuerpo.get("carpeta") or ""), cuerpo.get("aplicar") is True)
+            return self.motor.torrents.resembrar(datos, str(cuerpo.get("carpeta") or ""), cuerpo.get("aplicar") is True,
+                                                 str(cuerpo.get("buscar_en") or ""), str(cuerpo.get("forma") or "auto"))
         except (ValueError, TorrentNoValido, ErrorFuente, operaciones.ErrorOperacion) as e:
             texto = "Ese archivo no es un .torrent válido." if isinstance(e, ValueError) else str(e)
             raise ErrorHTTP(400, texto) from e
@@ -470,7 +475,7 @@ class App:
             raise ErrorHTTP(400, str(e)) from e
 
     def api_carpetas(self, ctx, cuerpo, q):
-        return self.carpetas(q.get("ruta", ""))
+        return self.carpetas(q.get("ruta", ""), q.get("archivos") == "1")
 
     def crear_carpeta(self, ctx, cuerpo, q):
         padre = os.path.abspath(cuerpo.get("ruta", ""))

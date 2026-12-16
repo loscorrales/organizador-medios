@@ -20,6 +20,7 @@ from .red import ErrorFuente
 log = logging.getLogger("torrents")
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
+FORMAS = ("auto", "enlace_duro", "acceso_directo", "copiar")
 
 
 class Vigilante:
@@ -29,6 +30,7 @@ class Vigilante:
         self._previos: dict[str, str] = {}
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
+        self.proceso = ""                           # copia en marcha o cómo acabó la última
         self._notas: dict[str, str] = {}            # id → lo que hay que contar en la lista
         self._turno = threading.Lock()
 
@@ -77,12 +79,12 @@ class Vigilante:
         except OSError:
             return False
 
-    def _por_tamano(self, buscados: set[int], todo: bool = False) -> dict[int, list[str]]:
+    def _por_tamano(self, buscados: set[int], todo: bool = False, ademas: str = "") -> dict[int, list[str]]:
         """Recorre las bibliotecas una sola vez, buscando esos tamaños. `todo`: también Descargas y cualquier extensión."""
         from .configuracion import DESTINOS
         hallados: dict[int, list[str]] = {}
         campos = (*DESTINOS, "origen") if todo else DESTINOS
-        bases = {t[c] for t in self.motor.config.tareas() for c in campos if t.get(c)}
+        bases = {t[c] for t in self.motor.config.tareas() for c in campos if t.get(c)} | ({ademas} if ademas else set())
         bases = [b for b in bases if not any(b != o and b.startswith(o + os.sep) for o in bases)]
         for base in bases if buscados else []:
             for raiz, dirs, archivos in os.walk(base):
@@ -128,12 +130,68 @@ class Vigilante:
             else:
                 grupos["descargando"].append(d)
         self._resumir(grupos)
-        return {"configurado": True, **grupos, "carpetas": self._carpetas()}
+        return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso}
 
     def _carpetas(self) -> list[str]:
         return list(dict.fromkeys(t["origen"] for t in self.motor.config.tareas() if t.get("origen")))
 
     # ---- volver a compartir ----------------------------------------------
+    def _vincular(self, ruta: str, archivo: str, forma: str, tamano: int) -> None:
+        """Pone en `ruta` (donde lo espera el torrent) el archivo de la biblioteca, de la forma elegida."""
+        if forma not in FORMAS:
+            raise operaciones.ErrorOperacion("Elige cómo vincularlo.")
+        if forma == "auto":
+            modo = enlaces.reparar({"origen": ruta, "destino": archivo,
+                                    "accion": "enlace_duro" if enlaces.mismo_disco(ruta, archivo) else "acceso_directo"})
+        else:
+            modo = {"acceso_directo": "mover_y_enlazar"}.get(forma, forma)
+            if os.path.lexists(ruta) and not os.path.islink(ruta):
+                raise operaciones.ErrorOperacion("Ya hay un archivo normal en Descargas con ese nombre.")
+            try:
+                os.makedirs(os.path.dirname(ruta), exist_ok=True)
+                if forma == "copiar":
+                    operaciones.copiar_seguro(archivo, ruta)
+                else:
+                    operaciones.sustituir_por_enlace(ruta, archivo, duro=forma == "enlace_duro")
+            except OSError as e:
+                if forma == "enlace_duro" and e.errno in operaciones.SIN_ENLACE_DURO:
+                    raise operaciones.ErrorOperacion("No se puede crear un enlace duro: están en discos o carpetas compartidas "
+                                                     "distintos. Elige acceso directo o copia.") from e
+                raise operaciones._explicar(e, "vincular el archivo") from e
+        self.motor.historial.enlace_reparado(ruta, archivo, modo, tamano)
+
+    def _hacer(self, nombre: str, forma: str, trabajo) -> dict:
+        """Los enlaces son inmediatos; una copia puede tardar mucho y sigue en segundo plano."""
+        from .motor import ErrorTarea
+        if not self.motor._lock.acquire(blocking=False):
+            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
+        if forma != "copiar":
+            try:
+                return trabajo()
+            finally:
+                self.motor._lock.release()
+
+        def copiar():
+            try:
+                r = trabajo()
+                self.proceso = f"«{nombre}»: {r['aviso']}" if r.get("aviso") else ""
+            except Exception as e:  # noqa: BLE001 - se cuenta en la web
+                log.warning("Copia: %s", e)
+                self.proceso = f"«{nombre}»: {e}"
+            finally:
+                self.motor._lock.release()
+        self.proceso = f"Copiando «{nombre}» a Descargas. Se compartirá al terminar."
+        threading.Thread(target=copiar, daemon=True, name="copia").start()
+        return {"en_curso": True}
+
+    @staticmethod
+    def _archivo_elegido(ruta: str) -> str:
+        from .motor import dentro_de_raices
+        ruta = os.path.realpath(ruta)
+        if not dentro_de_raices(ruta) or not os.path.exists(ruta):
+            raise operaciones.ErrorOperacion("Ese archivo no existe o está fuera de las carpetas permitidas.")
+        return ruta
+
     def _destino_ds(self, carpeta: str) -> str | None:
         """«/volume5/Disco5/Descargas» → «Disco5/Descargas», como lo escribe Download Station."""
         from .motor import raices_permitidas
@@ -149,9 +207,14 @@ class Vigilante:
                         return destino
         return None
 
-    def resembrar(self, datos: bytes, carpeta: str, aplicar: bool = False) -> dict:
-        """Busca en el NAS los archivos de un .torrent; con `aplicar`, los enlaza y lo añade a Download Station."""
-        from .motor import ErrorTarea, dentro_de_raices
+    def resembrar(self, datos: bytes, carpeta: str, aplicar: bool = False, buscar_en: str = "",
+                  forma: str = "auto") -> dict:
+        """Busca en el NAS los archivos de un .torrent; con `aplicar`, los vincula y lo añade a Download Station.
+
+        `buscar_en`: un archivo o una carpeta elegidos a mano. También se comprueban con las huellas."""
+        from .motor import dentro_de_raices
+        if forma not in FORMAS:
+            raise operaciones.ErrorOperacion("Elige cómo vincularlo.")
         ficha = resembrar.Ficha(datos)
         carpeta = os.path.abspath(carpeta)
         if carpeta not in self._carpetas() or not dentro_de_raices(carpeta) or not os.path.isdir(carpeta):
@@ -162,7 +225,15 @@ class Vigilante:
             if t.titulo == ficha.nombre or sorted(a[1] for a in t.archivos) == tamanos and t.tamano == ficha.total:
                 raise operaciones.ErrorOperacion("Ese torrent ya está en Download Station. Búscalo en la lista: si le falta "
                                                  "el archivo, pulsa «Rescatar»; si está parado, «Reanudar».")
-        rutas, distintos = ficha.emparejar(self._por_tamano({n for n in tamanos if n}, todo=True))
+        elegido = self._archivo_elegido(buscar_en) if buscar_en else ""
+        es_archivo = os.path.isfile(elegido)
+        if es_archivo and os.path.getsize(elegido) not in tamanos:
+            raise operaciones.ErrorOperacion("Ese archivo no es el del torrent: no ocupa lo mismo.")
+        hallados = self._por_tamano({n for n in tamanos if n}, todo=True, ademas="" if es_archivo else elegido)
+        if es_archivo:
+            hallados[os.path.getsize(elegido)] = [elegido] if len(tamanos) == 1 else \
+                [elegido, *(x for x in hallados.get(os.path.getsize(elegido), []) if x != elegido)]
+        rutas, distintos = ficha.emparejar(hallados)
         faltan = [i for i, (_, n, relleno) in enumerate(ficha.archivos) if i not in rutas and n and not relleno]
         sin = sum(ficha.archivos[i][1] for i in faltan)
         ocupados = [ficha.archivos[i][0] for i in rutas if self._ocupado(os.path.join(carpeta, ficha.archivos[i][0]), rutas[i])]
@@ -170,12 +241,13 @@ class Vigilante:
         motivo = ""
         if not rutas:
             motivo = "El archivo está, pero no es igual que el del torrent: es otra versión o se ha modificado." if distintos \
-                else "No está en tus carpetas. Habría que descargarlo de nuevo."
+                else "No está en tus carpetas. Si lo tienes en otro sitio, elígelo tú."
         elif sin > resembrar.MAX_FALTA:
             motivo = "Falta una parte y Download Station la volvería a descargar."
         elif ocupados:
             motivo = f"En Descargas ya hay otro archivo llamado «{os.path.basename(ocupados[0])}»."
         r = {"nombre": ficha.nombre, "tamano": ficha.total, "posible": not motivo, "motivo": motivo, "falta": sin,
+             "duro": all(enlaces.mismo_disco(os.path.join(carpeta, ficha.archivos[i][0]), a) for i, a in rutas.items()),
              "archivos": [{"nombre": os.path.basename(n), "tamano": t, "encontrado": rutas.get(i),
                            "distinto": i in distintos} for i, (n, t, relleno) in enumerate(ficha.archivos) if not relleno][:300]}
         if not aplicar:
@@ -185,29 +257,25 @@ class Vigilante:
         destino = self._destino_ds(carpeta)
         if not destino:
             raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station.")
-        if not self.motor._lock.acquire(blocking=False):
-            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
-        try:
+
+        def trabajo() -> dict:
             for i, archivo in rutas.items():
                 ruta = os.path.join(carpeta, ficha.archivos[i][0])
                 if not dentro_de_raices(os.path.realpath(os.path.dirname(ruta))):
                     raise operaciones.ErrorOperacion("La ruta de ese torrent sale de las carpetas permitidas.")
                 if os.path.exists(ruta):
                     continue
-                modo = enlaces.reparar({"origen": ruta, "destino": archivo,
-                                        "accion": "enlace_duro" if enlaces.mismo_disco(ruta, archivo) else "acceso_directo"})
-                self.motor.historial.enlace_reparado(ruta, archivo, modo, ficha.archivos[i][1])
-        finally:
-            self.motor._lock.release()
-        antes = {t.id for t in ds.torrents()}
-        try:
-            ds.anadir(datos, destino)
-        except ErrorFuente as e:
-            return {**r, "anadido": False, "aviso": f"{e} Los archivos ya están en su sitio: añade el .torrent a mano en "
-                                                    f"Download Station con destino «{destino}»."}
-        threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total - sin), daemon=True,
-                         name="custodia").start()
-        return {**r, "anadido": True, "aviso": ""}
+                self._vincular(ruta, archivo, forma, ficha.archivos[i][1])
+            try:
+                antes = {t.id for t in ds.torrents(fresco=True)}
+                ds.anadir(datos, destino)
+            except ErrorFuente as e:
+                return {"anadido": False, "aviso": f"{e} Los archivos ya están en su sitio: añade el .torrent a mano en "
+                                                   f"Download Station con destino «{destino}»."}
+            threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total - sin), daemon=True,
+                             name="custodia").start()
+            return {"anadido": True, "aviso": ""}
+        return {**r, **self._hacer(ficha.nombre, forma, trabajo)}
 
     @staticmethod
     def _ocupado(ruta: str, archivo: str) -> bool:
@@ -256,15 +324,22 @@ class Vigilante:
                        "parados": len(grupos["problemas"]), "visto": time.time()}
 
     # ---- rescate ---------------------------------------------------------
-    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None) -> dict:
-        """Vuelve a enlazar lo que falta y reanuda el torrent. `elegidos`: ruta → archivo."""
-        from .motor import ErrorTarea, dentro_de_raices
-        if not self.motor._lock.acquire(blocking=False):
-            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
-        try:
-            t = next((x for x in self.lista()["problemas"] if x["id"] == id_), None)
-            if not t:
-                raise operaciones.ErrorOperacion("Ese torrent ya no tiene problemas.")
+    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None, forma: str = "auto") -> dict:
+        """Vuelve a vincular lo que falta y reanuda el torrent. `elegidos`: ruta → archivo, aunque no sea candidato."""
+        from .motor import dentro_de_raices
+        t = next((x for x in self.lista()["problemas"] if x["id"] == id_), None)
+        if not t:
+            raise operaciones.ErrorOperacion("Ese torrent ya no tiene problemas.")
+        for f in t["faltan"]:
+            a = (elegidos or {}).get(f["ruta"])
+            if a and a not in f["candidatos"]:
+                a = self._archivo_elegido(str(a))
+                if not self._bien(a, f["tamano"]):
+                    raise operaciones.ErrorOperacion(f"El archivo elegido no ocupa lo mismo que «{f['nombre']}»: no es el del torrent.")
+                f["candidatos"] = [a]
+                elegidos = {**(elegidos or {}), f["ruta"]: a}
+
+        def trabajo() -> dict:
             hechos, pendientes = 0, []
             for f in t["faltan"]:
                 archivo = (elegidos or {}).get(f["ruta"]) or (f["candidatos"][0] if f["seguro"] and f["candidatos"] else None)
@@ -277,9 +352,7 @@ class Vigilante:
                     # Hay algo con otro tamaño (por ejemplo, una descarga a medias): no se pisa.
                     pendientes.append(f["nombre"])
                     continue
-                modo = enlaces.reparar({"origen": f["ruta"], "destino": archivo,
-                                        "accion": "enlace_duro" if enlaces.mismo_disco(f["ruta"], archivo) else "acceso_directo"})
-                self.motor.historial.enlace_reparado(f["ruta"], archivo, modo, f["tamano"])
+                self._vincular(f["ruta"], archivo, forma, f["tamano"])
                 hechos += 1
             reanudado, aviso = False, ""
             if not pendientes:
@@ -289,8 +362,7 @@ class Vigilante:
                 except ErrorFuente as e:
                     aviso = str(e)
             return {"hechos": hechos, "pendientes": pendientes, "reanudado": reanudado, "aviso": aviso}
-        finally:
-            self.motor._lock.release()
+        return self._hacer(t["titulo"], forma, trabajo)
 
     def reanudar(self, ids: list[str]) -> None:
         """Solo los que tienen todos sus archivos: si falta alguno, volvería a descargarlo."""

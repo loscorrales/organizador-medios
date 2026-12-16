@@ -336,3 +336,7 @@ details.mas > .pila { margin-top: 14px; }
 .prueba { background: var(--verde-suave); border-radius: 9px; padding: 9px 13px; font-size: 13.5px; }
 .prueba b { display: block; }
 .prueba.mal { background: var(--rojo-suave); }
+.carpetas .archivo { display: block; }
+.carpetas .archivo span { display: block; overflow-wrap: anywhere; }
+.carpetas .archivo small { color: var(--suave, inherit); opacity: .75; }
+.carpetas .archivo.igual { background: var(--verde-suave); }

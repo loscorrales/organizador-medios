@@ -143,7 +143,8 @@ Con Download Station conectado, además:
 **Torrents → Con problemas** muestra los que han perdido su archivo. El archivo
 se localiza en la biblioteca por su **tamaño exacto en bytes**, se enlaza en la
 ruta original y se reanuda el torrent, que Download Station verifica antes de
-compartir. Si hay varios candidatos, decides tú. No se borra ni se mueve nada.
+compartir. Si hay varios candidatos o no aparece, puedes elegir el archivo a mano: debe
+ocupar lo mismo. También eliges cómo vincularlo. No se borra ni se mueve nada.
 
 ### Volver a compartir con un .torrent
 
@@ -160,18 +161,29 @@ y el archivo original, sin recodificar ni editar.
 1. Descarga el `.torrent` desde su página en el tracker. No lo añadas a Download
    Station.
 2. Abre **Torrents → Volver a compartir** y elige ese archivo.
-3. Revisa el resultado. Hasta aquí no se ha cambiado nada en el NAS.
-4. Pulsa **Compartir**. Download Station verifica los archivos, lo que puede
+3. Revisa el resultado. Si no lo encuentra o prefieres otro, pulsa **Elegir yo el
+   archivo** y búscalo en el NAS; los del tamaño correcto salen marcados. También
+   puedes indicar una carpeta. Hasta aquí no se ha cambiado nada.
+4. Elige **cómo vincularlo** y pulsa **Compartir**. Download Station verifica los archivos, lo que puede
    tardar varios minutos si son grandes, y empieza a compartir.
+
+**Formas de vincularlo:**
+
+| Forma | Espacio | Cuándo usarla |
+|---|---|---|
+| **Automático** (recomendado) | ×1 | Enlace duro y, si no es posible, acceso directo |
+| **Enlace duro** | ×1 | Mismo disco y carpeta compartida. Puedes borrar la descarga sin perder la película |
+| **Acceso directo** (*symlink*) | ×1 | Discos distintos. Si mueves la película, el torrent deja de compartir |
+| **Copia** | ×2 | Para que el torrent y la biblioteca sean independientes. Se hace en segundo plano |
 
 **Qué ocurre por dentro:**
 
 1. Se buscan archivos del mismo tamaño en las bibliotecas y en Descargas.
 2. Se compara su contenido con las huellas SHA-1 del `.torrent`, en unos 24
-   puntos repartidos por cada archivo. La verificación completa la hace después
-   Download Station.
-3. Se enlazan en Descargas con el nombre y las carpetas del torrent. No ocupan
-   más espacio y la biblioteca no cambia.
+   puntos repartidos por cada archivo. Un archivo elegido a mano pasa el mismo
+   control. La verificación completa la hace después Download Station.
+3. Se vinculan en Descargas con el nombre y las carpetas del torrent. La
+   biblioteca no cambia.
 4. El torrent se añade a Download Station con esa carpeta como destino.
 
 **Protección del ratio.** Algunas versiones de Download Station no reconocen los

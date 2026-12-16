@@ -55,7 +55,7 @@ def cliente(tmp_path, monkeypatch):
 
 def test_flujo_completo(cliente):
     c, base = cliente
-    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.4.0"}
+    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.5.0"}
     assert c("GET", "/api/resumen")[0] == 401
     assert c("POST", "/api/primera-vez", {"contrasena": "123"})[0] == 400
     assert c("POST", "/api/primera-vez", {"contrasena": "secreta1"})[0] == 200
