@@ -232,14 +232,28 @@ Torrents que no pueden compartir porque les falta su archivo.
 - **Rescatar** enlaza el archivo encontrado en Descargas. El contenido se
   comprueba con las huellas del `.torrent`; otra versión se rechaza.
 - **Elegir archivo** permite buscarlo a mano. Debe ocupar lo mismo.
-- **Eliminar** quita de Download Station los que no están en ningún disco o ya no
-  existen en el tracker. No toca la biblioteca.
+- **Quitar de Download Station** saca de la lista los que ya no se pueden
+  compartir. **No borra ningún archivo completo**, ni de la biblioteca ni de
+  Descargas. Solo se pierde lo bajado de los que no terminaron.
+
+Cada torrent indica si tienes el archivo y dónde, y si el torrent sigue en el
+tracker:
+
+| Archivo | Torrent | Al quitarlo |
+|---|---|---|
+| Lo tienes | Borrado del tracker | El archivo se queda donde está |
+| No se encuentra | Borrado del tracker | No pierdes nada |
+| No se encuentra | Sigue en el tracker | Para tenerlo, hay que volver a bajarlo |
+| No terminó de bajar | Borrado del tracker | Se pierde lo bajado |
+
+«Tienes otra versión» significa que hay un archivo con el mismo título y año (o
+episodio), pero no es el del torrent.
 
 | Situación | Qué usar |
 |---|---|
 | El torrent sigue en Download Station, pero no encuentra su archivo | **Archivos → Sin archivo → Rescatar** |
 | Lo borraste de Download Station y alguien pide resiembra | **Torrents → Volver a compartir**, con el `.torrent` |
-| El archivo ya no está en el NAS | **Eliminar**, o descargarlo de nuevo |
+| El archivo ya no está en el NAS | **Quitar de Download Station**, o descargarlo de nuevo |
 
 ### Limpiar Descargas
 
