@@ -28,6 +28,8 @@ AJUSTES_INICIALES = {
     "ds_dispositivo": "",        # recuerda la verificación en dos pasos
     "ds_sin_verificar": False,
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
+    "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
+    "espacio_minimo": 5,         # avisar si a un disco le queda menos de este tanto por ciento; 0 = no avisar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
     "aviso_ficha": True,
     "aviso_torrents": True,
@@ -171,6 +173,20 @@ class Configuracion:
             for clave, valor in cambios.items():
                 if clave in AJUSTES_INICIALES and clave not in ("tareas", "contrasena"):
                     self._datos[clave] = valor
+            self._guardar()
+
+    def exportar(self) -> dict:
+        """Todo, claves incluidas, menos la contraseña de la web."""
+        with self._lock:
+            return {k: copy.deepcopy(v) for k, v in self._datos.items() if k != "contrasena"}
+
+    def restaurar(self, datos: dict) -> None:
+        """Cambia todos los ajustes por los de una copia. La contraseña de la web sigue siendo la actual."""
+        nuevos = {**copy.deepcopy(AJUSTES_INICIALES), **{k: v for k, v in self._migrar(dict(datos)).items() if k in AJUSTES_INICIALES}}
+        nuevos["tareas"] = [self._completar_tarea(t) for t in nuevos["tareas"]]
+        with self._lock:
+            nuevos["contrasena"] = self._datos.get("contrasena", "")
+            self._datos = nuevos
             self._guardar()
 
     def poner_contrasena(self, hash_: str, solo_si_falta: bool = False) -> bool:

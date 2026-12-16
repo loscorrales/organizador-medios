@@ -60,6 +60,7 @@ class Torrent:
         self.bajado = int((extra.get("transfer") or {}).get("size_downloaded") or 0)
         self.subido = int((extra.get("transfer") or {}).get("size_uploaded") or 0)
         self.velocidad = int((extra.get("transfer") or {}).get("speed_download") or 0)
+        self.compartido = int((extra.get("detail") or {}).get("seedelapsed") or 0)      # segundos
         self.carpeta = (extra.get("detail") or {}).get("destination") or ""
         self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
                          for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]
@@ -87,7 +88,7 @@ class Torrent:
     def a_dict(self) -> dict:
         return {"tracker": self.tracker, "tracker_texto": self.tracker_texto, "id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
                 "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
-                "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
+                "compartido": self.compartido, "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
 
 
 class DownloadStation(ClienteJSON):

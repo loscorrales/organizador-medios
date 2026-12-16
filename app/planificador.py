@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import logging
+import sqlite3
 import threading
 import time
 
@@ -78,7 +79,7 @@ class Planificador(threading.Thread):
         self.paso = paso
         self._parar = threading.Event()
         self.latido = time.time()
-        self._vigilado = self._limpiado = 0.0
+        self._vigilado = self._limpiado = self._copiado = 0.0
 
     def parar(self) -> None:
         self._parar.set()
@@ -115,6 +116,15 @@ class Planificador(threading.Thread):
                 log.warning("%s", m)
             if mensajes and self.config.get("aviso_torrents", True):
                 self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + "\n".join(html.escape(m) for m in mensajes[:10]))
+            lleno = self.motor.espacio.revisar()
+            if lleno:
+                self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
+        if ahora - self._copiado >= 3600 and not self.motor.en_curso:
+            self._copiado = ahora
+            try:
+                self.motor.copias.revisar(ahora)
+            except (OSError, sqlite3.Error) as e:
+                log.warning("No se pudo guardar la copia de seguridad: %s", e)
         if ahora - self._limpiado >= 86400:
             self._limpiado = ahora
             self.historial.limpiar()

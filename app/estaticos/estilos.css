@@ -358,3 +358,11 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .modal p { white-space: pre-line; }
 @media (max-width: 600px) { .lateral .nav { padding: 8px 2px; font-size: 11.5px; } }
 #archivos { margin-top: 14px; gap: 18px; }
+.disco b { font-size: 14px; }
+.disco small, .copias small { color: var(--suave); font-size: 13px; }
+.progreso.lleno > div { background: #c93636; }
+.ojo { color: var(--ambar) !important; display: block; }
+.torrent small { display: block; }
+.calidad { display: block; font-weight: 560; }
+.acciones-nombre { flex: none !important; display: grid; gap: 6px; }
+@media (max-width: 600px) { .previa-cab { flex-wrap: wrap; } }

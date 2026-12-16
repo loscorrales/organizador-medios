@@ -179,6 +179,7 @@ class Vigilante:
             d["nota"] = self._notas.get(t.id, "")
             d["repetido"] = t.repetido
             d["eliminable"] = t.tracker == "borrado"
+            d["pendiente"] = self.pendiente(t)
             if t.id in faltan:
                 d["faltan"] = [self._falta(r, n, historial, biblioteca) for r, n in faltan[t.id]]
                 d["rescatable"] = any(f["candidatos"] for f in d["faltan"])
@@ -201,6 +202,11 @@ class Vigilante:
                     d["rescatable"] = False        # enlazarlo no sirve: el tracker no lo admite
         self._resumir(grupos)
         return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso, "fuera": self._sin_montar()}
+
+    def pendiente(self, t: Torrent) -> int:
+        """Segundos que faltan para cumplir el tiempo mínimo del tracker. Si ya lo ha borrado, nada."""
+        minimo = int(self.motor.config.get("ds_dias_minimos", 7) or 0) * 86400
+        return 0 if t.tracker == "borrado" or not t.bajado_entero else max(0, minimo - t.compartido)
 
     def _situacion(self, t: Torrent, d: dict, historial: dict, discos: dict[int, list[str]]) -> dict:
         """¿Tienes el archivo de ese torrent? {estado, donde}, para decidir con conocimiento si quitarlo.
@@ -287,6 +293,9 @@ class Vigilante:
             t = datos.get(id_)
             if not t or not t["eliminable"]:
                 errores.append(f"{t['titulo'] if t else 'Un torrent'}: ya no hace falta quitarlo.")
+                continue
+            if t["pendiente"]:
+                errores.append(f"{t['titulo']}: aún no ha cumplido el tiempo mínimo de tu tracker.")
                 continue
             try:
                 ds.quitar(id_)

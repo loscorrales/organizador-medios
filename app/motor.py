@@ -12,13 +12,16 @@ from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtit
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
+from .copias import Copias
 from .descargas import DownloadStation, Indice
+from .espacio import Espacio
 from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
 from .historial import Historial
 from .novedades import Novedades
 from .plex import Plex
 from .limpieza import Limpieza
 from .red import ErrorFuente
+from .peliculas import Peliculas
 from .repetidos import Repetidos
 from .tmdb import TMDB
 from .torrents import Vigilante
@@ -64,6 +67,9 @@ class Motor:
         self.repetidos = Repetidos(self)
         self.limpieza = Limpieza(self)
         self.novedades = Novedades(self)
+        self.peliculas = Peliculas(self)
+        self.espacio = Espacio(self)
+        self.copias = Copias(self)
 
     # ---- fuentes ---------------------------------------------------------
     def _servicio(self, clase, *claves: str, **extra):
