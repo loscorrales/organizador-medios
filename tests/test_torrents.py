@@ -167,7 +167,8 @@ def test_rescate_con_dudas_lo_decide_una_persona(ds):
     nas.tareas = [tarea_ds("1", "finished", destino, ("x.mkv", GRANDE))]
     assert motor.torrents.rescatar("1")["pendientes"] == ["x.mkv"] and nas.reanudadas == []
     ajeno = crear(base / "secreto.txt", b"z")
-    assert motor.torrents.rescatar("1", {str(descargas / "x.mkv"): str(ajeno)})["hechos"] == 0
+    with pytest.raises(ErrorOperacion, match="no ocupa lo mismo"):
+        motor.torrents.rescatar("1", {str(descargas / "x.mkv"): str(ajeno)})
     assert motor.torrents.rescatar("1", {str(descargas / "x.mkv"): str(b)})["reanudado"]
     assert os.path.samefile(descargas / "x.mkv", b) and a.exists()
 

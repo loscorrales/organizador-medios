@@ -412,7 +412,7 @@ function editarTarea(t) {
   };
 }
 
-function elegirCarpeta(inicial, alElegir) {
+function elegirCarpeta(inicial, alElegir, archivo = null) {  // archivo: { tamano } para elegir también archivos
   // Este selector se abre encima del editor: guardamos el editor y lo restauramos al terminar.
   const capa = $("#capa-modal");
   const anterior = capa.firstElementChild;
@@ -424,19 +424,22 @@ function elegirCarpeta(inicial, alElegir) {
   contenedor.addEventListener("mousedown", (e) => { if (e.target === contenedor) cerrar(); });
   async function pintar(ruta) {
     let datos;
-    try { datos = await api("GET", "/api/carpetas?ruta=" + encodeURIComponent(ruta || "")); }
+    try { datos = await api("GET", "/api/carpetas?ruta=" + encodeURIComponent(ruta || "") + (archivo ? "&archivos=1" : "")); }
     catch (e) { if (ruta) return pintar(""); return aviso(e.message, true); }
-    contenedor.innerHTML = `<div class="modal estrecho"><header><div><h2>Elegir carpeta</h2><p class="tenue"><code>${esc(datos.ruta || "Discos")}</code></p></div>
+    contenedor.innerHTML = `<div class="modal estrecho"><header><div><h2>${archivo ? "Elegir archivo" : "Elegir carpeta"}</h2><p class="tenue"><code>${esc(datos.ruta || "Discos")}</code></p></div>
       <button class="boton fantasma" data-x>✕</button></header>
       <div class="cuerpo pila"><div class="carpetas">
         ${datos.ruta ? `<button data-ir="${esc(datos.padre)}">⬑ Subir</button>` : ""}
-        ${datos.carpetas.map((c) => `<button data-ir="${esc(c.ruta)}">${icono("carpeta")}${esc(c.nombre)}</button>`).join("") || '<p class="tenue" style="padding:12px 14px">Sin subcarpetas</p>'}
+        ${datos.carpetas.map((c) => `<button data-ir="${esc(c.ruta)}">${icono("carpeta")}${esc(c.nombre)}</button>`).join("") || (archivo ? "" : '<p class="tenue" style="padding:12px 14px">Sin subcarpetas</p>')}
+        ${(datos.archivos || []).map((a) => `<button class="archivo ${archivo.tamanos.includes(a.tamano) ? "igual" : ""}" data-archivo="${esc(a.ruta)}"><span>${esc(a.nombre)}</span><small>${tamano(a.tamano)}${archivo.tamanos.includes(a.tamano) ? " · mismo tamaño" : ""}</small></button>`).join("")}
       </div>
-      ${datos.ruta ? `<div class="con-boton"><input type="text" placeholder="Nueva carpeta aquí" data-nueva><button class="boton" data-crear>Crear</button></div>` : ""}</div>
-      <footer><button class="boton" data-x>Cancelar</button><button class="boton primario" data-usar ${datos.ruta ? "" : "disabled"}>Usar esta carpeta</button></footer></div>`;
+      ${datos.ruta && !archivo ? `<div class="con-boton"><input type="text" placeholder="Nueva carpeta aquí" data-nueva><button class="boton" data-crear>Crear</button></div>` : ""}</div>
+      <footer><button class="boton" data-x>Cancelar</button><button class="boton primario" data-usar ${datos.ruta ? "" : "disabled"}>${archivo ? "Buscar en esta carpeta" : "Usar esta carpeta"}</button></footer></div>`;
+    if (archivo && archivo.soloArchivo) $("[data-usar]", contenedor).remove();
     $$("[data-x]", contenedor).forEach((b) => (b.onclick = cerrar));
     $$("[data-ir]", contenedor).forEach((b) => (b.onclick = () => pintar(b.dataset.ir)));
-    $("[data-usar]", contenedor).onclick = () => { alElegir(datos.ruta); cerrar(); };
+    $$("[data-archivo]", contenedor).forEach((b) => (b.onclick = () => { alElegir(b.dataset.archivo); cerrar(); }));
+    if ($("[data-usar]", contenedor)) $("[data-usar]", contenedor).onclick = () => { alElegir(datos.ruta); cerrar(); };
     const crear = $("[data-crear]", contenedor);
     if (crear) crear.onclick = async () => {
       const nombre = $("[data-nueva]", contenedor).value.trim();
@@ -656,7 +659,8 @@ async function vistaTorrents(filtro) {
       detalle = t.faltan.length ? (t.rescatable ? `Falta${t.faltan.length > 1 ? `n ${t.faltan.length} archivos` : " su archivo"} en Descargas. Está en tu biblioteca.` : "Falta su archivo y no se encuentra en la biblioteca.")
         : !t.visible ? `${t.texto}. Su carpeta no está montada en el contenedor.` : t.error ? `Error: ${t.error}` : t.texto;
       boton = t.rescatable ? `<button class="boton primario pequeno" data-rescatar="${esc(t.id)}">Rescatar</button>`
-        : t.faltan.length || !t.visible ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+        : t.faltan.length && t.visible ? `<button class="boton pequeno" data-rescatar="${esc(t.id)}">Elegir archivo</button>`
+        : !t.visible ? "" : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
     }
     if (t.nota) detalle = t.nota;
     return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton}</div>`;
@@ -664,6 +668,7 @@ async function vistaTorrents(filtro) {
   const lista = d[filtro], rescatables = d.problemas.filter((t) => t.rescatable && t.faltan.every((f) => f.seguro));
   caja.innerHTML = `<div class="previa-cab">${PESTANAS.map(([id, n]) => `<button class="filtro ${id === filtro ? "si" : ""}" data-f="${id}">${n} · ${d[id].length}</button>`).join("")}</div>
     ${filtro === "problemas" && rescatables.length > 1 ? `<div class="aviso">${icono("hoja")}<p style="flex:1">Se pueden rescatar ${rescatables.length} torrents sin dudas.</p><button class="boton primario pequeno" id="rescatar-todos">Rescatar todos</button></div>` : ""}
+    ${d.proceso ? `<div class="aviso ambar">${icono("info")}<p>${esc(d.proceso)}</p></div>` : ""}
     <div class="tarjeta">${lista.map(fila).join("") || `<div class="vacio"><p>${filtro === "problemas" ? "Ningún torrent tiene problemas." : "Nada por aquí."}</p></div>`}</div>`;
   $$("[data-f]", caja).forEach((b) => (b.onclick = () => vistaTorrents(b.dataset.f)));
   $$("[data-rescatar]", caja).forEach((b) => (b.onclick = () => rescatar(d.problemas.find((t) => t.id === b.dataset.rescatar))));
@@ -683,23 +688,46 @@ async function vistaTorrents(filtro) {
   };
 }
 
+const FORMAS = [["auto", "Automático (recomendado)"], ["enlace_duro", "Enlace duro"], ["acceso_directo", "Acceso directo (symlink)"], ["copiar", "Copia"]];
+const AYUDA_FORMAS = {
+  auto: "Enlace duro y, si están en discos distintos, acceso directo. No ocupa más.",
+  enlace_duro: "El mismo archivo con dos nombres. No ocupa más y puedes borrar la descarga cuando quieras.",
+  acceso_directo: "No ocupa más y sirve entre discos. Si luego mueves la película, el torrent deja de compartir.",
+  copiar: "Ocupa el doble y tarda más, pero el torrent y la biblioteca quedan independientes.",
+};
+const campoForma = (duro = true) => `<label class="campo">Cómo vincularlo<select data-forma>${FORMAS.map(([id, n]) => `<option value="${id}" ${id === "enlace_duro" && !duro ? "disabled" : ""}>${n}${id === "enlace_duro" && !duro ? ": están en discos distintos" : ""}</option>`).join("")}</select><span class="ayuda" data-ayuda-forma>${AYUDA_FORMAS.auto}</span></label>`;
+const activarForma = (m) => { const s = $("[data-forma]", m); if (s) s.onchange = () => { $("[data-ayuda-forma]", m).textContent = AYUDA_FORMAS[s.value]; }; };
+
 function rescatar(t) {
   const corto = (r) => esc(r.split("/").slice(-2).join("/"));
   const m = abrirModal(`<header><h2>Rescatar torrent</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
     <form class="cuerpo pila" id="form-rescate"><p><b>${esc(t.titulo)}</b></p>
       ${t.faltan.map((f, i) => `<label class="campo"><span>${esc(f.nombre)} <span class="ayuda">${tamano(f.tamano)}</span></span>
         ${f.candidatos.length ? `<select data-i="${i}">${f.seguro ? "" : '<option value="">Elige el archivo…</option>'}${f.candidatos.map((c) => `<option value="${esc(c)}">${corto(c)}</option>`).join("")}</select>
-          <span class="ayuda">${f.seguro ? "Coincide el tamaño exacto en bytes." : "Mismo tamaño, pero compruébalo: si no fuera el mismo, Download Station lo sobrescribiría al repararlo."}</span>` : '<span class="ayuda">No está en la biblioteca.</span>'}</label>`).join("")}
-      <p class="suave">Se enlaza el archivo en Descargas y se reanuda. Tu biblioteca no cambia y Download Station lo verifica antes de compartir.</p></form>
+          <span class="ayuda">${f.seguro ? "Coincide el tamaño exacto en bytes." : "Mismo tamaño, pero compruébalo: si no fuera el mismo, Download Station lo sobrescribiría al repararlo."}</span>` : `<select data-i="${i}"><option value="">No se ha encontrado</option></select>`}</label>
+        <div class="fila"><button type="button" class="boton pequeno" data-otro="${i}">${icono("carpeta")}Elegir otro archivo</button></div>`).join("")}
+      ${campoForma()}
+      <p class="suave">Se vincula el archivo en Descargas y se reanuda. Tu biblioteca no cambia y Download Station lo verifica antes de compartir.</p></form>
     <footer><button class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="form-rescate">Rescatar</button></footer>`, "medio");
+  activarForma(m);
+  $$("[data-otro]", m).forEach((b) => (b.onclick = () => {
+    const f = t.faltan[+b.dataset.otro];
+    elegirCarpeta((estado.resumen.tareas[0] || {}).destino_peliculas || "", (ruta) => {
+      const s = $(`select[data-i="${b.dataset.otro}"]`, m);
+      s.innerHTML = `<option value="${esc(ruta)}">${corto(ruta)}</option>` + s.innerHTML;
+      s.value = ruta;
+      if (!$("[data-ojo]", b.parentElement)) b.insertAdjacentHTML("afterend", '<span class="ayuda" data-ojo>Asegúrate de que es el mismo: aquí solo se compara el tamaño.</span>');
+    }, { tamanos: [f.tamano], soloArchivo: true });
+  }));
   $("#form-rescate", m).onsubmit = async (e) => {
     e.preventDefault();
     const elegidos = {};
     $$("[data-i]", m).forEach((s) => { if (s.value) elegidos[t.faltan[+s.dataset.i].ruta] = s.value; });
     try {
-      const r = await api("POST", "/api/torrents/rescatar", { id: t.id, elegidos });
+      const r = await api("POST", "/api/torrents/rescatar", { id: t.id, elegidos, forma: $("[data-forma]", m).value });
       cerrarModal();
-      if (r.pendientes.length) aviso(`Faltan por encontrar: ${r.pendientes.join(", ")}. No se ha reanudado.`, true);
+      if (r.en_curso) aviso("Copiando. Se reanudará al terminar.");
+      else if (r.pendientes.length) aviso(`Faltan por encontrar: ${r.pendientes.join(", ")}. No se ha reanudado.`, true);
       else aviso(r.reanudado ? "Rescatado. Download Station lo está verificando." : `Enlazado, pero no se pudo reanudar: ${r.aviso}`, !r.reanudado);
       vistaTorrents("problemas");
     } catch (err) { aviso(err.message, true); }
@@ -714,7 +742,7 @@ function volverACompartir(carpetas) {
       <div id="hallado" class="pila" aria-live="polite"></div></div>
     <footer><button class="boton" data-cerrar>Cancelar</button><button class="boton primario" id="compartir" disabled>Compartir</button></footer>`, "medio");
   const caja = $("#hallado", m), boton = $("#compartir", m), carpeta = () => ($("#carpeta", m) ? $("#carpeta", m).value : carpetas[0] || "");
-  let torrent = "";
+  let torrent = "", buscarEn = "";
   const buscar = async () => {
     const archivo = $("#torrent", m).files[0];
     boton.disabled = true;
@@ -723,22 +751,33 @@ function volverACompartir(carpetas) {
     caja.innerHTML = '<p class="suave">Buscando en tu biblioteca y comparando el contenido…</p>';
     try {
       torrent = await new Promise((bien, mal) => { const l = new FileReader(); l.onload = () => bien(l.result.split(",")[1] || ""); l.onerror = () => mal(new Error("No se pudo leer el archivo.")); l.readAsDataURL(archivo); });
-      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta() });
+      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta(), buscar_en: buscarEn });
       const bien = r.archivos.filter((a) => a.encontrado), corto = (x) => x.split("/").slice(-2).join("/");
       caja.innerHTML = `<p><b>${esc(r.nombre)}</b> <span class="ayuda">${tamano(r.tamano)}</span></p>
         <div class="prueba ${r.posible ? "" : "mal"}"><b>${r.posible ? `✓ ${bien.length === 1 ? "Es el mismo archivo" : `${bien.length} archivos iguales`}` : "✕ No se puede compartir"}</b>
           <span>${r.posible ? bien.slice(0, 3).map((a) => esc(corto(a.encontrado))).join("<br>") + (bien.length > 3 ? `<br>y ${bien.length - 3} más` : "") : esc(r.motivo)}</span></div>
         ${r.posible && r.falta ? `<p class="suave">Faltan extras pequeños (${tamano(r.falta)}) que bajará Download Station.</p>` : ""}
-        ${r.posible ? '<p class="suave">Se enlaza en Descargas con su nombre original y no ocupa más. Si Download Station intentara descargarlo de nuevo, se pausa solo.</p>' : ""}`;
+        ${botonElegir(r.archivos)}
+        ${r.posible ? campoForma(r.duro) : ""}
+        ${r.posible ? '<p class="suave">Aparecerá en Descargas con su nombre original. Si Download Station intentara descargarlo de nuevo, se pausa solo.</p>' : ""}`;
       boton.disabled = !r.posible;
-    } catch (e) { caja.innerHTML = `<div class="prueba mal"><span>${esc(e.message)}</span></div>`; }
+      activarForma(m);
+    } catch (e) { caja.innerHTML = `<div class="prueba mal"><span>${esc(e.message)}</span></div>${buscarEn ? botonElegir() : ""}`; }
+    $$("[data-elegir-archivo]", caja).forEach((b) => (b.onclick = () => elegirCarpeta(buscarEn ? buscarEn.replace(/\/[^/]*$/, "") : (estado.resumen.tareas[0] || {}).destino_peliculas || "", (ruta) => { buscarEn = ruta; buscar(); }, { tamanos })));
+    $$("[data-automatico]", caja).forEach((b) => (b.onclick = () => { buscarEn = ""; buscar(); }));
   };
-  $("#torrent", m).onchange = buscar;
+  let tamanos = [];
+  const botonElegir = (archivos) => {
+    if (archivos) tamanos = archivos.map((a) => a.tamano);
+    return `<div class="fila"><button type="button" class="boton pequeno" data-elegir-archivo>${icono("carpeta")}Elegir yo el archivo</button>${buscarEn ? '<button type="button" class="boton fantasma pequeno" data-automatico>Búsqueda automática</button>' : ""}</div>`;
+  };
+  $("#torrent", m).onchange = () => { buscarEn = ""; buscar(); };
   if ($("#carpeta", m)) $("#carpeta", m).onchange = buscar;
   boton.onclick = async () => {
     boton.disabled = true;
     try {
-      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta(), aplicar: true });
+      const r = await api("POST", "/api/torrents/resembrar", { torrent, carpeta: carpeta(), buscar_en: buscarEn, forma: $("[data-forma]", m).value, aplicar: true });
+      if (r.en_curso) { cerrarModal(); aviso("Copiando. Se añadirá a Download Station al terminar."); vistaTorrents(); return; }
       if (!r.anadido) { caja.innerHTML = `<div class="prueba mal"><span>${esc(r.aviso)}</span></div>`; return; }
       cerrarModal(); aviso("Añadido. Download Station lo está verificando."); vistaTorrents();
     } catch (e) { aviso(e.message, true); boton.disabled = false; }
