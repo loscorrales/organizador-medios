@@ -62,6 +62,26 @@ def test_eliminar_solo_lo_que_no_tiene_arreglo(ds):  # noqa: F811
     assert not os.path.lexists(descargas / "perdido.mkv") and (descargas / "muerto.mkv").exists()
 
 
+def test_dice_si_tienes_el_archivo(ds):  # noqa: F811
+    base, descargas, motor, tarea, nas, destino = ds
+    borrado = lambda *a, **k: con_tracker(tarea_ds(*a, **k), "InfoHash not found.")  # noqa: E731
+    dura = grande(base / "Peliculas" / "Dune (2021).mkv", b"1", GRANDE)
+    os.link(dura, descargas / "dura.mkv")
+    blanda = grande(base / "Peliculas" / "Alien (1979).mkv", b"2", GRANDE + 1)
+    (descargas / "blanda.mkv").symlink_to(blanda)
+    grande(descargas / "suelta.mkv", b"3", GRANDE + 2)
+    movida = grande(base / "Peliculas" / "Movida (2001).mkv", b"4", GRANDE + 3)
+    nas.tareas = [borrado("1", "seeding", destino, ("dura.mkv", GRANDE)), borrado("2", "seeding", destino, ("blanda.mkv", GRANDE + 1)),
+                  borrado("3", "seeding", destino, ("suelta.mkv", GRANDE + 2)), borrado("4", "seeding", destino, ("movida.mkv", GRANDE + 3)),
+                  borrado("5", "seeding", destino, ("Dune.2021.2160p-X.mkv", GRANDE + 4)), tarea_ds("6", "seeding", destino, ("nada.mkv", GRANDE + 5)),
+                  borrado("7", "downloading", destino, ("bajando.mkv", GRANDE), bajado=.4)]
+    v = {t["id"]: t for t in motor.torrents.lista()["problemas"]}
+    assert {i: (t["archivo"]["estado"], t["archivo"]["donde"]) for i, t in v.items()} == {
+        "1": ("tienes", str(dura)), "2": ("tienes", str(blanda)), "3": ("descargas", str(descargas / "suelta.mkv")),
+        "4": ("tienes", str(movida)), "5": ("otra", str(dura)), "6": ("no", ""), "7": ("medias", "")}
+    assert v["4"]["eliminable"] and not v["4"]["rescatable"]
+
+
 def test_rehace_el_enlace_si_mueves_la_pelicula(listo):  # noqa: F811
     base, descargas, motor, nas, nuevo, custodias = listo
     largo = VIDEO * 22                                     # más de 20 MB: lo que se busca en los discos

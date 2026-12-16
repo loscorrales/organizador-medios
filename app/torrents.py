@@ -14,7 +14,8 @@ import time
 import uuid
 
 from . import enlaces, operaciones, resembrar
-from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO
+from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO, analizar
+from .comparar import normalizar
 from .descargas import Indice, Torrent
 from .red import ErrorFuente
 
@@ -36,6 +37,7 @@ class Vigilante:
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
         self._discos: tuple[float, dict[int, list[str]]] = (0, {})
+        self._titulos: tuple[float, dict[tuple, str]] = (-1, {})
         self._arreglados: set[str] = set()
         self._recargas: dict[str, int] = {}
         self._trackers: dict[str, str] = {}
@@ -168,6 +170,8 @@ class Vigilante:
         tamanos = {n for f in faltan.values() for _, n in f}
         biblioteca = self._por_tamano(tamanos)
         biblioteca |= self._en_discos(tamanos - set(biblioteca))
+        muertos = {n for t in torrents if t.tracker == "borrado" for _, n, _ in t.archivos}
+        discos = self._en_discos(tamanos | muertos)
         grupos: dict[str, list] = {"descargando": [], "compartiendo": [], "problemas": []}
         for t in torrents:
             d = t.a_dict()
@@ -191,8 +195,60 @@ class Vigilante:
                 grupos["compartiendo"].append(d)
             else:
                 grupos["descargando"].append(d)
+            if "faltan" in d and (d["faltan"] or t.tracker == "borrado"):
+                d["archivo"] = self._situacion(t, d, historial, discos)
+                if t.tracker == "borrado":
+                    d["rescatable"] = False        # enlazarlo no sirve: el tracker no lo admite
         self._resumir(grupos)
         return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso, "fuera": self._sin_montar()}
+
+    def _situacion(self, t: Torrent, d: dict, historial: dict, discos: dict[int, list[str]]) -> dict:
+        """¿Tienes el archivo de ese torrent? {estado, donde}, para decidir con conocimiento si quitarlo.
+
+        estado: «tienes», «descargas» (solo ahí), «dudoso», «parte», «otra» (versión), «no», «medias» o «sin_ver»."""
+        if not t.bajado_entero:
+            return {"estado": "medias", "donde": ""}
+        if not d["visible"]:
+            return {"estado": "sin_ver", "donde": ""}
+        rutas = self.rutas(t, historial)
+        if t.sin_lista and os.path.isdir(rutas[0][0]):
+            return {"estado": "descargas", "donde": rutas[0][0]}
+        rutas = [x for x in rutas if x[1] >= MINIMO_SEGURO] or rutas       # lo que importa es el vídeo, no el .nfo
+        faltan, sitios, dudas = {f["ruta"]: f for f in d["faltan"]}, [], False
+        for ruta, tamano in rutas:
+            if self._bien(ruta, tamano):
+                real = os.path.realpath(ruta)      # con un enlace duro se enseña su nombre de la biblioteca
+                sitios.append(next((x for x in discos.get(tamano, []) if os.path.samefile(x, real)), real))
+            elif ruta in faltan and faltan[ruta]["candidatos"]:
+                sitios.append(faltan[ruta]["candidatos"][0])
+                dudas = dudas or not faltan[ruta]["seguro"]
+        if not sitios:
+            otra = self._por_titulo(t.titulo)
+            return {"estado": "otra" if otra else "no", "donde": otra}
+        donde = sitios[0] if len(rutas) == 1 else os.path.dirname(sitios[0])
+        if len(sitios) < len(rutas):
+            return {"estado": "parte", "donde": donde}
+        carpetas = tuple(os.path.realpath(c) + os.sep for c in self._carpetas())
+        solo_descargas = any(s.startswith(carpetas) for s in sitios)
+        return {"estado": "dudoso" if dudas else "descargas" if solo_descargas else "tienes", "donde": donde}
+
+    @staticmethod
+    def _clave_titulo(nombre: str) -> tuple | None:
+        a = analizar(nombre)
+        if a.tipo == "serie":
+            return (normalizar(a.titulo), a.temporada, *a.episodios) if a.titulo and a.episodios else None
+        return (normalizar(a.titulo), a.anio) if a.titulo and a.anio else None
+
+    def _por_titulo(self, titulo: str) -> str:
+        """Otra versión de lo mismo: coincide el título y el año (o el episodio), aunque no el archivo."""
+        if self._titulos[0] != self._discos[0]:
+            nombres = {}
+            for ruta in (r for lista in self._discos[1].values() for r in lista):
+                if clave := self._clave_titulo(os.path.basename(ruta)):
+                    nombres.setdefault(clave, ruta)
+            self._titulos = (self._discos[0], nombres)
+        ruta = self._titulos[1].get(self._clave_titulo(titulo), "")
+        return ruta if ruta and os.path.exists(ruta) else ""
 
     def _sin_montar(self) -> list[str]:
         """Carpetas compartidas del NAS en las que no se puede buscar."""

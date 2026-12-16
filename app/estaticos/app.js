@@ -717,22 +717,44 @@ function elegibles(caja, boton, texto) {
 }
 const sinNada = (texto) => `<div class="tarjeta vacio"><p>${texto}</p></div>`;
 
+// Qué pasa con cada torrent que no se puede compartir: si tienes el archivo, si vive el torrent y qué se pierde al quitarlo.
+const SITUACION = {
+  tienes: ["verde", "✓ Tienes el archivo"], descargas: ["verde", "✓ Tienes el archivo, en Descargas"], dudoso: ["ambar", "Quizá tienes el archivo"],
+  parte: ["ambar", "Tienes solo una parte"], otra: ["ambar", "Tienes otra versión"], no: ["rojo", "✕ No encuentro el archivo"],
+  medias: ["gris", "No terminó de bajar"], sin_ver: ["gris", "No puedo mirar en su carpeta"],
+};
+const GRUPOS_QUITAR = [
+  ["tengo", "Tienes el archivo, pero el tracker borró el torrent", "Al quitarlos solo salen de la lista. Tus archivos se quedan donde están."],
+  ["nada", "El tracker borró el torrent y no encuentro el archivo", "Al quitarlos no pierdes nada."],
+  ["bajar", "No encuentro el archivo, pero el tracker no ha borrado el torrent", "Al quitarlos no se borra ningún archivo. Si los quieres, tendrás que bajarlos otra vez."],
+  ["medias", "No terminaron de bajar y el tracker los borró", "Al quitarlos se pierde lo que llevaban bajado."],
+];
+const grupoQuitar = (t) => (t.archivo.estado === "medias" ? "medias" : t.tracker !== "borrado" ? "bajar" : ["tienes", "descargas"].includes(t.archivo.estado) ? "tengo" : "nada");
+
 async function archivosFaltan(caja, buscar) {
   const d = await pedirTorrents(caja, buscar);
   if (!d) return;
   const lista = d.problemas.filter(sinArchivo), hallados = lista.filter((t) => t.rescatable), quitar = lista.filter((t) => t.eliminable);
   const seguros = hallados.filter((t) => t.faltan.every((f) => f.seguro));
-  const donde = (t) => esc([...new Set(t.faltan.filter((f) => f.candidatos.length).map((f) => f.candidatos[0].split("/").slice(2, -1).slice(0, 2).join("/")))].join(", "));
+  const corto = (r) => esc(r.split("/").slice(2).join("/"));
+  const estadoDe = (t) => `<span class="situacion"><span class="chip ${SITUACION[t.archivo.estado][0]}">${SITUACION[t.archivo.estado][1]}</span>
+    <span class="chip ${t.tracker === "bien" ? "azul" : "gris"}">${t.tracker === "borrado" ? "✕ Torrent borrado del tracker" : t.tracker === "bien" ? "✓ Torrent en el tracker" : "Torrent: el tracker no contesta"}</span></span>
+    ${t.archivo.donde ? `<small>${corto(t.archivo.donde)}</small>` : ""}`;
   caja.innerHTML = `<div class="fila"><button class="boton" id="buscar">${icono("fuentes")}Buscar en todos los discos</button></div>
-    ${d.fuera.length ? `<p class="suave nota-lista">No puedo mirar en ${esc(d.fuera.map((r) => r.split("/").slice(1).join("/")).join(", "))}. Si guardas películas ahí, añade esa carpeta al stack.</p>` : ""}
+    ${quitar.length ? `<div class="prueba"><b>Aquí no se borra ninguna película</b><span>«Quitar» solo saca el torrent de la lista de Download Station.</span></div>` : ""}
     ${d.proceso ? `<div class="aviso ambar">${icono("info")}<p>${esc(d.proceso)}</p></div>` : ""}
-    ${hallados.length ? `<section><h3 class="grupo">Encontrados · ${hallados.length}</h3><div class="tarjeta">${seguros.length > 1 ? `<div class="torrent"><div><small>Se enlazan en Descargas para que vuelvan a compartir.</small></div><button class="boton primario pequeno" id="rescatar-todos">Rescatar ${seguros.length}</button></div>` : ""}
-      ${hallados.map((t) => `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>Está en ${donde(t)}</small></div><button class="boton pequeno" data-rescatar="${esc(t.id)}">Rescatar</button></div>`).join("")}</div></section>` : ""}
-    ${quitar.length ? `<section id="quitar-lista"><h3 class="grupo">No se pueden compartir · ${quitar.length}</h3><div class="tarjeta">
-      <div class="torrent"><label class="marcar"><input type="checkbox" data-todos="q">Elegir todos</label><button class="boton peligro pequeno" id="quitar" disabled>Eliminar</button></div>
-      ${quitar.map((t, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="q"><span><b>${esc(t.titulo)}</b><small>${t.tracker === "borrado" ? "El tracker ya no tiene este torrent." : `${tamano(t.tamano)} · no está en ningún disco.`}</small></span></label>
-        ${t.faltan.length && t.visible ? `<button class="boton pequeno" data-rescatar="${esc(t.id)}">Elegir archivo</button>` : ""}</div>`).join("")}</div></section>` : ""}
-    ${lista.length ? "" : sinNada("Todos los torrents tienen su archivo.")}`;
+    ${hallados.length ? `<section><h3 class="grupo">Encontrados · ${hallados.length}</h3><p class="suave explica">Tienes el archivo y se puede volver a compartir. «Rescatar» lo enlaza en Descargas.</p><div class="tarjeta">${seguros.length > 1 ? `<div class="torrent"><div></div><button class="boton primario pequeno" id="rescatar-todos">Rescatar ${seguros.length}</button></div>` : ""}
+      ${hallados.map((t) => `<div class="torrent"><div><b>${esc(t.titulo)}</b>${estadoDe(t)}</div><button class="boton pequeno" data-rescatar="${esc(t.id)}">Rescatar</button></div>`).join("")}</div></section>` : ""}
+    ${GRUPOS_QUITAR.map(([g, titulo, explica]) => {
+      const filas = quitar.map((t, i) => [t, i]).filter(([t]) => grupoQuitar(t) === g);
+      return filas.length ? `<section><h3 class="grupo">${titulo} · ${filas.length}</h3><p class="suave explica">${explica}</p><div class="tarjeta">
+        <div class="torrent"><label class="marcar"><input type="checkbox" data-todos="${g}">Elegir todos</label></div>
+        ${filas.map(([t, i]) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="${g}"><span><b>${esc(t.titulo)}</b>${estadoDe(t)}</span></label>
+          ${g === "bajar" && t.visible ? `<button class="boton pequeno" data-rescatar="${esc(t.id)}">Elegir archivo</button>` : ""}</div>`).join("")}</div></section>` : "";
+    }).join("")}
+    ${lista.length ? "" : sinNada("Todos los torrents tienen su archivo.")}
+    ${d.fuera.length ? P.mas(`Carpetas donde no puedo buscar · ${d.fuera.length}`, `<p class="suave">${esc(d.fuera.map((r) => r.split("/").slice(1).join("/")).join(", "))}. Si guardas películas en alguna, añádela al stack.</p>`) : ""}
+    ${quitar.length ? '<button class="boton peligro flotante" id="quitar" disabled></button>' : ""}`;
   const otra = (b) => { caja.innerHTML = `<p class="suave">${b ? "Recorriendo todos los discos. Puede tardar un minuto…" : ""}</p>${cargando}`; archivosFaltan(caja, b); };
   $("#buscar", caja).onclick = () => otra(true);
   $$("[data-rescatar]", caja).forEach((b) => (b.onclick = () => rescatar(d.problemas.find((t) => t.id === b.dataset.rescatar))));
@@ -746,11 +768,15 @@ async function archivosFaltan(caja, buscar) {
     } catch (err) { aviso(err.message, true); otra(false); }
   };
   if (!quitar.length) return;
-  const marcados = elegibles($("#quitar-lista", caja), $("#quitar", caja), (m) => (m.length ? `Eliminar ${m.length}` : "Eliminar"));
+  const marcados = elegibles(caja, $("#quitar", caja), (m) => (m.length ? `Quitar ${m.length} de Download Station` : "Quitar de Download Station"));
   $("#quitar", caja).onclick = async () => {
-    const ids = marcados().map((i) => quitar[i].id);
-    if (!(await confirmar(`¿Eliminar ${ids.length === 1 ? "este torrent" : `${ids.length} torrents`} de Download Station?`, "Es definitivo: para volver a compartirlos necesitarás su .torrent. Tu biblioteca no se toca.", "Eliminar", true))) return;
-    try { const r = await api("POST", "/api/torrents/quitar", { ids }); aviso(`${r.hechos} eliminados.${r.errores.length ? ` ${r.errores[0]}` : ""}`, !!r.errores.length); }
+    const elegidos = marcados().map((i) => quitar[i]), n = elegidos.length, uno = n === 1, medias = elegidos.filter((t) => t.archivo.estado === "medias").length;
+    const texto = [`Se quita: ${uno ? "el torrent" : `${n} torrents`} de la lista de Download Station.`,
+      medias ? `Se pierde: lo que llevaba${medias === 1 ? "" : "n"} bajado ${medias === 1 ? "1 que no terminó" : `${medias} que no terminaron`}.` : "",
+      "No se borra: ningún archivo completo, ni de tu biblioteca ni de Descargas.",
+      `No se puede deshacer: para volver a compartir${uno ? "lo" : "los"} necesitarás su .torrent.`].filter(Boolean).join("\n");
+    if (!(await confirmar(`¿Quitar ${uno ? "este torrent" : `${n} torrents`} de Download Station?`, texto, "Quitar", true))) return;
+    try { const r = await api("POST", "/api/torrents/quitar", { ids: elegidos.map((t) => t.id) }); aviso(`${r.hechos} quitado${r.hechos === 1 ? "" : "s"} de Download Station.${r.errores.length ? ` ${r.errores[0]}` : ""}`, !!r.errores.length); }
     catch (err) { aviso(err.message, true); }
     otra(false);
   };
