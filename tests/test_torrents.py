@@ -352,5 +352,5 @@ def test_pack_sin_lista_de_archivos_no_se_da_por_perdido(ds):
     motor.torrents._previos = {"1": "seeding"}
     motor.torrents.vigilar()
     assert nas.reanudadas == []
-    with pytest.raises(ErrorOperacion, match="Reinicia"):
+    with pytest.raises(ErrorOperacion, match="Volver a cargar"):
         motor.torrents.reanudar(["1"])

@@ -46,6 +46,8 @@ class NASNuevo:
     def __call__(self, url, cabeceras, datos):
         if "multipart" in cabeceras["Content-Type"]:
             assert url.endswith("/webapi/entry.cgi") and "S1" not in url
+            if cabeceras.get("Cookie") != "id=S1":                           # visto en un DSM 7 real
+                return {"success": False, "error": {"code": 119}}
             self.subidas.append(datos)
             return {"success": self.acepta, "data": {"task_id": ["dbid_9"]}, "error": {"code": 120}}
         if b"method=pause" in datos:
@@ -245,3 +247,34 @@ def test_rescatar_eligiendo_archivo_y_forma(ds):  # noqa: F811
         motor.torrents.rescatar("1", {str(descargas / "a.mkv"): str(crear(base / "Otra" / "y.mkv"))})
     r = motor.torrents.rescatar("1", {str(descargas / "a.mkv"): str(otro)}, "acceso_directo")
     assert r["reanudado"] and (descargas / "a.mkv").is_symlink() and (descargas / "a.mkv").samefile(otro)
+
+
+def test_volver_a_cargar_uno_atascado(listo, monkeypatch):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    monkeypatch.setattr(type(motor.torrents), "PAUSA_RECARGA", 0)
+    t, quitadas, original = torrent("a.mkv", (None, VIDEO)), [], nuevo.nas
+    atasco = tarea_ds("1", "error", os.path.relpath(descargas, base), ("a.mkv", len(VIDEO)))
+    atasco["status_extra"] = {"error_detail": "torrent_duplicate"}
+    nas.tareas = [atasco]
+
+    def red(url, cab, datos):
+        if b"method=delete" in datos:
+            quitadas.append(datos)
+            nas.tareas = []
+            return {"success": True, "data": [{"id": "1", "error": 0}]}
+        return original(url, cab, datos)
+    nuevo.nas = red
+    monkeypatch.setattr(motor.download_station(), "fuente", lambda id_: t)
+    pendientes = lambda: [f for f in os.listdir(motor.config.carpeta) if f.startswith("pendiente-")]  # noqa: E731
+    crear(descargas / "a.mkv", b"roto")
+    with pytest.raises(ErrorOperacion, match="No se ha tocado nada"):
+        motor.torrents.recargar("1")
+    assert not quitadas and not pendientes()
+    (descargas / "a.mkv").write_bytes(VIDEO)
+    assert motor.torrents.recargar("1") == {"ok": True}
+    assert len(quitadas) == len(nuevo.subidas) == len(custodias) == 1 and not pendientes()
+    nas.tareas, nuevo.acepta = [atasco], False
+    with pytest.raises(ErrorOperacion, match="pendiente-"):
+        motor.torrents.recargar("1")
+    assert open(os.path.join(motor.config.carpeta, pendientes()[0]), "rb").read() == t      # nunca se pierde
+    assert (descargas / "a.mkv").read_bytes() == VIDEO

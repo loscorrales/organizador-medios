@@ -115,7 +115,8 @@ class DownloadStation(ClienteJSON):
     def _ruta(self, api: str) -> str:
         if not self._rutas:
             r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
-                             query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task")
+                             query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task,"
+                                   "SYNO.DownloadStation2.Task.Source")
             self._rutas = r.get("data") or {}
         ruta = (self._rutas.get(api) or {}).get("path")
         if not ruta:
@@ -188,21 +189,44 @@ class DownloadStation(ClienteJSON):
                 ruta, parte = nueva, "torrent"
                 campos = {"api": "SYNO.DownloadStation2.Task", "version": 2, "method": "create", "type": '"file"',
                           "file": '["torrent"]', "destination": json.dumps(destino, ensure_ascii=False),
-                          "create_list": "false", "size": len(torrent), "_sid": self._sid}
+                          "create_list": "false", "size": len(torrent)}
             else:
                 ruta, parte = self._ruta("SYNO.DownloadStation.Task"), "file"
                 campos = {"api": "SYNO.DownloadStation.Task", "version": 1, "method": "create",
-                          "destination": destino, "_sid": self._sid}
+                          "destination": destino}
             marca = uuid.uuid4().hex
             cuerpo = b"".join(f'--{marca}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                               for k, v in campos.items())
             cuerpo += (f'--{marca}\r\nContent-Disposition: form-data; name="{parte}"; filename="volver.torrent"\r\n'
                        "Content-Type: application/x-bittorrent\r\n\r\n").encode() + torrent + f"\r\n--{marca}--\r\n".encode()
-            r = self._descargar(f"{self.url}/webapi/{ruta}", {"Content-Type": f"multipart/form-data; boundary={marca}"}, cuerpo)
+            r = self._descargar(f"{self.url}/webapi/{ruta}", 
+                                # al subir archivos, DSM no lee la sesión del formulario
+                                {"Content-Type": f"multipart/form-data; boundary={marca}", "Cookie": f"id={self._sid}"}, cuerpo)
             self._lista = (0, [])
             if not isinstance(r, dict) or not r.get("success"):
                 numero = ((r.get("error") if isinstance(r, dict) else None) or {}).get("code")
                 raise ErrorFuente(f"Download Station no ha aceptado el .torrent (error {numero}).", numero)
+
+    def fuente(self, id_: str) -> bytes:
+        """El .torrent original de una tarea, tal como lo guarda Download Station."""
+        with self._turno:
+            self.torrents(fresco=True)
+            ruta = (self._rutas.get("SYNO.DownloadStation2.Task.Source") or {}).get("path")
+            if not ruta:
+                raise ErrorFuente("Esta versión de Download Station no permite recuperar el .torrent.")
+            datos = urllib.parse.urlencode({"api": "SYNO.DownloadStation2.Task.Source", "version": 2, "method": "download",
+                                            "id": json.dumps(id_), "_sid": self._sid}).encode()
+            return self._bajar(f"{self.url}/webapi/{ruta}", {"Content-Type": "application/x-www-form-urlencoded"}, datos)
+
+    def _bajar(self, url: str, cabeceras: dict, datos: bytes) -> bytes:
+        return pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto)
+
+    def quitar(self, id_: str) -> None:
+        """Quita la tarea de la lista. Download Station conserva los archivos ya terminados."""
+        r = self._tarea("delete", id=id_, force_complete="false")
+        self._lista = (0, [])
+        if any(x.get("error") for x in r.get("data") or [] if isinstance(x, dict)):
+            raise ErrorFuente("Download Station no ha podido quitar la tarea.")
 
     def _buscar_camino(self) -> None:
         """Si no se llega al NAS por su IP, prueba por la red interna de Docker, con el mismo puerto.

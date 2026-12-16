@@ -148,10 +148,18 @@ ocupar lo mismo. También eliges cómo vincularlo. No se borra ni se mueve nada.
 
 Si no está en las carpetas de las tareas, se busca en todos los discos montados.
 
-Cuando Download Station muestra un torrent como «compartiendo» aunque le falte el
-archivo, después de rescatarlo hay que **reiniciar Download Station** (Centro de
-paquetes → Detener → Ejecutar) para que lo vuelva a leer. Es también lo primero que probar con el
-error *torrent duplicate*.
+### Torrents atascados
+
+El error *torrent duplicate* y algunos «finalizado» no se arreglan reanudando. En
+**Torrents → Con problemas**, **Volver a cargar**:
+
+1. Recupera el `.torrent` que guarda Download Station.
+2. Comprueba que los archivos de Descargas son los del torrent.
+3. Quita la tarea, sin borrar los archivos, y la añade otra vez.
+4. La pausa si empieza a descargar.
+
+No reinicies Download Station para arreglarlo: puede perder el progreso y volver
+a descargar.
 
 ### Volver a compartir con un .torrent
 
