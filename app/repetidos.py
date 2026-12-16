@@ -14,6 +14,7 @@ import threading
 
 from . import operaciones
 from .analizador import EXT_VIDEO
+from .red import ErrorFuente
 
 log = logging.getLogger("repetidos")
 MINIMO = 50 * 1024 * 1024
@@ -47,7 +48,8 @@ class Repetidos:
         self._parar = threading.Event()
 
     def estado(self) -> dict:
-        return {"fase": self.fase, "progreso": self.progreso, "buscado": self.buscado, "grupos": self.grupos,
+        return {"fase": self.fase, "progreso": self.progreso, "buscado": self.buscado,
+                "grupos": [g for g in self.grupos if f"r:{g['id']}" not in self.motor.peliculas.ignorar],
                 "resultado": self.resultado}
 
     def lanzar(self, fase: str, trabajo) -> None:
@@ -63,6 +65,8 @@ class Repetidos:
                 log.exception("Repetidas")
                 self.resultado = {"hechas": 0, "liberado": 0, "errores": ["Error inesperado. Mira el registro."]}
             finally:
+                if self.resultado is not None:
+                    self.resultado["fase"] = fase      # para enseñarlo solo en su apartado
                 self.fase = self.progreso = ""
                 self._turno.release()
         threading.Thread(target=correr, daemon=True, name="repetidos").start()
@@ -122,20 +126,22 @@ class Repetidos:
 
     # ---- borrar ----------------------------------------------------------
     def borrar(self, pedidos: list[dict]) -> int:
-        """`pedidos`: [{id, conservar}]. Se quitan las demás copias de cada grupo."""
+        """`pedidos`: [{id, conservar, carpeta}]. Se quitan las demás copias y, si hay carpeta, la que queda se lleva allí."""
         por_id = {g["id"]: g for g in self.grupos}
-        trabajos = []
+        trabajos, mudanzas = [], []
         for p in pedidos:
             g = por_id.get(str(p.get("id")))
             if not g or p.get("conservar") not in g["copias"]:
                 raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a buscar.")
             trabajos += [(g["id"], p["conservar"], c) for c in g["copias"] if c != p["conservar"]]
+            if p.get("carpeta"):
+                mudanzas.append((p["conservar"], os.path.abspath(str(p["carpeta"]))))
         if not trabajos:
             raise operaciones.ErrorOperacion("No has elegido nada.")
-        self.lanzar("borrando", lambda: self._borrar(trabajos))
+        self.lanzar("borrando", lambda: self._borrar(trabajos, mudanzas))
         return len(trabajos)
 
-    def _borrar(self, trabajos: list[tuple[str, str, str]]) -> None:
+    def _borrar(self, trabajos: list[tuple[str, str, str]], mudanzas: list[tuple[str, str]] = ()) -> None:
         hechas, liberado, errores = 0, 0, []
         self.resultado = None
         for i, (id_, conservar, sobra) in enumerate(trabajos, 1):
@@ -154,6 +160,12 @@ class Repetidos:
                     g["copias"] = [c for c in g["copias"] if c != sobra]
             log.info("Repetida quitada: %s (queda %s)", sobra, conservar)
         self.grupos = [g for g in self.grupos if len(g["copias"]) > 1]
+        for ruta, carpeta in mudanzas if not self._parar.is_set() else ():
+            self.progreso = f"Moviendo {os.path.basename(ruta)}"
+            try:
+                self.motor.mover.una(ruta, carpeta)
+            except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+                errores.append(f"{os.path.basename(ruta)}: {e.strerror if isinstance(e, OSError) else e}")
         self.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20]}
         if hechas and self.motor.config.get("aviso_torrents", True):
             self.motor.novedades.enviar(html.escape(f"🧹 {hechas} copias repetidas quitadas · {liberado / 1e9:.0f} GB libres"))

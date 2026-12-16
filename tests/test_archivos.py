@@ -149,7 +149,7 @@ def test_limpiar_descargas(ds, monkeypatch):  # noqa: F811
     motor.limpieza.borrar([r["ruta"] for r in v.values()] + [str(descargas / "usada.mkv"), str(descargas / "Pack")])
     esperar(motor)
     r = motor.repetidos.resultado
-    assert r["hechas"] == 4 and r["liberado"] == MITAD + 5 and len(r["errores"]) == 4
+    assert r["hechas"] == 4 and r["liberado"] == MITAD and len(r["errores"]) == 4
     assert sorted(os.listdir(descargas)) == ["Pack", "libro.epub", "renombrada.iso", "unica.mkv", "usada.mkv"] and peli.exists()
     for malo in (str(peli), str(descargas), str(descargas / "Pack" / "e1.mkv"), "/etc/passwd"):
         with pytest.raises(ErrorOperacion):
@@ -157,6 +157,9 @@ def test_limpiar_descargas(ds, monkeypatch):  # noqa: F811
     motor.limpieza.borrar([str(descargas / "unica.mkv")], unicas=True)
     esperar(motor)
     assert not (descargas / "unica.mkv").exists()
+    unica = next(c for c in motor.papelera.lista() if c["nombre"] == "unica.mkv")
+    motor.papelera.restaurar(unica["id"])
+    assert (descargas / "unica.mkv").exists()
 
 
 def test_no_da_por_repetido_lo_que_difiere_en_un_byte(ds, monkeypatch):  # noqa: F811
@@ -192,7 +195,7 @@ def test_repetidas(ds):  # noqa: F811
     motor.repetidos.borrar([{"id": dune["id"], "conservar": str(limpia)},
                             {"id": next(x["id"] for x in g if x is not dune), "conservar": str(halo)}])
     esperar(motor)
-    assert motor.repetidos.resultado == {"hechas": 2, "liberado": 2 * MITAD, "errores": []} and motor.repetidos.grupos == []
+    assert {k: v for k, v in motor.repetidos.resultado.items() if k != "fase"} == {"hechas": 2, "liberado": 2 * MITAD, "errores": []} and motor.repetidos.grupos == []
     assert not punto.exists() and os.stat(limpia).st_ino == inodo == os.stat(descargas / "dune.torrent.mkv").st_ino
     assert not halo2.exists() and (descargas / "halo.torrent.mkv").samefile(halo)
     with pytest.raises(ErrorOperacion, match="Vuelve a buscar"):

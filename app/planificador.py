@@ -8,6 +8,8 @@ import sqlite3
 import threading
 import time
 
+from .red import ErrorFuente
+
 log = logging.getLogger("planificador")
 VIGILAR_CADA = 600
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
@@ -119,6 +121,11 @@ class Planificador(threading.Thread):
             lleno = self.motor.espacio.revisar()
             if lleno:
                 self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
+            try:
+                self.motor.compartiendo.avanzar()
+            except ErrorFuente as e:
+                log.warning("%s", e)
+            self.motor.peliculas.reglas(ahora)
         if ahora - self._copiado >= 3600 and not self.motor.en_curso:
             self._copiado = ahora
             try:
@@ -128,6 +135,7 @@ class Planificador(threading.Thread):
         if ahora - self._limpiado >= 86400:
             self._limpiado = ahora
             self.historial.limpiar()
+            self.motor.papelera.caducar(ahora)
 
     def run(self) -> None:
         log.info("Planificador en marcha")

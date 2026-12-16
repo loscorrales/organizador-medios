@@ -159,6 +159,15 @@ class Historial:
         finally:
             copia.close()
 
+    def cambiar_origen(self, antes: str, ahora: str) -> None:
+        """El archivo de Descargas ha cambiado de carpeta: sigue contando como ya ordenado."""
+        self._ejecutar("UPDATE operaciones SET origen=? WHERE origen=?", (ahora, antes))
+        for op in self._filas("SELECT * FROM operaciones WHERE extras LIKE '%subtitulos%' AND estado IN ('hecho','reparado')"):
+            subs = (op.get("extras") or {}).get("subtitulos") or []
+            if any(s[0] == antes for s in subs):
+                op["extras"]["subtitulos"] = [[ahora, *s[1:]] if s[0] == antes else s for s in subs]
+                self.guardar_extras(op["id"], op["extras"])
+
     def cambiar_destino(self, antes: str, ahora: str) -> None:
         self._ejecutar("UPDATE operaciones SET destino=? WHERE destino=?", (ahora, antes))
 

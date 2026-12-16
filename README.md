@@ -17,7 +17,8 @@ Download Station.
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
-| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, limpia Descargas, quita vídeos repetidos, elige entre versiones y corrige películas mal identificadas |
+| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, libera espacio, separa las 4K, reparte los discos y corrige películas mal identificadas. Con papelera |
+| **Tracker** | Busca en un tracker UNIT3D el `.torrent` de lo que ya tienes, o una versión mejor |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex |
@@ -237,27 +238,29 @@ mientras se verifica: la vigilancia no continúa tras un reinicio.
 | «Es otra versión o se ha modificado» | Coincide el tamaño, pero no el contenido. Ocurre al cambiar etiquetas o pistas |
 | «No está en tus carpetas» | Ningún archivo tiene ese tamaño |
 | «Falta una parte» | Faltan más de 100 MB, por ejemplo un episodio. No se añade para no descargarlo. Los extras pequeños (`.nfo`, muestras) sí los baja Download Station |
-| «Ya está en Download Station» | Usa «Rescatar» o «Reanudar» en la lista |
+| «Ya está en Download Station» | Usa **Archivos → Sin vincular** o «Reanudar» en la lista |
 | «No ha aceptado el .torrent» | Los enlaces ya están creados: añádelo a mano con el destino que se indica y vigila que no empiece a descargar |
 
 El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
 ## Archivos
 
-Reúne la gestión de ficheros. Nada se borra sin confirmarlo, y **los borrados son
-definitivos**: no pasan por la papelera.
+Reúne la gestión de ficheros en tres grupos: torrents, liberar espacio y ordenar la
+biblioteca. Nada se borra sin confirmarlo y lo que se quita pasa por la
+[papelera](#papelera).
 
-<img src="docs/archivos.png" alt="Sin archivo" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
+<img src="docs/archivos.png" alt="Archivos" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
 
-### Sin archivo
+### Sin vincular
 
-Torrents que no pueden compartir porque les falta su archivo.
+**Falta el archivo**: torrents que no pueden compartir porque no encuentran el suyo.
 
 - **Buscar en todos los discos** recorre todas las carpetas montadas, también
   Descargas, y compara el tamaño exacto. Si hay una carpeta compartida del NAS que
   el contenedor no ve, lo indica: añádela a `volumes` para buscar en ella.
-- **Rescatar** enlaza el archivo encontrado en Descargas. El contenido se
-  comprueba con las huellas del `.torrent`; otra versión se rechaza.
+- **Vincular** pone en Descargas los archivos de todos los elegidos, con acceso
+  directo, enlace duro o copia. El contenido se comprueba con las huellas del
+  `.torrent`; otra versión se rechaza.
 - **Elegir archivo** permite buscarlo a mano. Debe ocupar lo mismo.
 - **Quitar de Download Station** saca de la lista los que ya no se pueden
   compartir. **No borra ningún archivo completo**, ni de la biblioteca ni de
@@ -273,12 +276,16 @@ tracker:
 | No se encuentra | Sigue en el tracker | Para tenerlo, hay que volver a bajarlo |
 | No terminó de bajar | Borrado del tracker | Se pierde lo bajado |
 
+**Falta el torrent**: películas tuyas que no están en Download Station. Con el
+[tracker](#tracker) conectado, busca su `.torrent` por tamaño exacto y lo añade para
+compartir sin descargar nada.
+
 «Tienes otra versión» significa que hay un archivo con el mismo título y año (o
 episodio), pero no es el del torrent.
 
 | Situación | Qué usar |
 |---|---|
-| El torrent sigue en Download Station, pero no encuentra su archivo | **Archivos → Sin archivo → Rescatar** |
+| El torrent sigue en Download Station, pero no encuentra su archivo | **Archivos → Sin vincular → Vincular** |
 | Lo borraste de Download Station y alguien pide resiembra | **Torrents → Volver a compartir**, con el `.torrent` |
 | El archivo ya no está en el NAS | **Quitar de Download Station**, o descargarlo de nuevo |
 
@@ -306,7 +313,7 @@ Arriba aparece el espacio libre de cada disco y lo que falta por bajar.
 
 Encuentra vídeos idénticos en todos los discos. Eliges cuál se queda y las demás
 se comparan **enteras**, de principio a fin, antes de quitarlas. Los enlaces duros
-no cuentan como repetidos. Los torrents que usaban la copia eliminada pasan a usar
+no cuentan como repetidos. La que queda se puede llevar a otra carpeta. Los torrents que usaban la copia eliminada pasan a usar
 la que queda. El trabajo sigue aunque cierres la web.
 
 ### Versiones
@@ -315,21 +322,42 @@ Películas que tienes más de una vez con distinta calidad. Pulsa **Analizar mis
 películas**: la primera vez tarda, porque lee cada archivo; después solo mira los
 nuevos. Necesita la clave de TMDB.
 
-Sale marcada la mejor según idioma, resolución, HDR y tamaño, y puedes elegir otra.
-Solo se juntan archivos con el mismo título y año; si el nombre es distinto, deben
-además durar lo mismo. Antes de borrar se enseña el nombre de cada archivo.
+Primero sale la mejor según idioma, resolución, HDR y tamaño. Con cada copia puedes
+**quitarla**, **dejarla** o **llevarla a otra carpeta**. «Guardar las dos, separadas»
+lleva la 4K a tu carpeta 4K y la otra a la normal. Si duran distinto, lo avisa: puede
+ser otro montaje.
 
-«Dejar todas» la quita de la lista, por ejemplo si guardas aparte la versión 4K. Si
-las copias duran distinto, lo avisa: puede ser otro montaje.
+Solo se juntan archivos con el mismo título y año; si el nombre es distinto, deben
+además durar lo mismo. Antes de aplicar se enseña el nombre de cada archivo.
 
 Al quitar una versión:
 
 | Cómo la usa el torrent | Qué pasa |
 |---|---|
-| No la usa ninguno | Se borra y se libera el espacio |
-| Enlace duro | Se borra de la biblioteca; la de Descargas sigue compartiendo |
+| No la usa ninguno | Va a la papelera |
+| Enlace duro | Se quita de la biblioteca; la de Descargas sigue compartiendo |
 | Acceso directo, mismo disco | El archivo pasa a Descargas y sigue compartiendo |
 | Acceso directo, otro disco | No se toca |
+
+### Repartir discos
+
+Propone qué películas pasar de los discos con menos del 10 % libre a los que tienen
+sitio. Al mover entre discos se copia, se compara entera, se cambian los enlaces de
+Descargas y solo entonces se quita la de antes.
+
+### Papelera
+
+Lo que quitas de Versiones, y lo que en Limpiar es copia única, se puede recuperar
+durante 7 días. Se queda en su mismo disco, en una carpeta oculta, y **ocupa espacio
+hasta que se vacía**. Los días se cambian en **Ajustes → Reglas y papelera**; con 0 se
+borra en el momento. Las repetidas no pasan por ella: antes de borrarlas se comprueba
+que queda otra idéntica.
+
+### 4K y Mejorar calidad
+
+**4K** muestra las que no están en su carpeta (o las que están y no lo son), según la
+resolución real del archivo, para moverlas juntas. **Mejorar calidad** reúne las de
+720p o menos y las que no tienen audio en tu idioma, y busca una mejor en el tracker.
 
 ### Nombres
 
@@ -341,12 +369,16 @@ TMDB y el título actual con el de la descarga. Se admiten los márgenes habitua
   y sus subtítulos, y los accesos directos de Descargas pasan a apuntar al nombre
   nuevo: el torrent no se interrumpe.
 - **Está bien** la descarta, por ejemplo si es una versión extendida.
+- **No lo sé** la aparta para más tarde.
+- **Buscar en el tracker**: si tiene un archivo con esos bytes exactos, dice qué
+  película es.
 
 Nada se renombra solo.
 
 ### Enlaces
 
-Revisa los accesos directos rotos o perdidos de Descargas y los repara.
+Revisa los accesos directos rotos o perdidos de Descargas. Al repararlos eliges acceso
+directo, enlace duro o copia. También sirve para cambiar los que ya funcionan.
 
 ### Borrar una descarga antigua
 
@@ -373,6 +405,28 @@ ya ha borrado.
 Cada 10 minutos se comprueba cada disco. Avisa en Inicio y por Telegram, una vez,
 cuando queda menos del 5 % o cuando **lo que falta por bajar no cabe** en el disco de
 destino. El porcentaje se cambia en **Ajustes → Avisos**. Solo avisa: no pausa nada.
+
+### Descargas despejada
+
+En **Ajustes → Dónde quedan los enlaces** puedes elegir `Descargas/Compartiendo`. Lo ya
+ordenado pasa a esa carpeta y en Descargas solo queda lo que baja. Está desactivado por
+defecto.
+
+Download Station no cambia de carpeta un torrent terminado, así que se quita y se añade
+otra vez con su mismo `.torrent`, y lo verifica entero. Va de uno en uno, también con
+los que ya tenías. Si uno no vuelve a compartir, se para y avisa.
+
+### Tracker
+
+En **Ajustes → Tracker**, con la dirección y la clave de API de un tracker UNIT3D.
+Comprueba antes que sus normas permiten usarla. Solo busca y descarga `.torrent`, con
+una consulta cada dos segundos y desde la IP del NAS. El enlace de descarga, que lleva
+tu clave, ni se guarda ni se enseña.
+
+### Reglas
+
+En **Ajustes → Reglas y papelera**, de madrugada: analizar las películas nuevas y llevar
+las 4K a su carpeta, si está en el mismo disco.
 
 ### Conexión con Download Station
 
@@ -420,7 +474,7 @@ habituales de FileBot, pero no expresiones Groovy.
 |---|---|
 | «Sin permisos» | `user` no coincide con el propietario de las carpetas |
 | El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
-| Torrent finalizado que no comparte | **Archivos → Sin archivo** y **Torrents → Parados**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
+| Torrent finalizado que no comparte | **Archivos → Sin vincular** y **Torrents → Parados**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
 | Al volver a compartir queda en pausa | Download Station estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
 | Download Station no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |

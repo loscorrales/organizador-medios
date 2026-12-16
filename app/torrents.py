@@ -20,6 +20,7 @@ from .descargas import Indice, Torrent
 from .red import ErrorFuente
 
 log = logging.getLogger("torrents")
+COMPARTIENDO = "Compartiendo"
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
 INDICE_VALE = 3 * 3600               # segundos que se aprovecha el recorrido de todos los discos
@@ -206,7 +207,8 @@ class Vigilante:
     def pendiente(self, t: Torrent) -> int:
         """Segundos que faltan para cumplir el tiempo mínimo del tracker. Si ya lo ha borrado, nada."""
         minimo = int(self.motor.config.get("ds_dias_minimos", 7) or 0) * 86400
-        return 0 if t.tracker == "borrado" or not t.bajado_entero else max(0, minimo - t.compartido)
+        llevaba = self.motor.compartiendo.previos.get(t.titulo, 0)
+        return 0 if t.tracker == "borrado" or not t.bajado_entero else max(0, minimo - t.compartido - llevaba)
 
     def _situacion(self, t: Torrent, d: dict, historial: dict, discos: dict[int, list[str]]) -> dict:
         """¿Tienes el archivo de ese torrent? {estado, donde}, para decidir con conocimiento si quitarlo.
@@ -303,6 +305,7 @@ class Vigilante:
                 errores.append(f"{t['titulo']}: {e}")
                 continue
             hechos += 1
+            self.motor.compartiendo.previos.pop(t["titulo"], None)
             log.info("Quitado de Download Station: %s", t["titulo"])
             for ruta, _ in rutas.get(id_, []):     # el acceso directo que no lleva a ningún sitio tampoco sirve ya
                 if os.path.islink(ruta) and not os.path.exists(ruta):
@@ -340,12 +343,12 @@ class Vigilante:
                 raise operaciones._explicar(e, "vincular el archivo") from e
         self.motor.historial.enlace_reparado(ruta, archivo, modo, tamano)
 
-    def _hacer(self, nombre: str, forma: str, trabajo) -> dict:
+    def _hacer(self, nombre: str, forma: str, trabajo, esperar: bool = False) -> dict:
         """Los enlaces son inmediatos; una copia puede tardar mucho y sigue en segundo plano."""
         from .motor import ErrorTarea
         if not self.motor._lock.acquire(blocking=False):
             raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
-        if forma != "copiar":
+        if forma != "copiar" or esperar:
             try:
                 return trabajo()
             finally:
@@ -376,6 +379,8 @@ class Vigilante:
         """«/volume2/Datos/Descargas» → «Datos/Descargas», como lo escribe Download Station."""
         from .motor import raices_permitidas
         raices = raices_permitidas()
+        if os.path.basename(carpeta) == COMPARTIENDO and (encima := self._destino_ds(os.path.dirname(carpeta))):
+            return f"{encima}/{COMPARTIENDO}"       # la carpeta es nueva: se sabe por la de Descargas
         for t in self.motor.download_station().torrents():
             if t.carpeta and self.carpeta_local(t.carpeta, raices) == carpeta:
                 return t.carpeta.strip("/")
@@ -388,7 +393,7 @@ class Vigilante:
         return None
 
     def resembrar(self, datos: bytes, carpeta: str, aplicar: bool = False, buscar_en: str = "",
-                  forma: str = "auto") -> dict:
+                  forma: str = "auto", esperar: bool = False) -> dict:
         """Busca en el NAS los archivos de un .torrent; con `aplicar`, los vincula y lo añade a Download Station.
 
         `buscar_en`: un archivo o una carpeta elegidos a mano. También se comprueban con las huellas."""
@@ -399,12 +404,13 @@ class Vigilante:
         carpeta = os.path.abspath(carpeta)
         if carpeta not in self._carpetas() or not dentro_de_raices(carpeta) or not os.path.isdir(carpeta):
             raise operaciones.ErrorOperacion("Elige la carpeta de Descargas de una de tus tareas.")
+        carpeta = self.motor.compartiendo.carpeta(carpeta)
         ds = self.motor.download_station()
         tamanos = sorted(n for _, n, r in ficha.archivos if not r)
         for t in ds.torrents(fresco=True):
             if t.titulo == ficha.nombre or sorted(a[1] for a in t.archivos) == tamanos and t.tamano == ficha.total:
                 raise operaciones.ErrorOperacion("Ese torrent ya está en Download Station. Búscalo en la lista: si le falta "
-                                                 "el archivo, pulsa «Rescatar»; si está parado, «Reanudar».")
+                                                 "el archivo, vincúlalo en Archivos → Sin vincular; si está parado, «Reanudar».")
         elegido = self._archivo_elegido(buscar_en) if buscar_en else ""
         es_archivo = os.path.isfile(elegido)
         if es_archivo and os.path.getsize(elegido) not in tamanos:
@@ -456,7 +462,7 @@ class Vigilante:
             threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total - sin), daemon=True,
                              name="custodia").start()
             return {"anadido": True, "aviso": ""}
-        return {**r, **self._hacer(ficha.nombre, forma, trabajo)}
+        return {**r, **self._hacer(ficha.nombre, forma, trabajo, esperar)}
 
     def recargar(self, id_: str) -> dict:
         """Para un torrent atascado con sus archivos bien: quita la tarea y la añade otra vez con su propio .torrent."""
@@ -560,7 +566,8 @@ class Vigilante:
                 errores.append(f"{t['titulo']}: {e}")
         return {"hechos": hechos, "total": len(lista), "errores": errores[:20]}
 
-    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None, forma: str = "auto", t: dict | None = None) -> dict:
+    def rescatar(self, id_: str, elegidos: dict[str, str] | None = None, forma: str = "auto", t: dict | None = None,
+                 esperar: bool = False) -> dict:
         """Vuelve a vincular lo que falta y reanuda el torrent. `elegidos`: ruta → archivo, aunque no sea candidato."""
         from .motor import dentro_de_raices
         t = t or next((x for x in self.lista()["problemas"] if x["id"] == id_), None)
@@ -607,7 +614,34 @@ class Vigilante:
                 except ErrorFuente as e:
                     aviso = str(e)
             return {"hechos": hechos, "pendientes": pendientes, "reanudado": reanudado, "aviso": aviso}
-        return self._hacer(t["titulo"], forma, trabajo)
+        return self._hacer(t["titulo"], forma, trabajo, esperar)
+
+    def vincular_varios(self, ids: list[str], forma: str) -> int:
+        """Los elegidos, uno a uno y en segundo plano, con una sola consulta a Download Station."""
+        if forma not in FORMAS:
+            raise operaciones.ErrorOperacion("Elige cómo vincularlo.")
+        lista = [t for t in self.lista()["problemas"] if t["id"] in ids and t["rescatable"]]
+        if not lista:
+            raise operaciones.ErrorOperacion("La lista ha cambiado. Vuelve a mirar.")
+
+        def trabajo():
+            rep, hechos, errores = self.motor.repetidos, 0, []
+            rep.resultado = None
+            for i, t in enumerate(lista, 1):
+                if rep.parado:
+                    errores.append("Parado. Lo que quedaba no se ha tocado.")
+                    break
+                rep.progreso = f"{i} de {len(lista)} · {t['titulo']}"
+                try:
+                    r = self.rescatar(t["id"], forma=forma, t=t, esperar=True)
+                    hechos += not r["pendientes"]
+                    if r["pendientes"] or r["aviso"]:
+                        errores.append(f"{t['titulo']}: {r['aviso'] or 'no se ha encontrado ' + ', '.join(r['pendientes'][:3])}")
+                except Exception as e:  # noqa: BLE001 - uno que falle no para a los demás
+                    errores.append(f"{t['titulo']}: {e}")
+            rep.resultado = {"hechas": hechos, "liberado": 0, "errores": errores[:20], "texto": f"{hechos} vinculado{'' if hechos == 1 else 's'}"}
+        self.motor.repetidos.lanzar("vinculando", trabajo)
+        return len(lista)
 
     def reanudar(self, ids: list[str]) -> None:
         """Solo los que tienen todos sus archivos: si falta alguno, volvería a descargarlo."""
@@ -620,7 +654,7 @@ class Vigilante:
             raise operaciones.ErrorOperacion("Su carpeta no está montada en el contenedor y no se puede comprobar que tenga "
                                              "sus archivos. Compruébalo y reanúdalo desde Download Station.")
         if rotos & set(ids):
-            raise operaciones.ErrorOperacion("A ese torrent le faltan archivos. Rescátalo primero.")
+            raise operaciones.ErrorOperacion("A ese torrent le faltan archivos. Vincúlalo primero en Archivos → Sin vincular.")
         self.motor.download_station().reanudar(ids)
 
     # ---- vigilancia automática -------------------------------------------

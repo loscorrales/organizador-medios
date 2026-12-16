@@ -29,6 +29,12 @@ AJUSTES_INICIALES = {
     "ds_sin_verificar": False,
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
+    "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento
+    "enlaces_en": "descargas",   # «descargas» o «compartiendo»: dónde se queda lo ya ordenado
+    "regla_analizar": False,     # analizar las películas nuevas cada noche
+    "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
+    "tracker_url": "",
+    "tracker_token": "",
     "espacio_minimo": 5,         # avisar si a un disco le queda menos de este tanto por ciento; 0 = no avisar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
     "aviso_ficha": True,
@@ -66,7 +72,7 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo")
+            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "tracker_token")
 EXTRAS = ("4k", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música"}
