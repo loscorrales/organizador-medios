@@ -172,7 +172,7 @@ function pintarAcceso(configurada) {
 
 /* ---------- marco ---------- */
 function pintarMarco() {
-  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
+  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["historial", "Historial"], ["ajustes", "Ajustes"], ["registro", "Registro"]];
   $("#app").innerHTML = `<div class="marco">
     <aside class="lateral">
       <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios</small></div></div>
@@ -186,7 +186,7 @@ function pintarMarco() {
 
 function irA(vista) {
   estado.vista = vista;
-  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === ({ nombres: "ajustes", registro: "ajustes" }[vista] || vista)));
+  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === (vista === "nombres" ? "ajustes" : vista)));
   ({ inicio: vistaInicio, torrents: vistaTorrents, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
 }
 
@@ -303,7 +303,7 @@ function editarTarea(t) {
   // Lo opcional solo aparece si está activado en Ajustes o si la tarea ya lo usa.
   const con = (extra, enUso) => extras().includes(extra) || enUso;
   const campoCarpeta = (id, titulo, ayuda, opcional) => `<label class="campo">${titulo}${opcional ? ' <span class="ayuda">(opcional)</span>' : ""}
-      <div class="con-boton"><input type="text" name="${id}" value="${esc(t[id])}" placeholder="/volume5/Disco5/…">
+      <div class="con-boton"><input type="text" name="${id}" value="${esc(t[id])}" placeholder="Ejemplo: /volume5/Disco5/…">
       <button type="button" class="boton" data-elegir="${id}">${icono("carpeta")}Elegir</button></div>
       ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
   const interruptor = (id, titulo, ayuda) => `<label class="interruptor"><input type="checkbox" name="${id}" ${t[id] ? "checked" : ""}>
@@ -877,8 +877,7 @@ async function vistaNombres() {
 /* ---------- ajustes ---------- */
 const QUIEN_AVISA = { organizador: "El organizador, al ordenar", plex: "Plex, cuando ya se puede ver", nadie: "Nadie" };
 const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
-  ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"],
-  ["fuentes", "fuentes", "Más fuentes de datos", "TheTVDB, AniDB, OMDb, TVmaze"]];
+  ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"]];
 
 async function vistaAjustes() {
   const v = $("#vista");
@@ -890,24 +889,94 @@ async function vistaAjustes() {
   const con = (ok, si = "Conectado", no = "Conectar") => `<span class="chip ${ok ? "verde" : "gris"}">${ok ? si : no}</span>`;
   const grupo = (titulo, filas) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${filas}</div></section>`;
   v.innerHTML = `<div class="cabecera"><h1>Ajustes</h1></div><div class="pila ancho-ajustes">
-    ${grupo("Conexiones", fila("tmdb", "peli", "TMDB", "Títulos y carátulas en castellano", con(a.tmdb_clave_puesta))
-      + fila("ds", "descargas", "Download Station", "Protege los torrents que compartes", con(a.ds_contrasena_puesta))
-      + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_token_puesta))
-      + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_token_puesta)))}
+    ${grupo("Conexiones", fila("ds", "descargas", "Download Station", "Protege los torrents que compartes", con(a.ds_url && a.ds_usuario && a.ds_contrasena_puesta, "Conectado", a.ds_contrasena_puesta ? "Falta algún dato" : "Conectar"))
+      + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
+      + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar")))}
+    ${formularioFuentes(a)}
     ${grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
-      + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
-      + fila("identificar", "fuentes", "Identificación", `Ordena solo a partir del ${a.confianza_minima} % de seguridad`))}
+      + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos"))}
     ${grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
       <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       ${a.extras.includes(id) && PANELES["extra_" + id] ? `<button class="boton pequeno" data-abrir="extra_${id}">Configurar</button>` : ""}
       <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
-    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("registro", "registro", "Registro", "Por si algo falla"))}</div>`;
-  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (["nombres", "registro"].includes(b.dataset.abrir) ? irA(b.dataset.abrir) : abrirPanel(b.dataset.abrir, a))));
+    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web"))}</div>`;
+  activarFuentes($("#form-fuentes", v));
+  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (b.dataset.abrir === "nombres" ? irA(b.dataset.abrir) : abrirPanel(b.dataset.abrir, a))));
   $$("[data-extra]", v).forEach((c) => (c.onchange = async () => {
     try {
       await api("PUT", "/api/ajustes", { extras: $$("[data-extra]:checked", v).map((x) => x.dataset.extra) });
       await cargarResumen(); vistaAjustes();
     } catch (e) { aviso(e.message, true); }
+  }));
+}
+
+function formularioFuentes(a) {
+  const secreto = (id, titulo, ayuda) => `<label class="campo">${titulo}
+      <span class="con-boton"><input type="password" name="${id}" autocomplete="off" placeholder="${a[id + "_puesta"] ? "Guardado ✓ (escribe para cambiarlo)" : "Sin configurar"}">
+      ${a[id + "_puesta"] ? `<button type="button" class="boton pequeno" data-quitar="${id}">Quitar</button>` : ""}</span>
+      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
+  const texto = (id, titulo, ayuda, pista = "") => `<label class="campo">${titulo}<input type="text" name="${id}" value="${esc(a[id])}" placeholder="${esc(pista)}" autocomplete="off">
+      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
+  const elegir = (id, titulo, opciones, ayuda) => `<label class="campo">${titulo}<select name="${id}">${opciones.map(([val, txt]) => `<option value="${val}" ${a[id] === val ? "selected" : ""}>${esc(txt)}</option>`).join("")}</select>
+      ${ayuda ? `<span class="ayuda">${ayuda}</span>` : ""}</label>`;
+  const casilla = (id, titulo, ayuda) => `<label class="interruptor"><input type="checkbox" name="${id}" ${a[id] ? "checked" : ""}><span>${titulo}<span class="ayuda">${ayuda}</span></span></label>`;
+  const fuentes = (...ids) => ids.map((id) => [id, FUENTES[id]]);
+  const probar = (id, txt = "Probar") => `<div class="fila"><button type="button" class="boton" data-probar="${id}">${txt}</button></div>`;
+  const enlace = (url, txt) => `<a href="${url}" target="_blank" rel="noopener">${txt}</a>`;
+  const servicio = (titulo, puesto, cuerpo) => `<details class="servicio" ${puesto ? "open" : ""}><summary><b>${titulo}</b>${puesto ? '<span class="chip verde">Configurado</span>' : '<span class="chip gris">Opcional</span>'}</summary><div class="pila">${cuerpo}</div></details>`;
+  return `<form id="form-fuentes" class="pila">
+      <div class="tarjeta relleno pila"><h2>Dónde se buscan los títulos</h2>
+        <div class="dos-col">${elegir("fuente_peliculas", "Películas", fuentes("tmdb", "omdb", "tvdb"))}
+          ${elegir("fuente_series", "Series", fuentes("tmdb", "tvdb", "tvmaze", "omdb"))}
+          ${elegir("fuente_anime", "Anime", fuentes("tmdb", "tvdb", "anidb", "tvmaze"))}
+          ${elegir("fuente_musica", "Música", fuentes("acoustid", "musicbrainz", "etiquetas"))}</div>
+        ${casilla("probar_otras_fuentes", "Si no aparece, probar en las demás fuentes", "Usa las que tengas configuradas. TVmaze y OMDb dan los títulos en inglés.")}
+        ${casilla("leer_mediainfo", "Leer la resolución y los códecs del propio archivo", a.mediainfo ? "Con MediaInfo. Si lo quitas, solo se usa lo que diga el nombre." : "MediaInfo no está instalado aquí: solo se usa lo que diga el nombre.")}
+        <label class="campo">Seguridad mínima para ordenar solo: <span id="conf-valor">${a.confianza_minima} %</span>
+          <input type="range" name="confianza_minima" min="50" max="100" step="5" value="${a.confianza_minima}"><span class="ayuda">Por debajo, el archivo espera a que lo revises.</span></label></div>
+      <div class="tarjeta relleno pila"><h2>Claves de las fuentes</h2>
+        ${servicio("TMDB · películas, series y anime", true, `<p class="suave">Es gratis: crea una cuenta en ${enlace("https://www.themoviedb.org/settings/api", "themoviedb.org → Ajustes → API")} y copia la «Clave de API» o el «Token de lectura».</p>
+          ${secreto("tmdb_clave", "Clave de TMDB")}${probar("tmdb")}`).replace("Configurado", a.tmdb_clave_puesta ? "Configurado" : "Recomendado")}
+        ${servicio("TheTVDB · series y anime, con orden de emisión, DVD o absoluto", a.tvdb_clave_puesta, `<p class="suave">Pide la clave en ${enlace("https://thetvdb.com/api-information", "thetvdb.com → API")}. Algunas claves necesitan además el PIN de suscriptor.</p>
+          <div class="dos-col">${secreto("tvdb_clave", "Clave de TheTVDB")}${secreto("tvdb_pin", "PIN (si te lo pide)")}</div>
+          ${elegir("orden_tvdb", "Orden de los episodios", [["official", "Emisión"], ["dvd", "DVD"], ["absolute", "Absoluto"]], "Se supone que tus archivos vienen numerados por emisión, y se renumeran al orden que elijas.")}${probar("tvdb")}`)}
+        ${servicio("AniDB · solo anime, numeración absoluta", !!a.anidb_cliente, `<p class="suave">Sin datos ya reconoce los animes por su título. Para tener los títulos de los episodios, registra un cliente HTTP en ${enlace("https://wiki.anidb.net/API", "AniDB (explicación en inglés)")}. AniDB bloquea a quien consulta mucho, así que todo se guarda varios días.</p>
+          <div class="dos-col">${texto("anidb_cliente", "Nombre del cliente")}${texto("anidb_version", "Versión del cliente")}</div>${probar("anidb")}`)}
+        ${servicio("OMDb · películas y series, con datos de IMDb", a.omdb_clave_puesta, `<p class="suave">Clave gratuita en ${enlace("https://www.omdbapi.com/apikey.aspx", "omdbapi.com")}. Los títulos salen en inglés.</p>
+          ${secreto("omdb_clave", "Clave de OMDb")}${probar("omdb")}`)}
+        ${servicio("TVmaze · series", false, `<p class="suave">No necesita clave. Los títulos salen en inglés.</p>${probar("tvmaze")}`).replace("Opcional", "Sin clave")}
+        ${servicio("AcoustID y MusicBrainz · música", a.acoustid_clave_puesta, `<p class="suave">AcoustID reconoce la canción por cómo suena. Crea una aplicación en ${enlace("https://acoustid.org/new-application", "acoustid.org")}. Sin clave se busca en MusicBrainz por artista y título.</p>
+          <div class="dos-col">${secreto("acoustid_clave", "Clave de aplicación")}${secreto("acoustid_usuario", "Clave de usuario", `Obligatoria desde 2027. Está en ${enlace("https://acoustid.org/api-key", "tu cuenta")}.`)}</div>
+          <div class="fila"><button type="button" class="boton" data-probar="acoustid">Probar AcoustID</button><button type="button" class="boton" data-probar="musicbrainz">Probar MusicBrainz</button></div>`)}</div>
+      <div class="fila"><button class="boton primario" type="submit">Guardar fuentes</button></div></form>`;
+}
+
+function activarFuentes(form) {
+  const borrados = new Set();
+  form.confianza_minima.oninput = () => ($("#conf-valor").textContent = form.confianza_minima.value + " %");
+  $$("[data-quitar]", form).forEach((b) => (b.onclick = () => {
+    borrados.add(b.dataset.quitar);
+    form[b.dataset.quitar].placeholder = "Se quitará al guardar";
+    b.remove();
+  }));
+  const valores = () => {
+    const datos = Object.fromEntries(new FormData(form));
+    $$("input[type=checkbox]", form).forEach((c) => (datos[c.name] = c.checked));
+    datos.confianza_minima = +datos.confianza_minima;
+    return datos;
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const datos = valores();
+    borrados.forEach((id) => { if (!datos[id]) datos[id] = null; });
+    try { await api("PUT", "/api/ajustes", datos); aviso("Fuentes guardadas."); vistaAjustes(); }
+    catch (err) { aviso(err.message, true); }
+  };
+  $$("[data-probar]", form).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { aviso((await api("POST", `/api/probar/${b.dataset.probar}`, valores())).mensaje); }
+    catch (e) { aviso(e.message, true); }
+    b.disabled = false;
   }));
 }
 
@@ -925,33 +994,22 @@ const P = {
 const varias = (...ids) => ids.map((id) => [id, FUENTES[id]]);
 
 const PANELES = {
-  tmdb: { titulo: "TMDB", probar: "tmdb", cuerpo: (a) => `<p class="suave">Gratis. Copia la clave de ${P.enlace("https://www.themoviedb.org/settings/api", "themoviedb.org → Ajustes → API")}.</p>${P.secreto(a, "tmdb_clave", "Clave de API")}` },
-  ds: { titulo: "Download Station", probar: "ds", cuerpo: (a) => `<ul class="ventajas"><li>No toca un torrent hasta que termina</li><li>Comprueba que siguen compartiendo</li><li>Reanuda los que se paren por un error</li></ul>
-      ${P.texto(a, "ds_url", "Dirección del NAS", "http://192.168.1.99:5000")}
+  ds: { titulo: "Download Station", guardar: (d) => api("POST", "/api/probar/ds", d), boton: "Conectar", cuerpo: (a) => `<ul class="ventajas"><li>No toca un torrent hasta que termina</li><li>Comprueba que siguen compartiendo</li><li>Reanuda los que se paren por un error</li></ul>
+      ${P.texto({ ds_url: a.ds_url || `http://${location.hostname}:5000` }, "ds_url", "Dirección del NAS", "", "Si el contenedor no llega por ahí, se busca otro camino solo.")}
       <div class="dos-col">${P.texto(a, "ds_usuario", "Usuario de DSM", "", "El mismo con el que añades los torrents.")}${P.secreto(a, "ds_contrasena", "Contraseña")}</div>
       ${P.mas("Verificación en dos pasos y HTTPS", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}` },
   plex: { titulo: "Plex", probar: "plex", cuerpo: (a) => `<div class="conectar"><button type="button" class="boton primario" id="conectar-plex">${icono("plex")}${a.plex_token_puesta ? "Volver a conectar" : "Conectar con Plex"}</button>
       <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
-      ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
-  telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Puedes usar el mismo bot que el de descargas.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "123456789", "Te lo dice @userinfobot.")}` },
+      ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.99:32400") + P.secreto(a, "plex_token", "Token"))}` },
+  telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Puedes usar el mismo bot que el de descargas.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "Ejemplo: 123456789", "Te lo dice @userinfobot.")}` },
   avisos: { titulo: "Avisos", cuerpo: (a) => `<div class="opciones"><p class="suave">¿Quién te avisa por Telegram?</p>
       ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]
         .map(([x, n, d]) => `<label class="opcion ${a.quien_avisa === x ? "elegida" : ""}"><input type="radio" name="quien_avisa" value="${x}" ${a.quien_avisa === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
       ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
       ${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}` },
-  identificar: { titulo: "Identificación", cuerpo: (a) => `<label class="campo"><span>Ordenar solo a partir del <b id="conf-valor">${a.confianza_minima} %</b> de seguridad</span><input type="range" name="confianza_minima" min="50" max="100" step="5" value="${a.confianza_minima}"><span class="ayuda">Lo demás espera a que lo revises.</span></label>
-      ${P.casilla(a, "leer_mediainfo", "Leer la calidad del propio archivo", "Resolución, códecs e idiomas reales.")}` },
-  extra_musica: { titulo: "Música", cuerpo: (a) => `${P.elegir(a, "fuente_musica", "Reconocer por", varias("acoustid", "musicbrainz", "etiquetas"))}
-      <p class="suave">Para reconocer por el sonido hace falta una clave gratuita de ${P.enlace("https://acoustid.org/new-application", "acoustid.org")}.</p>
-      <div class="dos-col">${P.secreto(a, "acoustid_clave", "Clave de aplicación")}${P.secreto(a, "acoustid_usuario", "Clave de usuario")}</div>${P.probar("acoustid")}` },
   extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
       <div class="dos-col">${P.texto(a, "opensubtitles_usuario", "Usuario (opcional)")}${P.secreto(a, "opensubtitles_contrasena", "Contraseña (opcional)")}</div>
       ${P.texto(a, "subtitulos_idiomas", "Idiomas", "es,en")}${P.casilla(a, "subtitulos_solo_exactos", "Solo los hechos para ese mismo archivo", "Así van sincronizados.")}` },
-  extra_fuentes: { titulo: "Más fuentes de datos", cuerpo: (a) => `<div class="dos-col">${P.elegir(a, "fuente_peliculas", "Películas", varias("tmdb", "omdb", "tvdb"))}${P.elegir(a, "fuente_series", "Series", varias("tmdb", "tvdb", "tvmaze", "omdb"))}
-      ${a.extras.includes("anime") ? P.elegir(a, "fuente_anime", "Anime", varias("tmdb", "tvdb", "anidb", "tvmaze")) : ""}</div>${P.casilla(a, "probar_otras_fuentes", "Si no aparece, probar en las demás")}
-      ${P.fuente("TheTVDB", a.tvdb_clave_puesta, `<div class="dos-col">${P.secreto(a, "tvdb_clave", "Clave")}${P.secreto(a, "tvdb_pin", "PIN (si lo pide)")}</div>${P.elegir(a, "orden_tvdb", "Orden de episodios", [["official", "Emisión"], ["dvd", "DVD"], ["absolute", "Absoluto"]])}${P.probar("tvdb")}`)}
-      ${P.fuente("OMDb (IMDb)", a.omdb_clave_puesta, P.secreto(a, "omdb_clave", "Clave") + P.probar("omdb"))}
-      ${P.fuente("AniDB", !!a.anidb_cliente, `<div class="dos-col">${P.texto(a, "anidb_cliente", "Cliente")}${P.texto(a, "anidb_version", "Versión")}</div>${P.probar("anidb")}`)}` },
   clave: { titulo: "Contraseña", guardar: (d) => api("POST", "/api/ajustes/contrasena", d), cuerpo: () => `<label class="campo">Actual<input type="password" name="actual" autocomplete="current-password" required></label><label class="campo">Nueva<input type="password" name="nueva" autocomplete="new-password" required minlength="8"></label>` },
 };
 
@@ -960,7 +1018,7 @@ function abrirPanel(id, a) {
   const m = abrirModal(`<header><h2>${p.titulo}</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
     <form class="cuerpo pila" id="panel">${p.cuerpo(a)}</form>
     <footer>${p.probar ? `<button type="button" class="boton izquierda" data-probar="${p.probar}">Probar</button>` : ""}
-      <button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="panel">Guardar</button></footer>`, "medio");
+      <button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="panel">${p.boton || "Guardar"}</button></footer>`, "medio");
   const form = $("#panel", m);
   const valores = () => {
     const d = Object.fromEntries(new FormData(form));
@@ -972,8 +1030,15 @@ function abrirPanel(id, a) {
   if (form.confianza_minima) form.confianza_minima.oninput = () => ($("#conf-valor", m).textContent = form.confianza_minima.value + " %");
   form.onsubmit = async (e) => {
     e.preventDefault();
-    try { await (p.guardar ? p.guardar(valores()) : api("PUT", "/api/ajustes", valores())); cerrarModal(); aviso("Guardado."); vistaAjustes(); }
-    catch (err) { aviso(err.message, true); }
+    const boton = $("footer .primario", m);
+    boton.disabled = true;
+    if (p.boton) boton.textContent = "Conectando…";
+    try { const r = await (p.guardar ? p.guardar(valores()) : api("PUT", "/api/ajustes", valores())); cerrarModal(); aviso((r && r.mensaje) || "Guardado."); vistaAjustes(); }
+    catch (err) {
+      aviso(err.message, true);
+      if (form.ds_codigo && /verificaci/.test(err.message)) { form.ds_codigo.closest("details").open = true; form.ds_codigo.focus(); }
+    }
+    boton.disabled = false; boton.textContent = p.boton || "Guardar";
   };
   $$("[data-probar]", m).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
@@ -1006,10 +1071,9 @@ async function vistaRegistro() {
   let d;
   try { d = await api("GET", "/api/registro"); } catch { return; }
   if (estado.vista !== "registro") return;
-  v.innerHTML = `<button class="volver" data-volver>${icono("flecha")}Ajustes</button><div class="cabecera"><div><h1>Registro</h1><p class="suave">Lo último que ha pasado por dentro, por si algo falla.</p></div>
+  v.innerHTML = `<div class="cabecera"><div><h1>Registro</h1><p class="suave">Lo último que ha pasado por dentro, por si algo falla.</p></div>
       <button class="boton" id="recargar">Actualizar</button></div>
     <div class="tarjeta registro">${d.lineas.length ? d.lineas.slice().reverse().map((l) => `<div class="${esc(l.nivel)}">${esc(new Date(l.fecha * 1000).toLocaleString("es-ES"))} · ${esc(l.texto)}</div>`).join("") : '<p class="tenue">Vacío.</p>'}</div>`;
-  $("[data-volver]", v).onclick = () => irA("ajustes");
   $("#recargar").onclick = vistaRegistro;
 }
 

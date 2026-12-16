@@ -340,3 +340,6 @@ details.mas > .pila { margin-top: 14px; }
 .carpetas .archivo span { display: block; overflow-wrap: anywhere; }
 .carpetas .archivo small { color: var(--suave, inherit); opacity: .75; }
 .carpetas .archivo.igual { background: var(--verde-suave); }
+input::placeholder { font-weight: 400; opacity: .6; }
+.ancho-ajustes .servicio > summary b { font-weight: 600; }
+@media (max-width: 600px) { .lateral .nav { padding: 8px 4px; font-size: 12px; } }

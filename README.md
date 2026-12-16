@@ -218,6 +218,10 @@ La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
 Usa la cuenta de DSM con la que añades los torrents: cada usuario ve solo los
 suyos. Admite verificación en dos pasos; el código se pide una única vez.
 
+Escribe la dirección normal de DSM, por ejemplo `http://192.168.1.99:5000`. Si el
+cortafuegos del NAS impide que el contenedor llegue por ella, se prueba la red
+interna de Docker (`http://172.17.0.1:5000`) y se guarda la que responda.
+
 ## Formatos de nombre
 
 | Plantilla | Resultado |
@@ -256,10 +260,11 @@ habituales de FileBot, pero no expresiones Groovy.
 | El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
 | Torrent finalizado que no comparte | **Torrents → Con problemas**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
 | Al volver a compartir queda en pausa | Download Station estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
+| Download Station no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
 | Plex no acepta el token | **Ajustes → Plex → Conectar** |
 
-El registro está en **Ajustes → Registro** y en `docker logs organizador-medios`.
+El registro está en el menú **Registro** y en `docker logs organizador-medios`.
 
 ## Desarrollo
 

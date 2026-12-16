@@ -6,6 +6,7 @@ así la contraseña no queda en los registros del NAS.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -24,10 +25,24 @@ ESTADOS = {"waiting": "En espera", "downloading": "Descargando", "paused": "En p
            "extracting": "Descomprimiendo", "error": "Error"}
 _ACCESO = {400: "Usuario o contraseña incorrectos.", 401: "Esa cuenta de DSM está desactivada.",
            402: "Esa cuenta no tiene permiso para usar Download Station.",
-           403: "La cuenta usa verificación en dos pasos: escribe el código de 6 cifras y pulsa «Probar».",
+           403: "La cuenta usa verificación en dos pasos: escribe el código de 6 cifras y pulsa «Conectar».",
            404: "El código de verificación no es correcto.", 407: "DSM ha bloqueado esta dirección IP por fallos repetidos.",
            408: "La contraseña de esa cuenta ha caducado.", 409: "La contraseña de esa cuenta ha caducado."}
+ESPERA_RECHAZO = 3600                  # sin insistir con un acceso rechazado: DSM bloquearía la IP
 _SESION_CADUCADA = {105, 106, 107, 119}
+
+
+def puertas_de_enlace(tabla: str = "/proc/net/route") -> list[str]:
+    """Direcciones del propio NAS vistas desde el contenedor. El cortafuegos de DSM suele cortar la IP normal."""
+    salida = []
+    try:
+        with open(tabla, encoding="ascii") as f:
+            for campos in (linea.split() for linea in f):
+                if len(campos) > 2 and campos[1] == "00000000" and campos[2] != "00000000":
+                    salida.append(".".join(str(b) for b in reversed(bytes.fromhex(campos[2]))))
+    except (OSError, ValueError):
+        pass
+    return list(dict.fromkeys([*salida, "172.17.0.1"]))
 
 
 class Torrent:
@@ -73,6 +88,7 @@ class DownloadStation(ClienteJSON):
             self._contexto.check_hostname, self._contexto.verify_mode = False, ssl.CERT_NONE
         self._rutas: dict[str, dict] = {}
         self._sid = ""
+        self._rechazo: tuple[float, str, int | None] | None = None
         self._lista: tuple[float, list[Torrent]] = (0, [])
         self._turno = threading.RLock()
 
@@ -81,7 +97,9 @@ class DownloadStation(ClienteJSON):
         return bool(self.url and self.usuario and self.contrasena)
 
     def _post(self, url: str, cabeceras: dict, datos: bytes | None = None):
-        crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto)
+        # La primera consulta es inmediata si se llega al NAS; si no, conviene saberlo pronto.
+        crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto,
+                      espera=6 if url.endswith("/query.cgi") else 20)
         try:
             return json.loads(crudo.decode("utf-8"))
         except ValueError:
@@ -105,6 +123,8 @@ class DownloadStation(ClienteJSON):
     def entrar(self, codigo: str = "") -> None:
         if not self.configurado:
             raise ErrorFuente("Faltan la dirección, el usuario o la contraseña de Download Station.")
+        if self._rechazo and not codigo and time.monotonic() - self._rechazo[0] < ESPERA_RECHAZO:
+            raise ErrorFuente(self._rechazo[1], self._rechazo[2])
         ruta = self._ruta("SYNO.API.Auth")
         maxima = int((self._rutas.get("SYNO.API.Auth") or {}).get("maxVersion") or 3)
         r = self._llamar(ruta, api="SYNO.API.Auth", version=min(maxima, 6), method="login", account=self.usuario,
@@ -114,7 +134,10 @@ class DownloadStation(ClienteJSON):
                          device_id=None if codigo else self.dispositivo)
         if not r.get("success"):
             numero = (r.get("error") or {}).get("code")
-            raise ErrorFuente("Download Station: " + _ACCESO.get(numero, f"no se pudo entrar (error {numero})."), numero)
+            texto = "Download Station: " + _ACCESO.get(numero, f"no se pudo entrar (error {numero}).")
+            self._rechazo = (time.monotonic(), texto, numero) if numero in _ACCESO else None
+            raise ErrorFuente(texto, numero)
+        self._rechazo = None
         datos = r.get("data") or {}
         self._sid = datos.get("sid") or ""
         self.dispositivo = datos.get("did") or datos.get("device_id") or self.dispositivo
@@ -179,8 +202,39 @@ class DownloadStation(ClienteJSON):
                 numero = ((r.get("error") if isinstance(r, dict) else None) or {}).get("code")
                 raise ErrorFuente(f"Download Station no ha aceptado el .torrent (error {numero}).", numero)
 
+    def _buscar_camino(self) -> None:
+        """Si no se llega al NAS por su IP, prueba por la red interna de Docker, con el mismo puerto.
+
+        Solo se pregunta qué API hay: la contraseña no se envía hasta tener respuesta de un Synology."""
+        escrita = self.url
+        try:
+            self._ruta("SYNO.API.Auth")
+            return
+        except ErrorFuente as e:
+            partes = urllib.parse.urlsplit(escrita)
+            try:
+                local = ipaddress.ip_address(partes.hostname or "").is_private
+                puerto = partes.port or (443 if partes.scheme == "https" else 80)
+            except ValueError:
+                local, puerto = False, 0
+            if not local or self._rutas:
+                raise
+            for ip in puertas_de_enlace():
+                self.url, self._rutas = f"{partes.scheme}://{ip}:{puerto}", {}
+                try:
+                    self._ruta("SYNO.API.Auth")
+                    log.info("Download Station responde por %s", self.url)
+                    return
+                except ErrorFuente:
+                    continue
+            self.url, self._rutas = escrita, {}
+            raise ErrorFuente(f"{e} Comprueba la dirección y el puerto de DSM. Si son correctos, el cortafuegos del NAS "
+                              "está cortando el paso al contenedor.") from None
+
     def probar(self, codigo: str = "") -> str:
-        self._sid, self._rutas = "", {}
+        self._sid, self._rutas, self._rechazo = "", {}, None
+        if self.configurado:
+            self._buscar_camino()
         self.entrar(codigo)
         lista = self.torrents(fresco=True)
         comparten = sum(t.estado == "seeding" for t in lista)
