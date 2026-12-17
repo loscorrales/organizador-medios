@@ -385,9 +385,6 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .buscar-todo { margin-bottom: 18px; max-width: 620px; }
 .buscar-todo input { flex: 1; min-width: 0; }
 .buscar-todo .boton svg { width: 18px; height: 18px; }
-.hallada { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--borde); }
-.hallada small { color: var(--suave); overflow-wrap: anywhere; }
-.hallada .fila { margin-top: 4px; }
 .nueva-version { display: block; }
 .nueva-version summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .nueva-version ul { margin: 10px 0; padding-left: 20px; }
@@ -396,4 +393,3 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .hallado-t img { width: 46px; border-radius: 6px; flex: none; align-self: flex-start; }
 .hallado-t b { overflow-wrap: anywhere; }
 .filtros-t select { width: auto; max-width: 100%; }
-.previa-cab:has([data-donde-b]) { margin-bottom: 14px; }

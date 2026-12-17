@@ -14,7 +14,7 @@ import urllib.parse
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, buscador, formatos, mediainfo, operaciones, planificador
+from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -110,7 +110,7 @@ class App:
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if self.motor.download_station().configurado else None,
                 "avisos": self._avisos_configuracion(),
-                "nueva": self.motor.version.nueva,
+                "nueva": self.motor.version.nueva, "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"]]}
 
     @staticmethod
@@ -181,7 +181,6 @@ class App:
         ("GET", r"/api/pendiente", "pendiente", True),
         ("POST", r"/api/simular/(mover|versiones|quitar|episodios|compartiendo)", "simular", True),
         ("GET", r"/api/cambios", "cambios", True),
-        ("GET", r"/api/encontrar", "buscar_todo", True),
         ("GET", r"/api/torrents/buscar", "buscar_torrents", True),
         ("GET", r"/api/torrents/copia", "respaldo", True),
         ("GET", r"/api/torrents/copia\.zip", "respaldo_zip", True),
@@ -535,12 +534,6 @@ class App:
                 else m.compartiendo.simular() if que == "compartiendo" else m.coleccion.simular([str(x) for x in lista])
             return {"lineas": lineas}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
-            raise ErrorHTTP(409, str(e)) from e
-
-    def buscar_todo(self, ctx, cuerpo, q):
-        try:
-            return buscador.buscar(self.motor, str(q.get("texto") or "")[:100])
-        except ErrorFuente as e:
             raise ErrorHTTP(409, str(e)) from e
 
     def buscar_torrents(self, ctx, cuerpo, q):

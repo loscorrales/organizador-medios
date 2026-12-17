@@ -8,7 +8,6 @@ import zipfile
 
 import pytest
 
-from app.buscador import buscar
 from app.operaciones import ErrorOperacion
 from app.red import ErrorFuente
 from app.respaldo import Respaldo
@@ -114,26 +113,6 @@ def test_copia_si_download_station_no_lo_da(ds):  # noqa: F811
     assert [motor.respaldo.revisar(time.time()) for _ in range(6)] == [0] * 6 and len(veces) == 3      # no insiste siempre
 
 
-# ---- buscador --------------------------------------------------------------
-def test_buscar_en_todo(cine):  # noqa: F811
-    base, descargas, motor, nas, destino, minutos, analizar = cine
-    a = grande(base / "Peliculas" / "Irati (2022).mkv", b"1")
-    b = grande(base / "Peliculas4K" / "Irati (2022) 4K.mkv", b"2")
-    grande(base / "Series" / "Dark (2017)" / "Dark - 1x01.mkv", b"3")
-    (descargas / "irati.bd.mkv").symlink_to(a)
-    nas.tareas = [tarea_ds("1", "seeding", destino, ("irati.bd.mkv", a.stat().st_size)), tarea_ds("2", "seeding", destino, ("Irati.2022.PERDIDA.mkv", 77)), tarea_ds("3", "seeding", destino, ("Otra.2020.mkv", 78))]
-    sin_analizar = buscar(motor, "irati")
-    assert sum(len(g["copias"]) for g in sin_analizar["grupos"]) == 2 and not any(c["conocida"] for g in sin_analizar["grupos"] for c in g["copias"])
-    analizar()
-    r = buscar(motor, "IRATI 2022")
-    assert len(r["grupos"]) == 1, r
-    g = r["grupos"][0]
-    assert [c["ruta"] for c in g["copias"]] == [str(a), str(b)] and g["id"] == 2 and all(c["conocida"] for c in g["copias"])
-    assert [t["id"] for t in g["copias"][0]["torrents"]] == ["1"] and g["copias"][1]["torrents"] == [] and [t["id"] for t in g["torrents"]] == ["2"]
-    serie = buscar(motor, "dark")["grupos"]
-    assert len(serie) == 1 and serie[0]["tipo"] == "serie" and buscar(motor, "x")["grupos"] == [] and buscar(motor, "nada de nada")["grupos"] == []
-
-
 # ---- versión e instalación en el móvil -------------------------------------
 def test_aviso_de_version(monkeypatch):
     texto = "# N\n\n## 2.16.0\n\n- Uno\n- Dos\n\n## 2.15.10\n\n- Tres\n\n## 2.15.2\n\n- Vieja\n"
@@ -158,14 +137,16 @@ def test_novedades_al_dia():
 
 def test_rutas_de_la_2_15(cliente):  # noqa: F811
     web, _ = cliente
-    for ruta in ("/api/encontrar?texto=x", "/api/torrents/copia", "/api/torrents/copia.zip"):
+    for ruta in ("/api/torrents/buscar?texto=x", "/api/torrents/copia", "/api/torrents/copia.zip"):
         assert web("GET", ruta)[0] == 401
     web("POST", "/api/primera-vez", {"contrasena": "secreta12"})
-    assert web("GET", "/api/encontrar?texto=algo")[1]["grupos"] == [] and web("GET", "/api/torrents/copia")[1]["configurado"] is False
+    assert web("GET", "/api/torrents/copia")[1]["configurado"] is False
     assert web("GET", "/api/torrents/copia.zip")[0] == 200 and web("POST", "/api/torrents/copia/recuperar", {"claves": []})[0] == 400
     assert web("POST", "/api/torrents/copia/recuperar", {"claves": ["../../x"]})[0] == 409
     assert web("PUT", "/api/ajustes", {"avisar_version": False})[0] == 200
     assert web("GET", "/api/torrents/buscar?texto=dune")[0] == 409                # sin tracker, lo dice
-    assert web("GET", "/api/resumen")[1]["nueva"] is None
+    assert web("GET", "/api/resumen")[1]["nueva"] is None and web("GET", "/api/resumen")[1]["tracker"] is False
+    web("PUT", "/api/ajustes", {"tracker_url": "https://t.example", "tracker_token": "x"})
+    assert web("GET", "/api/resumen")[1]["tracker"] is True
     manifiesto = web("GET", "/estaticos/app.webmanifest")[1]
     assert all(web("GET", i["src"])[0] == 200 for i in manifiesto["icons"])
