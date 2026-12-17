@@ -25,7 +25,6 @@ Download Station.
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex, y resumen los lunes |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
 | **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
-| **Buscador** | Todo lo de un título junto: dónde está, en qué calidad, qué torrent lo comparte y cuánto le falta |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
 | **Copias** | Guarda cada semana ajustes, tareas e historial, y una copia de cada `.torrent` |
 | **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio, también lo movido o corregido en Archivos |
@@ -502,8 +501,8 @@ las 4K a su carpeta, si está en el mismo disco.
 
 ### Buscar torrents
 
-En **Torrents**, o en la pestaña «En el tracker» del buscador. Necesita el
-[tracker](#tracker) configurado. Admite:
+Es opcional: la caja de búsqueda aparece en **Torrents** al configurar un
+[tracker](#tracker) UNIT3D. Admite:
 
 | Escribes | Qué busca |
 |---|---|

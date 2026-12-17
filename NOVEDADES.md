@@ -1,10 +1,13 @@
 # Novedades
 
+## 2.15.1
+
+- Buscar torrents es opcional: solo aparece, en Torrents, si configuras un tracker UNIT3D
+
 ## 2.15.0
 
 - Busca torrents en tu tracker desde la web y descárgalos con un botón
 - Copia de todos tus .torrent, para recuperarlos si Download Station pierde la lista
-- Buscador en Inicio y Archivos: todo lo de un título, junto
 - Aviso en Inicio cuando hay versión nueva
 - Icono propio al añadirlo a la pantalla de inicio del móvil
 
