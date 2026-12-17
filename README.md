@@ -301,7 +301,7 @@ tracker:
 | No terminó de bajar | Borrado del tracker | Se pierde lo bajado |
 
 **Falta el torrent**: películas tuyas que no están en Download Station. Con el
-[tracker](#tracker) conectado, busca su `.torrent` por tamaño exacto y lo añade para
+[tracker](#trackers) conectado, busca su `.torrent` por tamaño exacto y lo añade para
 compartir sin descargar nada.
 
 «Tienes otra versión» significa que hay un archivo con el mismo título y año (o
@@ -444,8 +444,13 @@ Nada se renombra solo.
 
 ### Enlaces
 
-Revisa los accesos directos rotos o perdidos de Descargas. Al repararlos eliges acceso
-directo, enlace duro o copia. También sirve para cambiar los que ya funcionan.
+Los accesos directos rotos y lo que falta en Descargas. «Reparar» los une otra vez con su
+archivo de la biblioteca.
+
+Con un [tracker](#trackers), **Buscar su torrent** encuentra el de cada uno por el nombre del
+archivo. Sirve aunque la película haya cambiado de nombre o no se sepa dónde está: el
+`.torrent` dice su tamaño y sus huellas, y con eso se localiza en los discos. Si el torrent ya
+no está en Download Station, se añade.
 
 ### Borrar una descarga antigua
 
@@ -483,12 +488,24 @@ Download Station no cambia de carpeta un torrent terminado, así que se quita y 
 otra vez con su mismo `.torrent`, y lo verifica entero. Va de uno en uno, también con
 los que ya tenías. Si uno no vuelve a compartir, se para y avisa.
 
-### Tracker
+### Trackers
 
-En **Ajustes → Tracker**, con la dirección y la clave de API de un tracker UNIT3D.
-Comprueba antes que sus normas permiten usarla. Solo busca y descarga `.torrent`, con
-una consulta cada dos segundos y desde la IP del NAS. El enlace de descarga, que lleva
-tu clave, ni se guarda ni se enseña.
+Opcional, en **Ajustes → Trackers**. Añade los que quieras, siempre que usen UNIT3D, con su
+dirección y su clave de API. Comprueba antes que sus normas permiten usarla. Las búsquedas
+preguntan a todos a la vez; si uno no contesta, valen los demás.
+
+- Las consultas salen desde la IP del NAS, una cada dos segundos por tracker. Cada clave solo
+  se envía a su tracker. El enlace de descarga, que la lleva, ni se guarda ni se enseña.
+- Cada uno puede tener su **tiempo mínimo de seeding**. Se reconoce de cuál es cada torrent
+  por el dominio al que anuncia; si no se reconoce, vale el general.
+- El mismo archivo no se comparte a la vez en dos trackers: si ya está en Download Station,
+  no se añade otra vez.
+
+### Sin semillas
+
+En **Archivos → Sin vincular → Sin semillas**. Busca en tus trackers los torrents sin semillas,
+o con una sola, y enseña los que tienes en tus discos para volver a compartirlos. Las
+peticiones de resiembra de los usuarios no están en la API de UNIT3D, pero piden justo estos.
 
 ### Reglas
 
@@ -508,7 +525,7 @@ las 4K a su carpeta, si está en el mismo disco.
 ### Buscar torrents
 
 Es opcional: la caja de búsqueda aparece en **Torrents** al configurar un
-[tracker](#tracker) UNIT3D. Admite:
+[tracker](#trackers) UNIT3D. Admite:
 
 | Escribes | Qué busca |
 |---|---|

@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 from .red import ClienteJSON, ErrorFuente, pedir
 
@@ -34,6 +35,64 @@ def interpretar(texto: str) -> tuple[str, dict, str]:
     return " ".join(t.split()), filtros, resolucion
 
 
+class Trackers:
+    """Varios trackers como si fueran uno. El id de cada torrent lleva delante de cuál es."""
+
+    def __init__(self, lista: list[tuple[str, str, Tracker]]):
+        self.lista = [(clave, nombre, t) for clave, nombre, t in lista if t.configurado]
+        for clave, _, t in self.lista:
+            t.servicio = f"El tracker {t.maquina}"              # cada uno lleva su propio ritmo
+
+    @property
+    def configurado(self) -> bool:
+        return bool(self.lista)
+
+    con_tamano = staticmethod(lambda lista, tamano: Tracker.con_tamano(lista, tamano))
+
+    def _marcar(self, clave: str, nombre: str, t: dict) -> dict:
+        return {**t, "id": f"{clave}-{t['id']}", "tracker": nombre if len(self.lista) > 1 else ""}
+
+    def _todos(self, pregunta) -> list[dict]:
+        """Pregunta a todos a la vez. Si uno falla, valen los demás."""
+        if not self.lista:
+            raise ErrorFuente("Añade un tracker en Ajustes.")
+        salida, fallos = [], []
+
+        def uno(x):
+            try:
+                return [self._marcar(x[0], x[1], t) for t in pregunta(x[2])]
+            except ErrorFuente as e:
+                return e
+        with ThreadPoolExecutor(max_workers=min(8, len(self.lista))) as hilos:
+            for r in hilos.map(uno, self.lista):
+                (fallos if isinstance(r, ErrorFuente) else salida).append(r)
+        if not salida:
+            raise fallos[0]
+        for e in fallos:
+            log.warning("%s", e)
+        return [t for parte in salida for t in parte]
+
+    def buscar(self, fresco: bool = False, **filtros) -> list[dict]:
+        return self._todos(lambda t: t.buscar(fresco=fresco, **filtros))
+
+    def encontrar(self, texto: str) -> list[dict]:
+        maquina = urllib.parse.urlsplit(texto.strip()).hostname if texto.strip().startswith(("http://", "https://")) else None
+        propio = next((x for x in self.lista if x[2].maquina == maquina), None) if maquina else None
+        if propio:
+            return [self._marcar(propio[0], propio[1], t) for t in propio[2].encontrar(texto)]
+        return Tracker.ordenar(self._todos(lambda t: t.encontrar(texto)))
+
+    def recorrer(self, paginas: int, parar=lambda: False, **filtros) -> list[dict]:
+        return self._todos(lambda t: list(t.recorrer(paginas, parar, **filtros)))
+
+    def bajar(self, id_: str) -> bytes:
+        clave, _, numero = str(id_).rpartition("-")           # sin clave: guardado cuando solo había uno
+        t = next((t for c, _, t in self.lista if c == clave or not clave), None)
+        if not t:
+            raise ErrorFuente("Ese tracker ya no está configurado.")
+        return t.bajar(numero)
+
+
 class Tracker(ClienteJSON):
     servicio = "El tracker"
     pausa = 2.2                       # UNIT3D admite unas 30 por minuto
@@ -44,6 +103,10 @@ class Tracker(ClienteJSON):
         url = (url or "").strip().rstrip("/")
         self.url = url if not url or "://" in url else "https://" + url
         self.token = (token or "").strip()
+
+    @property
+    def maquina(self) -> str:
+        return urllib.parse.urlsplit(self.url).hostname or ""
 
     @property
     def configurado(self) -> bool:
@@ -96,7 +159,7 @@ class Tracker(ClienteJSON):
         """«Dune 2160p», «The Bear S03E02», un enlace del tracker o uno de IMDb o TMDB. Primero lo mejor en castellano."""
         texto = " ".join(texto.split())
         enlace = urllib.parse.urlsplit(texto) if texto.startswith(("http://", "https://")) else None
-        propio, resolucion = enlace and enlace.hostname == urllib.parse.urlsplit(self.url).hostname, ""
+        propio, resolucion = enlace and enlace.hostname == self.maquina, ""
         if propio and (m := re.search(r"/torrents/similar/(\d+)\.(\d+)", enlace.path)):
             lista = self.buscar(**{"tmdbId": int(m[2]), "categories[]": m[1]})
         elif propio and (m := re.search(r"/torrents?/(?:download/)?(\d{1,12})", enlace.path)):
@@ -113,7 +176,23 @@ class Tracker(ClienteJSON):
                 raise ErrorFuente("Escribe el título.")
             lista = self.buscar(name=nombre, **filtros)
         lista = [t for t in lista if not resolucion or t["resolucion"] == resolucion]
+        return self.ordenar(lista)
+
+    @staticmethod
+    def ordenar(lista: list[dict]) -> list[dict]:
         return sorted(lista, key=lambda t: (t["castellano"], bool(t["semillas"]), CALIDADES.index(t["resolucion"]) if t["resolucion"] else -1, t["semillas"]), reverse=True)
+
+    def recorrer(self, paginas: int, parar=lambda: False, **filtros):
+        """Como buscar, pero página a página."""
+        sigue: dict = {}
+        for _ in range(paginas):
+            r = self._get("/api/torrents/filter", fresco=True, perPage=100, **filtros, **sigue)
+            r = r if isinstance(r, dict) else {}
+            yield from (self._leer(t) for t in r.get("data") or [] if isinstance(t, dict))
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(str((r.get("links") or {}).get("next") or "")).query)
+            sigue = {c: q[c][0] for c in ("page", "cursor") if c in q}       # solo se toma el número de página: la dirección es siempre la tuya
+            if not sigue or parar():
+                return
 
     @staticmethod
     def con_tamano(lista: list[dict], tamano: int) -> dict | None:
