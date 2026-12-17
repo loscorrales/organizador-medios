@@ -73,6 +73,7 @@ class Torrent:
         self.tracker_texto = "" if self.tracker in ("", "bien") else dichas[0]
         self.maquinas = {m for x in extra.get("tracker") or [] if (m := urllib.parse.urlsplit(str(x.get("url") or "")).hostname)}   # nunca la ruta: lleva tu clave
         semillas = [int(x.get("seeds") or 0) for x in extra.get("tracker") or [] if isinstance(x.get("seeds"), int)]
+        self.piden = max([int(x.get("peers") or 0) for x in extra.get("tracker") or [] if isinstance(x.get("peers"), int)], default=0)      # quién lo está bajando
         self.semillas = max([n for n in semillas if n >= 0], default=None)      # None: el tracker no lo dice
         self.sin_lista = not self.archivos       # con un error, Download Station no dice qué archivos tiene
         self.repetido = "duplicate" in self.error
@@ -92,7 +93,7 @@ class Torrent:
     def a_dict(self) -> dict:
         return {"tracker": self.tracker, "tracker_texto": self.tracker_texto, "id": self.id, "titulo": self.titulo, "estado": self.estado, "texto": ESTADOS.get(self.estado, self.estado),
                 "error": self.error.replace("_", " "), "tamano": self.tamano, "bajado": self.bajado, "velocidad": self.velocidad, "subido": self.subido,
-                "compartido": self.compartido, "semillas": self.semillas, "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
+                "compartido": self.compartido, "semillas": self.semillas, "piden": max(0, self.piden), "ratio": round(self.subido / self.tamano, 2) if self.tamano else None}
 
 
 class DownloadStation(ClienteJSON):
@@ -207,6 +208,10 @@ class DownloadStation(ClienteJSON):
 
     def ajustes_bt(self) -> dict:
         return self._ajuste("SYNO.DownloadStation2.Settings.BT", 1, "get")
+
+    def limitar_subida(self, kb: int) -> bool:
+        """Velocidad de subida de todos los torrents juntos, en KB/s. 0 = sin límite."""
+        return bool(self._ajuste("SYNO.DownloadStation.Info", 1, "setserverconfig", bt_max_upload=kb))
 
     def reanudar(self, ids: list[str]) -> None:
         if ids:

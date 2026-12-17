@@ -47,6 +47,16 @@ AJUSTES_INICIALES = {
     "regla_analizar": False,     # analizar las películas nuevas cada noche
     "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
     # Interruptores generales. Lo apagado ni trabaja solo ni sale en los menús.
+    "ritmo_activo": False,       # la subida de Download Station, según la hora; en MB/s y 0 = sin límite
+    "ritmo_dia": 10,
+    "ritmo_noche": 0,
+    "ritmo_desde": "01:00",      # la noche
+    "ritmo_hasta": "08:00",
+    "ritmo_plex": 5,             # mientras alguien ve Plex; aquí 0 = no cambiar nada
+    "regla_versiones": False,    # quitar cada noche la versión peor, según tu criterio
+    "temporadas_packs": False,   # avisar de las temporadas completas que tienes en capítulos sueltos
+    "familia": False,            # la página de lo último que ha llegado, sin contraseña
+    "familia_clave": "",         # su dirección, que no se puede adivinar
     "vista_avanzada": False,     # Torrents y Archivos con todo a la vista
     "modo_lite": False,          # solo ordenar y renombrar, como si lo demás estuviera apagado
     "usar_ordenar": True,        # las tareas programadas

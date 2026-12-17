@@ -39,7 +39,7 @@ class Botones(threading.Thread):
 
     @property
     def activo(self) -> bool:
-        return bool(self.config.get("telegram_botones")) and self.motor.novedades.puede
+        return bool(self.config.get("telegram_botones")) and not self.config.get("modo_lite") and self.motor.novedades.puede
 
     def _guardar(self) -> None:
         limite = time.time() - CADUCA
@@ -100,7 +100,7 @@ class Botones(threading.Thread):
         ocupado = 0
         while not self._alto.is_set():
             if not self.activo:
-                self._alto.wait(5)
+                self._alto.wait(20)
                 continue
             try:
                 self.escuchar()
