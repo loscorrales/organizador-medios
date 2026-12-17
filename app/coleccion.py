@@ -224,8 +224,8 @@ class Coleccion:
         for ruta, a in list(self.motor.peliculas.archivos.items()):
             if a.get("id") and os.path.exists(ruta):
                 mias.setdefault(a["id"], []).append(a["media"].get("resolucion") or "?")
-        campos = ("id", "nombre", "tamano", "resolucion", "semillas", "castellano", "freeleech", "tipo", "categoria", "poster", "url", "fecha", "serie")
-        return {"torrents": [{**{k: t[k] for k in campos}, "puesto": t["tamano"] in puestos,
+        campos = ("id", "nombre", "tamano", "resolucion", "semillas", "castellano", "freeleech", "tipo", "categoria", "poster", "url", "fecha", "serie", "tracker")
+        return {"torrents": [{**{k: t.get(k, "") for k in campos}, "puesto": t["tamano"] in puestos,
                               "tengo": [] if t["serie"] else sorted(set(mias.get(t["tmdb"], [])))} for t in lista]}
 
     def bajar(self, id_: str, tamano: int) -> str:

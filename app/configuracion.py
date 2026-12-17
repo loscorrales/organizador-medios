@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+import urllib.parse
 import uuid
 
 from .formatos import PREDETERMINADOS
@@ -39,8 +40,7 @@ AJUSTES_INICIALES = {
     "aviso_semanal": True,       # resumen por Telegram los lunes
     "regla_analizar": False,     # analizar las películas nuevas cada noche
     "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
-    "tracker_url": "",
-    "tracker_token": "",
+    "trackers": [],              # [{id, nombre, url, token, dias}]: los que quieras, con UNIT3D
     "espacio_minimo": 5,         # avisar si a un disco le queda menos de este tanto por ciento; 0 = no avisar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
     "aviso_ficha": True,
@@ -78,7 +78,7 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "tracker_token")
+            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo")
 EXTRAS = ("4k", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música"}
@@ -144,6 +144,9 @@ class Configuracion:
             guardado["formato_pelicula"] = "{ny}/{ny}"
         if "formato_serie" not in guardado and not titulo:
             guardado["formato_serie"] = guardado["formato_anime"] = "{ny}/{carpeta_temporada}/{ny} - {s00e00}"
+        url, token = guardado.pop("tracker_url", ""), guardado.pop("tracker_token", "")      # hasta la 2.16 solo había uno
+        if url and not guardado.get("trackers"):
+            guardado["trackers"] = [{"id": "t1", "nombre": urllib.parse.urlsplit(url).hostname or url, "url": url, "token": token, "dias": None}]
         if "extras" not in guardado:  # hasta la 2.1 se enseñaba todo: se queda a la vista lo que se usa
             usa = lambda *campos: any(t.get(c) for t in guardado.get("tareas", []) for c in campos)  # noqa: E731
             otras = any(guardado.get(c) for c in ("tvdb_clave", "omdb_clave", "anidb_cliente", "probar_otras_fuentes")) \
@@ -217,6 +220,7 @@ class Configuracion:
         for secreto in SECRETOS:
             d[secreto + "_puesta"] = bool(d.get(secreto))
             d[secreto] = ""
+        d["trackers"] = [{**{k: v for k, v in t.items() if k != "token"}, "token_puesta": bool(t.get("token"))} for t in d["trackers"]]
         return d
 
     # ---- Tareas -------------------------------------------------------

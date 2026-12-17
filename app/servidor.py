@@ -11,6 +11,7 @@ import re
 import threading
 import time
 import urllib.parse
+import uuid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -211,6 +212,11 @@ class App:
         ("POST", r"/api/plex/comprobar", "plex_comprobar", True),
         ("POST", r"/api/enlaces/probar", "probar_enlaces", True),
         ("GET", r"/api/enlaces", "enlaces", True),
+        ("POST", r"/api/enlaces/detectar", "detectar_enlaces", True),
+        ("GET", r"/api/semillas", "semillas", True),
+        ("POST", r"/api/semillas(/compartir)?", "semillas_orden", True),
+        ("POST", r"/api/trackers", "guardar_tracker", True),
+        ("DELETE", r"/api/trackers/(\w+)", "borrar_tracker", True),
         ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
@@ -312,8 +318,6 @@ class App:
                                   "tamano": "pequena" if v.get("tamano") == "pequena" else "grande", "idioma": bool(v.get("idioma")), "torrents": bool(v.get("torrents"))}
             elif clave == "enlaces_en":
                 cambios[clave] = "compartiendo" if valor == "compartiendo" else "descargas"
-            elif clave == "tracker_url":
-                cambios[clave] = Tracker(str(valor or ""), "").url
             elif clave == "confianza_minima":
                 cambios[clave] = max(40, min(100, int(valor)))
             elif clave in ("telegram_chat", "ds_url", "ds_usuario", "idioma", "carpeta_temporada", "anidb_cliente", "anidb_version",
@@ -363,9 +367,6 @@ class App:
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
             if servicio == "musicbrainz":
                 return {"mensaje": self.motor.musicbrainz().probar()}
-            if servicio == "tracker":
-                t = Tracker(valor("tracker_url"), valor("tracker_token"))
-                return {"mensaje": t.probar()}
             if servicio == "telegram":
                 avisos.telegram(valor("telegram_token"), valor("telegram_chat"),
                                 "👋 Prueba del <b>Organizador de medios</b>: los avisos llegarán aquí.")
@@ -829,7 +830,56 @@ class App:
             raise ErrorHTTP(400, str(e)) from e
 
     def enlaces(self, ctx, cuerpo, q):
-        return {"problemas": self.motor.revisar_enlaces()}
+        return {"problemas": self.motor.revincular.problemas(), "tracker": self.motor.tracker().configurado}
+
+    def detectar_enlaces(self, ctx, cuerpo, q):
+        try:
+            self.motor.revincular.detectar()
+            return {"ok": True}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def semillas(self, ctx, cuerpo, q):
+        try:
+            r = self.motor.revincular
+            return {"torrents": r.faltos(), "mirado": r.mirado, "tracker": self.motor.tracker().configurado}
+        except ErrorFuente as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def semillas_orden(self, ctx, cuerpo, q, compartir):
+        try:
+            if compartir:
+                ids = cuerpo.get("ids") if isinstance(cuerpo.get("ids"), list) else []
+                return {"cuantos": self.motor.revincular.compartir([str(i) for i in ids], str(cuerpo.get("forma") or "auto"))}
+            self.motor.revincular.buscar_semillas()
+            return {"ok": True}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def guardar_tracker(self, ctx, cuerpo, q):
+        """Añade o cambia uno, después de comprobar que contesta."""
+        lista = self.config.get("trackers", [])
+        viejo = next((t for t in lista if t["id"] == cuerpo.get("id")), None)
+        t = Tracker(str(cuerpo.get("url") or ""), str(cuerpo.get("token") or "").strip() or (viejo["token"] if viejo else ""))
+        if viejo and t.url != viejo["url"] and not str(cuerpo.get("token") or "").strip():
+            raise ErrorHTTP(400, "Al cambiar la dirección, escribe otra vez la clave.")      # no se manda la clave de uno a otro
+        if not t.configurado:
+            raise ErrorHTTP(400, "Faltan la dirección o la clave de API.")
+        if any(x["url"] == t.url and x is not viejo for x in lista):
+            raise ErrorHTTP(400, "Ese tracker ya está.")
+        try:
+            t.probar()
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+        dias = cuerpo.get("dias")
+        nuevo = {"id": viejo["id"] if viejo else uuid.uuid4().hex[:6], "nombre": str(cuerpo.get("nombre") or "").strip()[:40] or t.maquina, "url": t.url,
+                 "token": t.token, "dias": None if dias in (None, "") else self._entero(dias, 0, 365)}
+        self.config.actualizar({"trackers": [nuevo if x is viejo else x for x in lista] if viejo else [*lista, nuevo]})
+        return {"mensaje": f"{nuevo['nombre']} conectado."}
+
+    def borrar_tracker(self, ctx, cuerpo, q, id_):
+        self.config.actualizar({"trackers": [t for t in self.config.get("trackers", []) if t["id"] != id_]})
+        return {"ok": True}
 
     def reparar_enlaces(self, ctx, cuerpo, q):
         origenes = cuerpo.get("origenes")
@@ -838,19 +888,9 @@ class App:
         forma = str(cuerpo.get("forma") or "auto")
         if forma not in FORMAS:
             raise ErrorHTTP(400, "Elige cómo vincularlo.")
-        rep = self.motor.repetidos
-
-        def copiar():
-            r = self.motor.reparar_enlaces(origenes, forma, lambda nombre: setattr(rep, "progreso", nombre))
-            rep.resultado = {"hechas": r["hechos"], "liberado": 0, "errores": r["errores"][:20], "texto": f"{r['hechos']} reparados"}
         try:
-            if forma == "copiar":
-                rep.lanzar("reparando", copiar)       # puede tardar horas
-                return {"en_curso": True}
-            return self.motor.reparar_enlaces(origenes, forma)
-        except operaciones.ErrorOperacion as e:
-            raise ErrorHTTP(409, str(e)) from e
-        except ErrorTarea as e:
+            return {"cuantos": self.motor.revincular.reparar(origenes, forma)}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(409, str(e)) from e
 
     def subtitulos(self, ctx, cuerpo, q, id_):

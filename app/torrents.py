@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 import time
+import urllib.parse
 import uuid
 
 from . import enlaces, operaciones, resembrar
@@ -206,9 +207,17 @@ class Vigilante:
         self._resumir(grupos)
         return {"configurado": True, **grupos, "carpetas": self._carpetas(), "proceso": self.proceso, "fuera": self._sin_montar()}
 
+    def tracker_de(self, t: Torrent) -> dict | None:
+        """Cuál de tus trackers es. El que anuncia suele ser otra máquina del mismo dominio."""
+        dominio = lambda m: ".".join(m.lower().split(".")[-2:])  # noqa: E731
+        suyos = {dominio(m) for m in t.maquinas}
+        return next((x for x in self.motor.config.get("trackers", []) if dominio(urllib.parse.urlsplit(x["url"]).hostname or "") in suyos), None)
+
     def pendiente(self, t: Torrent) -> int:
         """Segundos que faltan para cumplir el tiempo mínimo del tracker. Si ya lo ha borrado, nada."""
-        minimo = int(self.motor.config.get("ds_dias_minimos", 7) or 0) * 86400
+        suyo = self.tracker_de(t)
+        dias = suyo["dias"] if suyo and suyo.get("dias") is not None else self.motor.config.get("ds_dias_minimos", 7)
+        minimo = int(dias or 0) * 86400
         llevaba = self.motor.compartiendo.previos.get(t.titulo, 0)
         return 0 if t.tracker == "borrado" or not t.bajado_entero else max(0, minimo - t.compartido - llevaba)
 

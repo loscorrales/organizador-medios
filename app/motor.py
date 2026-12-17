@@ -29,12 +29,13 @@ from .red import ErrorFuente
 from .peliculas import Peliculas
 from .repetidos import Repetidos
 from .respaldo import Respaldo
+from .revincular import Revincular
 from .resumen import ResumenSemanal
 from .series import Series
 from .tmdb import TMDB
 from .torrents import Vigilante
 from .version import Version
-from .tracker import Tracker
+from .tracker import Tracker, Trackers
 
 log = logging.getLogger("motor")
 
@@ -88,6 +89,7 @@ class Motor:
         self.resumen = ResumenSemanal(self)
         self.botones = Botones(self)
         self.respaldo = Respaldo(self)
+        self.revincular = Revincular(self)
         self.version = Version(config)
         self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
@@ -132,8 +134,13 @@ class Motor:
     def download_station(self) -> DownloadStation:
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
 
-    def tracker(self) -> Tracker:
-        return self._servicio(Tracker, "tracker_url", "tracker_token")
+    def tracker(self) -> Trackers:
+        lista = self.config.get("trackers", [])
+        guardado = self._servicios.get("trackers")
+        if not guardado or guardado[0] != lista:
+            guardado = (lista, Trackers([(t["id"], t["nombre"], Tracker(t["url"], t["token"])) for t in lista]))
+            self._servicios["trackers"] = guardado
+        return guardado[1]
 
     def indice_torrents(self) -> tuple[Indice | None, str]:
         """(qué torrent usa cada archivo, error si Download Station no contesta)."""

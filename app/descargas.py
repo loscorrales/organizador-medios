@@ -71,6 +71,7 @@ class Torrent:
         self.tracker = "" if not dichas else "bien" if "Success" in dichas else \
             "borrado" if all(_BORRADO.search(r) for r in dichas) else "error"
         self.tracker_texto = "" if self.tracker in ("", "bien") else dichas[0]
+        self.maquinas = {m for x in extra.get("tracker") or [] if (m := urllib.parse.urlsplit(str(x.get("url") or "")).hostname)}   # nunca la ruta: lleva tu clave
         semillas = [int(x.get("seeds") or 0) for x in extra.get("tracker") or [] if isinstance(x.get("seeds"), int)]
         self.semillas = max([n for n in semillas if n >= 0], default=None)      # None: el tracker no lo dice
         self.sin_lista = not self.archivos       # con un error, Download Station no dice qué archivos tiene

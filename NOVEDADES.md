@@ -1,5 +1,12 @@
 # Novedades
 
+## 2.17.0
+
+- Varios trackers UNIT3D a la vez, cada uno con su tiempo mínimo de seeding
+- Enlaces: busca en tus trackers el torrent de cada enlace roto y lo vuelve a unir con su archivo
+- Sin vincular → Sin semillas: torrents que nadie comparte y tú tienes
+- Enlaces, más sencillo: una lista y un botón
+
 ## 2.16.0
 
 - Versiones: pon tu criterio una vez y deja marcado qué copia se queda en cada película

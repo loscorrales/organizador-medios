@@ -146,7 +146,5 @@ def test_rutas_de_la_2_15(cliente):  # noqa: F811
     assert web("PUT", "/api/ajustes", {"avisar_version": False})[0] == 200
     assert web("GET", "/api/torrents/buscar?texto=dune")[0] == 409                # sin tracker, lo dice
     assert web("GET", "/api/resumen")[1]["nueva"] is None and web("GET", "/api/resumen")[1]["tracker"] is False
-    web("PUT", "/api/ajustes", {"tracker_url": "https://t.example", "tracker_token": "x"})
-    assert web("GET", "/api/resumen")[1]["tracker"] is True
     manifiesto = web("GET", "/estaticos/app.webmanifest")[1]
     assert all(web("GET", i["src"])[0] == 200 for i in manifiesto["icons"])
