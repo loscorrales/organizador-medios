@@ -1096,10 +1096,10 @@ async function archivosVersiones(caja) {
   await pedirPeliculas(caja, (d, resultado) => {
     const sobra = (v) => v.copias.slice(1).reduce((s, c) => s + c.tamano, 0), es4k = (c) => c.media.resolucion === "2160p";
     const opciones = (c, k) => `<option value="dejar" ${k ? "" : "selected"}>Se queda aquí</option><option value="quitar" ${k ? "selected" : ""}>Quitar</option>`;
-    caja.innerHTML = `${resumenLimpieza(resultado, "quitando", "analizando")}<p class="suave nota-lista">Elige qué hacer con cada copia: quitarla, dejarla o llevarla a otra carpeta. Primero sale la mejor.</p>${botonAnalizar(d)}
-      ${d.versiones.length ? `<section><h3 class="grupo">${d.versiones.length} con varias versiones · ${tamano(d.versiones.reduce((s, v) => s + sobra(v), 0))} de más</h3><div class="tarjeta">
+    caja.innerHTML = `${resumenLimpieza(resultado, "quitando", "analizando")}<p class="suave nota-lista">Elige qué hacer con cada copia: quitarla, dejarla o llevarla a otra carpeta. Primero sale la mejor.</p>${botonAnalizar(d)}${d.versiones.length ? tarjetaCriterio(d) : ""}
+      ${d.versiones.length ? `<section><h3 class="grupo">${d.versiones.length} con varias versiones · ${tamano(d.versiones.reduce((s, v) => s + sobra(v), 0))} de más</h3><div class="tarjeta" id="lista-v">
         ${d.versiones.map((v, i) => `<div class="torrent repetida"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="v"><span><b>${esc(v.titulo)} (${esc(v.anio)})</b></span></label>
-          ${v.duraciones ? '<small class="ojo">Duran distinto: puede ser otro montaje o una mal identificada.</small>' : ""}
+          ${v.duraciones ? '<small class="ojo">Duran distinto: puede ser otro montaje o una mal identificada.</small>' : ""}<small class="ojo" data-duda="${i}" hidden>Mírala tú: ${esc(v.criterio.duda)}</small>
           <div class="pila copias">${v.copias.map((c, k) => `<div><span class="calidad">${calidadDe(c.media) || "Calidad desconocida"}</span>
             <small>${tamano(c.tamano)}${c.minutos ? ` · ${c.minutos} min` : ""}${c.torrent ? " · la usa un torrent" : ""}</small><small>${corta(c.ruta)}</small>
             ${selectorCarpeta(`data-carpeta data-v="${i}" data-c="${k}" aria-label="Qué hacer"`, d.carpetas.filter((x) => x !== c.base), "", opciones(c, k))}</div>`).join("")}
@@ -1112,6 +1112,7 @@ async function archivosVersiones(caja) {
     const marcados = elegibles(caja, $("#aplicar-v", caja), (m) => `Aplicar a ${m.length}`);
     const marcar = (i) => { $(`[data-i="${i}"]`, caja).checked = true; caja.onchange({ target: caja }); };
     activarCarpetas(caja, (s) => marcar(s.dataset.v));
+    activarCriterio(caja, d, (i, k, a) => { const s = sel(i, k); if (a.startsWith("/") && !$$("option", s).some((o) => o.value === a)) s.insertAdjacentHTML("beforeend", `<option value="${esc(a)}">Llevar a ${corta(a)}</option>`); s.value = a; });
     $$("[data-separar]", caja).forEach((b) => (b.onclick = () => {
       const i = b.dataset.separar;
       d.versiones[i].copias.forEach((c, k) => { sel(i, k).value = c.destino && c.destino !== c.base ? c.destino : "dejar"; if (!sel(i, k).value) sel(i, k).value = "dejar"; });
@@ -1127,6 +1128,40 @@ async function archivosVersiones(caja) {
       archivosVersiones(caja);
     };
   });
+}
+
+// Tu criterio para las versiones: se guarda y deja marcado lo que haría, sin aplicar nada.
+const tarjetaCriterio = (d) => {
+  const c = d.criterio, elegir = (id, ...ops) => `<select data-criterio="${id}">${ops.map(([x, n]) => `<option value="${x}" ${c[id] === x ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  const casilla = (id, n, ayuda) => `<label class="interruptor"><input type="checkbox" data-criterio="${id}" ${c[id] ? "checked" : ""}><span>${n}<span class="ayuda">${ayuda}</span></span></label>`;
+  return `<section id="criterio"><h3 class="grupo">Tu criterio</h3><div class="tarjeta relleno pila"><div class="dos-col">
+      <label class="campo">Me quedo con${elegir("quedan", ["una", "Una sola"], ["dos", "La 4K y la mejor de las demás"])}</label>
+      ${c.quedan === "una" ? `<label class="campo">Prefiero${elegir("prefiero", ["2160p", "4K, si la hay"], ["1080p", "1080p, que ocupa menos"])}</label>` : ""}
+      <label class="campo">A igual calidad${elegir("tamano", ["grande", "La más grande"], ["pequena", "La más pequeña"])}</label></div>
+      ${casilla("idioma", "Antes que nada, que tenga tu idioma", "Una en castellano gana a otra de más calidad que no lo tenga.")}
+      ${casilla("torrents", "No quitar las que usa un torrent", "Quitarlas no libera espacio hasta que dejas de compartirlas.")}
+      <div class="fila"><button class="boton primario" id="marcar-criterio">Marcar con mi criterio</button></div><p class="suave" id="dice-criterio">No cambia nada: solo deja marcado qué haría.</p></div></section>`;
+};
+function activarCriterio(caja, d, poner) {
+  const zona = $("#criterio", caja);
+  $$("[data-criterio]", zona).forEach((x) => (x.onchange = async (e) => {
+    e.stopPropagation();
+    const nuevo = { ...d.criterio, [x.dataset.criterio]: x.type === "checkbox" ? x.checked : x.value };
+    try { await api("PUT", "/api/ajustes", { criterio_versiones: nuevo }); } catch (err) { aviso(err.message, true); }
+    if (caja.isConnected) archivosVersiones(caja);
+  }));
+  $("#marcar-criterio", zona).onclick = () => {
+    let n = 0, dudas = 0, bytes = 0;
+    d.versiones.forEach((v, i) => {
+      const duda = !!v.criterio.duda, c = $(`#lista-v [data-i="${i}"]`, caja);
+      $(`[data-duda="${i}"]`, caja).hidden = !duda; c.checked = !duda;
+      if (duda) return void dudas++;
+      n++;
+      v.copias.forEach((x, k) => { const a = v.criterio.acciones[x.ruta]; poner(i, k, a); if (a === "quitar") bytes += x.tamano; });
+    });
+    caja.onchange({ target: caja });
+    $("#dice-criterio", zona).textContent = `${n} marcada${n === 1 ? "" : "s"}: se quitarían ${tamano(bytes)}.${dudas ? ` ${dudas} ${dudas === 1 ? "queda" : "quedan"} sin marcar porque hay dudas.` : ""} Repásalas y pulsa «Aplicar».`;
+  };
 }
 const avisoPapelera = "Van a la papelera (Archivos → Papelera), salvo que la tengas desactivada.";
 

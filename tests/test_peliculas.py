@@ -261,3 +261,46 @@ def test_reidentifica_lo_analizado_con_reglas_antiguas(cine, monkeypatch):
     from app.peliculas import Peliculas
     motor.peliculas = Peliculas(motor)
     assert not motor.peliculas.hecho and analizar()["total"] == 1 and motor.peliculas.archivos[str(a)]["id"] == 2
+
+
+def test_criterio_de_versiones(cine):
+    base, descargas, motor, nas, destino, minutos, analizar = cine
+    P, K = base / "Peliculas", base / "Otras"
+    cuatro, _, peque = grande(P / "Irati (2022) 4K.mkv", b"1"), grande(P / "Irati (2022).mkv", b"2", 90 * 1024 * 1024), grande(K / "Irati (2022) b.mkv", b"3", 70 * 1024 * 1024)
+    analizar()
+    medias = {r: a["media"] for r, a in motor.peliculas.archivos.items()}
+
+    def con(**regla):
+        motor.config.actualizar({"criterio_versiones": {"quedan": "una", "prefiero": "2160p", "tamano": "grande", "idioma": True, "torrents": False, **regla}})
+        c = motor.peliculas.estado()["versiones"][0]["criterio"]
+        return c["duda"] or {os.path.basename(r)[12:-4].strip(): os.path.basename(a) for r, a in c["acciones"].items()}
+    assert con() == {"4K": "dejar", "": "quitar", "b": "quitar"}
+    assert con(prefiero="1080p") == {"4K": "quitar", "": "dejar", "b": "quitar"}
+    assert con(prefiero="1080p", tamano="pequena") == {"4K": "quitar", "": "quitar", "b": "dejar"}
+    assert con(quedan="dos") == {"4K": "Peliculas4K", "": "dejar", "b": "quitar"}                       # cada una a su carpeta
+    medias[str(cuatro)]["idiomas_audio"] = ["EN"]
+    assert con() == {"4K": "quitar", "": "dejar", "b": "quitar"} and con(idioma=False)["4K"] == "dejar"     # el idioma manda
+    assert con(quedan="dos") == {"4K": "quitar", "": "dejar", "b": "quitar"}
+    for m in medias.values():
+        m["idiomas_audio"] = ["EN"]
+    assert con() == {"4K": "dejar", "": "quitar", "b": "quitar"}                                         # si ninguna lo tiene, la mejor
+    (descargas / "t.mkv").symlink_to(peque)
+    assert con(torrents=True) == {"4K": "dejar", "": "quitar", "b": "dejar"} and con()["b"] == "quitar"
+    medias[str(peque)]["idiomas_audio"] = []
+    assert "idioma" in con() and con(idioma=False)["4K"] == "dejar"
+    medias[str(peque)]["resolucion"] = None
+    assert "calidad" in con(idioma=False)
+    medias[str(peque)].update(resolucion="1080p", idiomas_audio=["EN"])
+    for r, n in ((cuatro, 120), (peque, 60)):
+        motor.peliculas.archivos[str(r)]["minutos"] = n
+    v = motor.peliculas.estado()["versiones"]
+    assert all(x["criterio"]["duda"] or "dejar" in x["criterio"]["acciones"].values() for x in v)           # siempre queda alguna
+
+
+def test_aplicar_el_criterio(cine):
+    base, descargas, motor, nas, destino, minutos, analizar = cine
+    a, b = grande(base / "Peliculas" / "Irati (2022).mkv", b"1"), grande(base / "Peliculas" / "Irati (2022) 4K.mkv", b"2")
+    v = analizar()["versiones"][0]
+    motor.peliculas.quitar([{"id": v["id"], "acciones": v["criterio"]["acciones"]}])
+    esperar(motor)
+    assert b.exists() and not a.exists() and [c["origen"] for c in motor.papelera.lista()] == [str(a)]

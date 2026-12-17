@@ -355,6 +355,12 @@ ser otro montaje.
 Solo se juntan archivos con el mismo título y año; si el nombre es distinto, deben
 además durar lo mismo.
 
+**Tu criterio** evita ir una a una. Eliges si te quedas con una sola o con la 4K y la mejor
+de las demás, qué calidad prefieres, si a igual calidad gana la grande o la pequeña, si el
+idioma va antes que la calidad y si se respetan las que usa un torrent. «Marcar con mi
+criterio» lo deja todo marcado, sin aplicar nada: lo repasas y pulsas «Aplicar». No marca las
+que duran distinto, tienen el nombre dudoso o no se sabe su calidad o su idioma.
+
 Al quitar una versión:
 
 | Cómo la usa el torrent | Qué pasa |
