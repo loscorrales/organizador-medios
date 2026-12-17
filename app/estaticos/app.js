@@ -758,7 +758,7 @@ async function pedirTorrents(caja, buscar) {
   if (!caja.isConnected) return null;
   if (!d.configurado) {
     caja.innerHTML = `<div class="tarjeta vacio">${icono("descargas")}<p>Conecta Download Station para ver tus torrents, protegerlos y rescatar los que hayan perdido su archivo.</p><button class="boton primario" style="margin-top:14px">Conectar</button></div>`;
-    $("button", caja).onclick = async () => { irA("ajustes"); abrirPanel("ds", await api("GET", "/api/ajustes")); };
+    $("button", caja).onclick = async () => { irA("ajustes"); verGestor(); };
     return null;
   }
   return d;
@@ -1631,14 +1631,14 @@ async function vistaAjustes() {
     ${grupo("Qué quieres usar", `<label class="ajuste"><span class="icono-modo">${icono("carpeta")}</span><span class="cuerpo-ajuste"><b>Modo lite</b><small>Solo ordenar y renombrar. Lo demás se esconde y guarda sus ajustes</small></span>
       <span class="interruptor"><input type="checkbox" data-modulo="modo_lite" aria-label="Modo lite" ${a.modo_lite ? "checked" : ""}></span></label>` + MODULOS.filter(([id]) => !a.modo_lite || id === "ordenar").map(([id, clave, ico, titulo, detalle]) => `<label class="ajuste"><span class="icono-modo">${icono(ico)}</span><span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       <span class="interruptor"><input type="checkbox" data-modulo="${clave}" aria-label="${titulo}" ${a[clave] ? "checked" : ""}></span></label>`).join(""))}
-    ${grupo("Conexiones", fila("ds", "descargas", "Download Station", "Protege los torrents que compartes", con(a.ds_url && a.ds_usuario && a.ds_contrasena_puesta, "Conectado", a.ds_contrasena_puesta ? "Falta algún dato" : "Conectar"))
+    ${grupo("Conexiones", fila("gestor", "descargas", "Gestor de torrents", a.gestor ? a.gestores.find((g) => g.id === a.gestor).nombre : "qBittorrent, Transmission, Download Station…", con(a.gestor && (a.gestor !== "ds" || a.ds_contrasena_puesta)))
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
       + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
     ${formularioFuentes(a)}
     ${grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
       + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
-      + (!a.usar_torrents || a.modo_lite ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
+      + (!a.usar_torrents || a.modo_lite || !a.gestor_da_torrent ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
       + (a.modo_lite ? "" : fila("reglas", "historial", "Reglas y papelera", [a.regla_4k ? "4K a su carpeta" : "", a.regla_analizar ? "análisis nocturno" : "", a.papelera_dias ? `papelera de ${a.papelera_dias} días` : "sin papelera"].filter(Boolean).join(" · "))))}
     ${grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
       <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
@@ -1646,7 +1646,7 @@ async function vistaAjustes() {
       <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
     ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}</div>`;
   activarFuentes($("#form-fuentes", v));
-  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (b.dataset.abrir === "nombres" ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
+  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (b.dataset.abrir === "nombres" ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "gestor" ? verGestor() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
   $$("[data-modulo]", v).forEach((c) => (c.onchange = async () => {
     const trackers = c.dataset.modulo === "usar_trackers" && c.checked;
     if (trackers && !(await confirmar("Antes, lee las normas de tu tracker", NORMAS, "Las he leído, activar"))) { c.checked = false; return; }
@@ -1747,11 +1747,6 @@ const P = {
 const varias = (...ids) => ids.map((id) => [id, FUENTES[id]]);
 
 const PANELES = {
-  ds: { titulo: "Download Station", guardar: (d) => api("POST", "/api/probar/ds", d), boton: "Conectar", cuerpo: (a) => `<ul class="ventajas"><li>No toca un torrent hasta que termina</li><li>Comprueba que siguen compartiendo</li><li>Reanuda los que se paren por un error</li></ul>
-      ${P.texto({ ds_url: a.ds_url || `http://${location.hostname}:5000` }, "ds_url", "Dirección del NAS", "", "Si el contenedor no llega por ahí, se busca otro camino solo.")}
-      <div class="dos-col">${P.texto(a, "ds_usuario", "Usuario de DSM", "", "El mismo con el que añades los torrents.")}${P.secreto(a, "ds_contrasena", "Contraseña")}</div>
-      ${P.numero(a, "ds_dias_minimos", "Tiempo mínimo de seeding, en días", "Hasta cumplirlo no te deja quitar un torrent ni limpiar lo reciente. 0 = sin protección.", 365)}
-      ${P.mas("Verificación en dos pasos y más", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_recargar_solo", "Arreglar solo los torrents atascados", "Los vuelve a cargar y te avisa.")}${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}` },
   plex: { titulo: "Plex", probar: "plex", cuerpo: (a) => `<div class="conectar"><button type="button" class="boton primario" id="conectar-plex">${icono("plex")}${a.plex_token_puesta ? "Volver a conectar" : "Conectar con Plex"}</button>
       <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
       ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.50:32400") + P.secreto(a, "plex_token", "Token"))}` },
@@ -1821,6 +1816,39 @@ function abrirPanel(id, a) {
   if ($("#conectar-plex", m)) $("#conectar-plex", m).onclick = () => conectarPlex(m, form);
 }
 
+async function verGestor(elegido) {
+  let a;
+  try { a = await api("GET", "/api/ajustes"); } catch (e) { return aviso(e.message, true); }
+  const cual = elegido === undefined ? a.gestor : elegido, g = a.gestores.find((x) => x.id === cual), es = cual === a.gestor;
+  const dias = P.numero(a, "ds_dias_minimos", "Tiempo mínimo de seeding, en días", "Hasta cumplirlo no te deja quitar un torrent ni limpiar lo reciente. 0 = sin protección.", 365);
+  const datos = es ? { url: a.gestor_url, usuario: a.gestor_usuario } : { url: "", usuario: "" };
+  const ds = `${P.texto({ ds_url: a.ds_url || `http://${location.hostname}:5000` }, "ds_url", "Dirección del NAS", "", "Si el contenedor no llega por ahí, se busca otro camino solo.")}
+      <div class="dos-col">${P.texto(a, "ds_usuario", "Usuario de DSM", "", "El mismo con el que añades los torrents.")}${P.secreto(a, "ds_contrasena", "Contraseña")}</div>${dias}
+      ${P.mas("Verificación en dos pasos y más", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_recargar_solo", "Arreglar solo los torrents atascados", "Los vuelve a cargar y te avisa.")}${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}`;
+  const otro = () => `${P.texto(datos, "url", "Dirección", g.ejemplo, esc(g.ayuda))}<div class="dos-col">${g.usuario ? P.texto(datos, "usuario", "Usuario") : ""}${P.secreto({ contrasena_puesta: es && a.gestor_contrasena_puesta }, "contrasena", "Contraseña")}</div>${dias}
+      ${P.mas("Más opciones", `<label class="campo">Carpetas con otro nombre<textarea name="rutas" rows="3" spellcheck="false" placeholder="/downloads = /volume2/Descargas">${esc((es ? a.gestor_rutas : []).map((r) => r.join(" = ")).join("\n"))}</textarea><span class="ayuda">La suya = la de aquí, una por línea. Vacío: se averigua solo.</span></label>${P.casilla({ sin_verificar: es && a.gestor_sin_verificar }, "sin_verificar", "Aceptar un certificado propio", "Solo dentro de tu red.")}`)}`;
+  const m = abrirModal(`<header><h2>Gestor de torrents</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
+    <form class="cuerpo pila" id="form-g"><label class="campo">¿Con qué descargas?<select name="gestor"><option value="">Ninguno</option>${a.gestores.map((x) => `<option value="${x.id}" ${x.id === cual ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>
+      ${!cual ? '<p class="suave">Sin gestor solo se ordenan archivos: no se puede saber si un torrent los usa.</p>' : cual === "ds" ? ds : otro()}</form>
+    <footer><button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton primario" form="form-g">${cual ? "Conectar" : "Guardar"}</button></footer>`, "medio");
+  const form = $("#form-g", m);
+  form.gestor.onchange = () => verGestor(form.gestor.value);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $("footer .primario", m), d = Object.fromEntries(new FormData(form));
+    $$("input[type=checkbox]", form).forEach((c) => (d[c.name] = c.checked));
+    b.disabled = true; b.textContent = "Conectando…";
+    try {
+      const r = await api("POST", "/api/gestor", d);
+      if (!es) { sessionStorage.setItem("aviso", r.mensaje); return location.reload(); }      // los textos llevan el nombre del gestor
+      cerrarModal(); aviso(r.mensaje, !!(r.sin_ver || []).length); cargarResumen().catch(() => {}); vistaAjustes();
+    } catch (err) {
+      aviso(err.message, true); b.disabled = false; b.textContent = cual ? "Conectar" : "Guardar";
+      if (form.ds_codigo && /verificaci/.test(err.message)) { form.ds_codigo.closest("details").open = true; form.ds_codigo.focus(); }
+    }
+  };
+}
+
 async function verTrackers() {
   let a;
   try { a = await api("GET", "/api/ajustes"); } catch (e) { return aviso(e.message, true); }
@@ -1885,6 +1913,7 @@ async function pintarRespaldo(caja) {
   try { d = await api("GET", "/api/torrents/copia"); } catch (e) { caja.innerHTML = `<p class="suave">${esc(e.message)}</p>`; return; }
   if (!caja.isConnected) return;
   if (!d.configurado) { caja.innerHTML = '<p class="suave">Conecta Download Station para guardarlos.</p>'; return; }
+  if (!d.puede && !d.faltan.length) { caja.innerHTML = '<p class="suave">Download Station no deja copiarlos. Guarda tú los .torrent.</p>'; return; }
   caja.innerHTML = `<p class="suave">${d.guardados} de ${d.total} guardados${d.guardados < d.total ? ". Se van copiando poco a poco" : ""}. Si Download Station perdiera la lista, se vuelven a añadir y siguen compartiendo con los archivos que ya tienes.</p>
     ${d.faltan.length ? `<div class="tarjeta lista-corta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="t">Ya no están en Download Station · ${d.faltan.length}</label></div>${d.faltan.map((f, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="t"><span><b>${esc(f.titulo)}</b><small>${tamano(f.tamano)} · visto ${new Date(f.visto * 1000).toLocaleDateString("es-ES")}</small></span></label></div>`).join("")}</div>` : ""}
     <div class="fila">${d.faltan.length ? '<button class="boton primario pequeno" id="recuperar-t" disabled></button>' : ""}${d.guardados || d.faltan.length ? '<a class="boton pequeno" href="/api/torrents/copia.zip" download>Descargar todos</a>' : ""}</div><p class="ayuda">Llevan tu clave del tracker: no los compartas.</p>`;
@@ -1931,6 +1960,7 @@ async function iniciar() {
   if (!e.sesion) return pintarAcceso(e.configurada);
   pintarMarco();
   irA("inicio");
+  try { const t = sessionStorage.getItem("aviso"); if (t) { sessionStorage.removeItem("aviso"); aviso(t); } } catch { /* sin almacenamiento */ }
   await cargarResumen().catch(() => {});
   if (estado.resumen && estado.resumen.en_curso) vigilar();
 }

@@ -55,6 +55,9 @@ class Vigilante:
     @staticmethod
     def carpeta_local(destino: str, raices: list[str]) -> str | None:
         """Download Station dice «Datos/Descargas»; aquí es «/volume2/Datos/Descargas»."""
+        if os.path.isabs(destino) and ".." not in destino.split("/") and os.path.isdir(destino) \
+                and any(destino == r or destino.startswith(r.rstrip(os.sep) + os.sep) for r in raices):
+            return destino.rstrip("/") or "/"
         destino = destino.strip("/")
         if not destino or ".." in destino.split("/"):
             return None
@@ -163,7 +166,7 @@ class Vigilante:
         """`buscar`: recorre otra vez todos los discos en lugar de usar el último recorrido."""
         if buscar:
             self._discos = (0, {})
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             return {"configurado": False}
         torrents = ds.torrents(fresco=fresco)
@@ -273,7 +276,7 @@ class Vigilante:
         """Carpetas compartidas del NAS en las que no se puede buscar."""
         if not self._fuera[0] or time.monotonic() - self._fuera[0] > 3600:
             try:
-                fuera = [r for r in self.motor.download_station().compartidas() if not os.path.isdir(r)]
+                fuera = [r for r in self.motor.gestor().compartidas() if not os.path.isdir(r)]
             except ErrorFuente:
                 fuera = []
             self._fuera = (time.monotonic(), fuera)
@@ -285,7 +288,7 @@ class Vigilante:
             if len(self._fichas) > 300:
                 self._fichas.clear()
             try:
-                self._fichas[id_] = resembrar.Ficha(self.motor.download_station().fuente(id_))
+                self._fichas[id_] = resembrar.Ficha(self.motor.gestor().fuente(id_))
             except (ErrorFuente, resembrar.TorrentNoValido):
                 self._fichas[id_] = None
         ficha = self._fichas[id_]
@@ -300,7 +303,7 @@ class Vigilante:
     def quitar(self, ids: list[str]) -> dict:
         """Quita de Download Station los torrents que ya no tienen archivo o que el tracker ha borrado."""
         datos, hechos, errores = {t["id"]: t for t in self.lista()["problemas"]}, 0, []
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         rutas = {t.id: self.rutas(t) for t in ds.torrents()}
         for id_ in ids:
             t = datos.get(id_)
@@ -331,7 +334,7 @@ class Vigilante:
     def soltables(self) -> list[dict]:
         """Los que ya han cumplido, han devuelto lo que bajaron y tienen muchas semillas: nadie los echará en falta."""
         salida = []
-        for t in self.motor.download_station().torrents(fresco=True):
+        for t in self.motor.gestor().torrents(fresco=True):
             llevaba = t.compartido + self.motor.compartiendo.previos.get(t.titulo, 0)
             if t.estado != "seeding" or t.tracker != "bien" or self.pendiente(t) or llevaba < MINIMO_SOLTAR or not t.tamano \
                     or t.subido < t.tamano or (t.semillas or 0) < MUCHAS_SEMILLAS:
@@ -344,7 +347,7 @@ class Vigilante:
 
     def soltar(self, ids: list[str]) -> dict:
         """Los quita de Download Station y borra sus accesos directos de Descargas. Los archivos no se tocan."""
-        buenos, ds, hechos, errores = {x["id"]: x for x in self.soltables()}, self.motor.download_station(), 0, []
+        buenos, ds, hechos, errores = {x["id"]: x for x in self.soltables()}, self.motor.gestor(), 0, []
         rutas = {t.id: self.rutas(t) for t in ds.torrents()}
         for id_ in ids:
             x = buenos.get(id_)
@@ -433,9 +436,12 @@ class Vigilante:
         """«/volume2/Datos/Descargas» → «Datos/Descargas», como lo escribe Download Station."""
         from .motor import raices_permitidas
         raices = raices_permitidas()
+        g = self.motor.gestor()
+        if g.absoluto:                        # sin nada que lo confirme no se adivina: descargaría en otro sitio
+            return carpeta if g.rutas or any(self.carpeta_local(t.carpeta, raices) for t in g.torrents()) else None
         if os.path.basename(carpeta) == COMPARTIENDO and (encima := self._destino_ds(os.path.dirname(carpeta))):
             return f"{encima}/{COMPARTIENDO}"       # la carpeta es nueva: se sabe por la de Descargas
-        for t in self.motor.download_station().torrents():
+        for t in self.motor.gestor().torrents():
             if t.carpeta and self.carpeta_local(t.carpeta, raices) == carpeta:
                 return t.carpeta.strip("/")
         for raiz in raices:
@@ -459,7 +465,7 @@ class Vigilante:
         if carpeta not in self._carpetas() or not dentro_de_raices(carpeta) or not os.path.isdir(carpeta):
             raise operaciones.ErrorOperacion("Elige la carpeta de Descargas de una de tus tareas.")
         carpeta = self.motor.compartiendo.carpeta(carpeta)
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         tamanos = sorted(n for _, n, r in ficha.archivos if not r)
         for t in ds.torrents(fresco=True):
             if t.titulo == ficha.nombre or sorted(a[1] for a in t.archivos) == tamanos and t.tamano == ficha.total:
@@ -497,7 +503,7 @@ class Vigilante:
             raise operaciones.ErrorOperacion(motivo)
         destino = self._destino_ds(carpeta)
         if not destino:
-            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station.")
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station. Escríbelo en Ajustes → Gestor de torrents → Más opciones.")
 
         def trabajo() -> dict:
             for i, archivo in rutas.items():
@@ -524,7 +530,7 @@ class Vigilante:
         if not self.motor._lock.acquire(blocking=False):
             raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
         try:
-            ds = self.motor.download_station()
+            ds = self.motor.gestor()
             t = next((x for x in ds.torrents(fresco=True) if x.id == id_), None)
             if not t or t.estado not in ("error", "finished"):
                 raise operaciones.ErrorOperacion("Ese torrent ya no está parado.")
@@ -547,7 +553,7 @@ class Vigilante:
                                                  f"con {os.path.basename(copia)}, que está en la carpeta de ajustes.")
             antes = {x.id for x in ds.torrents(fresco=True)}
             try:
-                ds.anadir(datos, t.carpeta.strip("/"))
+                ds.anadir(datos, self._destino_ds(carpeta) or t.carpeta.strip("/"))
             except ErrorFuente as e:
                 raise operaciones.ErrorOperacion(f"{e} La tarea ya se ha quitado; añádela con {os.path.basename(copia)}, que está "
                                                  "en la carpeta de ajustes.") from e
@@ -566,7 +572,7 @@ class Vigilante:
         """Mientras Download Station lo verifica: si se pone a descargar lo que ya está, lo pausa.
 
         Descargarlo otra vez gastaría ratio y escribiría sobre el archivo de la biblioteca."""
-        ds, fin, sospechas = self.motor.download_station(), time.monotonic() + limite, 0
+        ds, fin, sospechas = self.motor.gestor(), time.monotonic() + limite, 0
         while time.monotonic() < fin:
             try:
                 t = next((x for x in ds.torrents(fresco=True) if x.id not in antes
@@ -663,7 +669,7 @@ class Vigilante:
                 reanudado = True
             elif not pendientes:
                 try:
-                    self.motor.download_station().reanudar([id_])
+                    self.motor.gestor().reanudar([id_])
                     reanudado = True
                 except ErrorFuente as e:
                     aviso = str(e)
@@ -709,7 +715,7 @@ class Vigilante:
                                              "sus archivos. Compruébalo y reanúdalo desde Download Station.")
         if rotos & set(ids):
             raise operaciones.ErrorOperacion("A ese torrent le faltan archivos. Vincúlalo primero en Archivos → Sin vincular.")
-        self.motor.download_station().reanudar(ids)
+        self.motor.gestor().reanudar(ids)
 
     # ---- vigilancia automática -------------------------------------------
     def _arreglar(self, problemas: list[dict]) -> list[str]:
@@ -768,7 +774,7 @@ class Vigilante:
             if not p["accion"] and p["origen"] not in self._avisados:
                 self._avisados.add(p["origen"])
                 mensajes.append(f"«{os.path.basename(p['origen'])}» ya no lleva a ningún archivo. {p['motivo']}")
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             self.estado = None
             return mensajes
@@ -796,7 +802,7 @@ class Vigilante:
             elif id_ not in self._avisados and antes == "seeding" and t["estado"] != "paused":
                 self._avisados.add(id_)
                 motivo = "le falta algún archivo en Descargas" if t["faltan"] else \
-                    "Download Station lo da por terminado (revisa el límite de ratio o de tiempo en Ajustes → BT)" \
+                    "Download Station lo da por terminado (revisa su límite de ratio o de tiempo)" \
                     if t["estado"] == "finished" else f"error: {t['error'] or 'desconocido'}"
                 mensajes.append(f"«{t['titulo']}» ha dejado de compartir: {motivo}.")
         for t in datos["compartiendo"]:

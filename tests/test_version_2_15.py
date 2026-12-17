@@ -55,7 +55,7 @@ def test_buscar_torrents(cine, monkeypatch):  # noqa: F811
 def test_no_se_baja_dos_veces_ni_lo_que_no_cabe(cine, monkeypatch):  # noqa: F811
     base, descargas, motor, nas, destino, minutos, analizar = cine
     puestos, datos = [], torrent("Peli.mkv", (None, b"12345"))
-    motor.download_station().anadir = lambda d, a: puestos.append(a)
+    motor.gestor().anadir = lambda d, a: puestos.append(a)
     nas.tareas = [tarea_ds("1", "seeding", destino, ("Peli.mkv", 5))]
     with pytest.raises(ErrorOperacion, match="ya está en Download Station"):
         motor.coleccion.anadir(datos)
@@ -70,7 +70,7 @@ def test_no_se_baja_dos_veces_ni_lo_que_no_cabe(cine, monkeypatch):  # noqa: F81
 # ---- copia de los .torrent -------------------------------------------------
 def test_copia_y_recuperacion(ds, monkeypatch):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
-    servicio, puestos, pedidos = motor.download_station(), [], []
+    servicio, puestos, pedidos = motor.gestor(), [], []
     contenido = {n: os.urandom(1000) * 3000 for n in ("a", "b", "c", "d")}
     fuentes = {n: torrent(f"{n}.mkv", (None, c)) for n, c in contenido.items()}
     servicio.fuente = lambda id_: (pedidos.append(id_), fuentes[id_])[1]
@@ -108,7 +108,7 @@ def test_copia_y_recuperacion(ds, monkeypatch):  # noqa: F811
 def test_copia_si_download_station_no_lo_da(ds):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     veces = []
-    motor.download_station().fuente = lambda id_: (veces.append(1), (_ for _ in ()).throw(ErrorFuente("no")))[0]
+    motor.gestor().fuente = lambda id_: (veces.append(1), (_ for _ in ()).throw(ErrorFuente("no")))[0]
     nas.tareas = [tarea_ds("1", "seeding", destino, ("a.mkv", 5))]
     assert [motor.respaldo.revisar(time.time()) for _ in range(6)] == [0] * 6 and len(veces) == 3      # no insiste siempre
 

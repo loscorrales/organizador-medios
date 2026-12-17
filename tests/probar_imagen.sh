@@ -4,12 +4,13 @@ set -euo pipefail
 imagen="$1"
 docker image inspect "$imagen" --format 'Tamaño: {{.Size}} bytes'
 docker history "$imagen" --format '{{.Size}}\t{{.CreatedBy}}' | cut -c1-110
-docker run -d --name prueba --user 1026:100 -p 8765:8765 -v prueba-config:/config \
+docker run -d --name prueba --user 1026:100 -p 8765:8765 -v prueba-config:/config -v "$(mktemp -d):/mnt/mis datos" \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 384m "$imagen"
 trap 'docker logs prueba; docker rm -f prueba >/dev/null' EXIT
 for _ in $(seq 30); do curl -fs localhost:8765/api/estado && break; sleep 1; done
 curl -fs localhost:8765/ | grep -q Organizador
 curl -fs -X POST -H 'Content-Type: application/json' -d '{"contrasena":"de-prueba"}' localhost:8765/api/primera-vez
+docker exec prueba python -c "from app.motor import raices_permitidas as r; assert r() == ['/mnt/mis datos'], r()"
 docker exec -i prueba python - <<'PY'
 import math, struct, wave
 from app import mediainfo, musica

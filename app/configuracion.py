@@ -23,6 +23,12 @@ AJUSTES_INICIALES = {
     "plex_url": "",
     "plex_token": "",
     "plex_cliente": "",          # identifica esta instalación ante Plex
+    "gestor": "",                # cuál de GESTORES descarga los torrents; los ajustes de Synology son los ds_*
+    "gestor_url": "",
+    "gestor_usuario": "",
+    "gestor_contrasena": "",
+    "gestor_rutas": [],          # [[como llama él a una carpeta, como se llama aquí]]
+    "gestor_sin_verificar": False,
     "ds_url": "",
     "ds_usuario": "",
     "ds_contrasena": "",
@@ -84,7 +90,7 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo")
+            "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
 MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers"}
 EXTRAS = ("4k", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",

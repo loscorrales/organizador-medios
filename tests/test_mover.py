@@ -221,7 +221,7 @@ def test_tracker_busca_lo_que_no_se_comparte(cine, monkeypatch):  # noqa: F811
     esperar(motor)
     assert len(falso.pedidos) == n                                 # no se repite lo ya preguntado
     puestos = []
-    motor.download_station().anadir = lambda datos, d: puestos.append(d)
+    motor.gestor().anadir = lambda datos, d: puestos.append(d)
     monkeypatch.setattr(motor.torrents, "custodiar", lambda *a, **k: "compartiendo")
     bajado = torrent("Irati.2022.mkv", (None, contenido))
     t._archivo = lambda enlace: bajado
@@ -284,7 +284,7 @@ def mudanza(ds, monkeypatch):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     motor.compartiendo.PAUSA = 0
     motor.config.actualizar({"enlaces_en": "compartiendo"})
-    servicio, textos, resultado = motor.download_station(), {}, {"custodia": "compartiendo"}
+    servicio, textos, resultado = motor.gestor(), {}, {"custodia": "compartiendo"}
     servicio.fuente = lambda id_: textos[id_]
     servicio.quitar = lambda id_: nas.tareas.__setitem__(slice(None), [t for t in nas.tareas if t["id"] != id_])
     servicio.anadir = lambda datos, d: resultado.setdefault("puestos", []).append(d)
@@ -342,7 +342,7 @@ def test_compartiendo_se_para_si_algo_falla(mudanza):
         veces.append(d)
         if len(veces) == 1:
             raise ErrorFuente("no lo acepta")
-    motor.download_station().anadir = anadir
+    motor.gestor().anadir = anadir
     motor.compartiendo.avanzar()
     assert veces == [f"{destino}/{NOMBRE}", destino] and "como estaba" in motor.compartiendo.error
     assert (descargas / "a.mkv").samefile(peli) and not os.path.lexists(descargas / NOMBRE / "a.mkv")
@@ -361,7 +361,7 @@ def test_compartiendo_si_download_station_borra_no_se_vuelve_a_bajar(mudanza):
     crear(descargas / "a.mkv", x)
     motor.historial.registrar(tarea=None, origen=str(descargas / "a.mkv"), destino="/x", modo="copiar", tipo="x", titulo="x", tamano=3000, estado="hecho")
     poner("1", "a.mkv", (None, x))
-    motor.download_station().quitar = lambda id_: (descargas / "a.mkv").unlink()
+    motor.gestor().quitar = lambda id_: (descargas / "a.mkv").unlink()
     motor.compartiendo.avanzar()
     assert "puestos" not in resultado and "ha borrado" in motor.compartiendo.error
     assert [f for f in os.listdir(motor.config.carpeta) if f.startswith("pendiente")]

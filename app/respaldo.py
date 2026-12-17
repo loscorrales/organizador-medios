@@ -52,8 +52,8 @@ class Respaldo:
 
     def revisar(self, ahora: float) -> int:
         """Copia los que falten y apunta cómo están los demás."""
-        ds = self.motor.download_station()
-        if not ds.configurado:
+        ds = self.motor.gestor()
+        if not ds.configurado or not ds.da_torrent:
             return 0
         torrents, nuevos = ds.torrents(), 0
         if not torrents:
@@ -101,12 +101,12 @@ class Respaldo:
 
     def estado(self) -> dict:
         """{guardados, total, faltan: [los que tienen copia y ya no están en Download Station]}."""
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         torrents = ds.torrents(fresco=True) if ds.configurado else []
         estan = {self.clave(t.titulo, t.tamano) for t in torrents}
         faltan = [{"clave": c, "titulo": f["titulo"], "tamano": f["tamano"], "visto": f.get("visto", 0)} for c, f in self.fichas.items()
                   if c not in estan and f.get("entero") and not f.get("borrado") and os.path.isfile(self._ruta(c))]
-        return {"configurado": ds.configurado, "guardados": len(estan & set(self.fichas)), "total": len(estan), "faltan": sorted(faltan, key=lambda x: x["titulo"].lower())}
+        return {"configurado": ds.configurado, "puede": ds.da_torrent, "guardados": len(estan & set(self.fichas)), "total": len(estan), "faltan": sorted(faltan, key=lambda x: x["titulo"].lower())}
 
     def zip(self) -> bytes:
         salida, usados = io.BytesIO(), set()
@@ -150,12 +150,12 @@ class Respaldo:
     def _uno(self, datos: bytes, f: dict) -> None:
         """Si sus archivos siguen en la misma carpeta, basta con añadirlo. Si no, se buscan en los discos."""
         from .motor import raices_permitidas
-        v, ds, ficha = self.motor.torrents, self.motor.download_station(), resembrar.Ficha(datos)
+        v, ds, ficha = self.motor.torrents, self.motor.gestor(), resembrar.Ficha(datos)
         carpeta = v.carpeta_local(f.get("carpeta") or "", raices_permitidas())
         rutas = {i: os.path.join(carpeta, n) for i, (n, _, relleno) in enumerate(ficha.archivos) if not relleno} if carpeta else {}
         if rutas and all(v._bien(r, ficha.archivos[i][1]) and ficha.es(i, r, rutas) is not False for i, r in rutas.items()):
             antes = {t.id for t in ds.torrents(fresco=True)}
-            ds.anadir(datos, f["carpeta"].strip("/"))
+            ds.anadir(datos, v._destino_ds(carpeta) or f["carpeta"].strip("/"))
             threading.Thread(target=v.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total), daemon=True, name="custodia").start()
             return
         carpetas = [c for c in v._carpetas() if os.path.isdir(c)]

@@ -1,5 +1,10 @@
 # Novedades
 
+## 2.20.0
+
+- Ya no hace falta un Synology: elige tu gestor de torrents entre qBittorrent, Transmission, Deluge, rTorrent/ruTorrent, BiglyBT y Download Station
+- Averigua solo cómo se llaman las carpetas dentro del contenedor del gestor
+
 ## 2.19.0
 
 - Modo lite: solo ordenar y renombrar, sin nada más en los menús

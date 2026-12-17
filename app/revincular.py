@@ -120,7 +120,7 @@ class Revincular:
 
     def faltos(self) -> list[dict]:
         """Los hallados que aún no están en Download Station."""
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         puestos = {t.tamano for t in ds.torrents()} if ds.configurado else set()
         return [t for t in self.semillas if t["tamano"] not in puestos]
 
@@ -173,7 +173,7 @@ class Revincular:
         rep.resultado = {"hechas": hechos, "liberado": 0, "errores": errores[:20], "texto": f"{hechos} {palabra}{'' if hechos == 1 else 's'}"}
 
     def _uno(self, datos: bytes, origen: str, forma: str) -> None:
-        v, ds, ficha = self.motor.torrents, self.motor.download_station(), resembrar.Ficha(datos)
+        v, ds, ficha = self.motor.torrents, self.motor.gestor(), resembrar.Ficha(datos)
         carpetas = [c for c in v._carpetas() if os.path.isdir(c)]
         if not carpetas:
             raise operaciones.ErrorOperacion("No hay ninguna tarea con carpeta de Descargas.")
@@ -223,4 +223,4 @@ class Revincular:
                     v._vincular(ruta, archivo, forma, n)
             return {}
         v._hacer(ficha.nombre, forma, trabajo, True)
-        self.motor.download_station().reanudar([t.id])
+        self.motor.gestor().reanudar([t.id])

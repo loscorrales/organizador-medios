@@ -1,6 +1,7 @@
 """Escanea las carpetas, propone el destino de cada archivo y lo aplica."""
 from __future__ import annotations
 
+import functools
 import glob
 import hashlib
 import logging
@@ -19,6 +20,7 @@ from .copias import Copias
 from .descargas import DownloadStation, Indice
 from .espacio import Espacio
 from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
+from .gestores import GESTORES, Gestor, deducir_rutas
 from .historial import Historial
 from .mover import Mover
 from .novedades import Novedades
@@ -40,13 +42,32 @@ from .tracker import Tracker, Trackers
 log = logging.getLogger("motor")
 
 
+SISTEMA = ("/proc", "/sys", "/dev", "/etc", "/tmp", "/run", "/var", "/usr", "/opt", "/root", "/boot", "/lib")
+
+
+@functools.lru_cache(maxsize=4)
+def carpetas_montadas(tabla: str = "/proc/self/mountinfo") -> tuple[str, ...]:
+    """Las que has montado en el contenedor, se llamen como se llamen, menos las del sistema y la de ajustes."""
+    fuera, salida = (*SISTEMA, os.environ.get("CONFIG_DIR", "/config").rstrip("/")), set()
+    try:
+        with open(tabla, encoding="utf-8") as f:
+            for campos in (linea.split() for linea in f):
+                ruta = campos[4].encode().decode("unicode_escape").encode("latin-1").decode("utf-8", "replace") if len(campos) > 4 else "/"
+                if ruta != "/" and not any(ruta == x or ruta.startswith(x + "/") for x in fuera) and os.path.isdir(ruta):
+                    salida.add(ruta)
+    except (OSError, ValueError):
+        pass
+    return tuple(sorted(r for r in salida if not any(r.startswith(o + "/") for o in salida)))
+
+
 def raices_permitidas() -> list[str]:
-    """Carpetas del NAS que la aplicación puede tocar."""
+    """Carpetas que la aplicación puede tocar."""
     valor = os.environ.get("RAICES", "").strip()
     if valor:
         raices = [r.strip() for r in valor.split(",") if r.strip()]
     else:
-        raices = sorted(d for d in glob.glob("/volume*") if os.path.isdir(d)) or ["/medios"]
+        raices = sorted(d for d in glob.glob("/volume*") if os.path.isdir(d)) \
+            or (list(carpetas_montadas()) if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv") else []) or ["/medios"]
     return [os.path.abspath(r) for r in raices]
 
 
@@ -131,8 +152,52 @@ class Motor:
     def plex(self) -> Plex:
         return self._servicio(Plex, "plex_url", "plex_token", "plex_cliente")
 
-    def download_station(self) -> DownloadStation:
+    @property
+    def cual_gestor(self) -> str:
+        """El elegido en Ajustes; vacío si ninguno."""
+        return self.config.get("gestor") or ("ds" if self.config.get("ds_url") else "")
+
+    def gestor(self) -> DownloadStation | Gestor:
+        """El programa que descarga los torrents: Download Station u otro, con el mismo trato."""
+        cual = self.cual_gestor
+        if cual in GESTORES and cual != "ds":
+            g = self._servicio(GESTORES[cual][0], "gestor_url", "gestor_usuario", "gestor_contrasena", "gestor_rutas", "gestor_sin_verificar")
+            operaciones.vigilante_de_enlaces = g.seguiria
+            return g
+        operaciones.vigilante_de_enlaces = None
+        if cual != "ds":
+            return DownloadStation("", "", "")
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
+
+    @property
+    def nombre_gestor(self) -> str:
+        cual = self.cual_gestor
+        return GESTORES[cual][0].servicio if cual in GESTORES else "tu gestor de torrents"
+
+    def aprender_rutas(self) -> None:
+        """Si al conectarlo estaba vacío, sus carpetas se averiguan en cuanto tiene torrents."""
+        g, cual = self.gestor(), self.cual_gestor
+        if not g.absoluto or not g.configurado or self.config.get("gestor_rutas"):
+            return
+        raices = raices_permitidas()
+        if any(t.bajado_entero and not self.torrents.carpeta_local(t.carpeta, raices) for t in g.torrents()):
+            otro = GESTORES[cual][0](*(self.config.get(c) for c in ("gestor_url", "gestor_usuario", "gestor_contrasena")), [], self.config.get("gestor_sin_verificar"))
+            pares, _ = deducir_rutas(otro, list(dict.fromkeys([*self.torrents._carpetas(), *raices])))
+            if pares:
+                log.info("Carpetas de %s: %s", g.servicio, ", ".join(" = ".join(p) for p in pares))
+                self.config.actualizar({"gestor_rutas": pares})
+
+    def cambiar_gestor(self, ajustes: dict) -> None:
+        """Guarda otro gestor y olvida lo que se sabía del anterior."""
+        if self.espacio.pausadas:
+            try:
+                self.gestor().reanudar(self.espacio.pausadas)      # no se deja nada a medias en el que se abandona
+            except ErrorFuente as e:
+                log.warning("%s", e)
+        self.config.actualizar(ajustes)
+        self.espacio.pausadas, self.espacio.respetar = [], []
+        self.espacio._guardar()
+        self.torrents = Vigilante(self)
 
     def tracker(self) -> Trackers:
         lista = self.config.get("trackers", []) if self.config.modulos()["trackers"] else []
@@ -144,7 +209,7 @@ class Motor:
 
     def indice_torrents(self) -> tuple[Indice | None, str]:
         """(qué torrent usa cada archivo, error si Download Station no contesta)."""
-        ds = self.download_station()
+        ds = self.gestor()
         if not ds.configurado:
             return None, ""
         try:
@@ -524,7 +589,7 @@ class Motor:
     def avisos_seeding(self, tarea: dict) -> list[str]:
         """Lo que conviene saber antes de tocar torrents."""
         if tarea.get("modo") == "mover":
-            if self.download_station().configurado:
+            if self.gestor().configurado:
                 return ["Los archivos que use un torrent se enlazarán en vez de moverse, para no dejar de compartir."]
             return ["Esta tarea está en «Solo mover»: los torrents dejarán de compartirse."]
         if tarea.get("modo") == "enlace_duro":

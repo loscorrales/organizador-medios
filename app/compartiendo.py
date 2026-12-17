@@ -79,7 +79,7 @@ class Compartiendo:
         from .motor import raices_permitidas
         vigilante, historial = self.motor.torrents, self.motor.historial.origenes()
         origenes, salida = {os.path.abspath(c) for c in vigilante._carpetas()}, []
-        for t in self.motor.download_station().torrents():
+        for t in self.motor.gestor().torrents():
             carpeta = vigilante.carpeta_local(t.carpeta, raices_permitidas())
             if t.estado != "seeding" or t.sin_lista or not carpeta or os.path.abspath(carpeta) not in origenes:
                 continue
@@ -92,7 +92,7 @@ class Compartiendo:
 
     def simular(self) -> list[dict]:
         """Qué torrents pasarían a la carpeta, sin tocar nada."""
-        ds, salida = self.motor.download_station(), []
+        ds, salida = self.motor.gestor(), []
         for t in self.pendientes():
             linea = {"nombre": t.titulo, "texto": f"Pasa a {NOMBRE} · Download Station lo verifica entero ({t.tamano / 1024 ** 3:.0f} GB)", "problema": ""}
             try:
@@ -105,9 +105,9 @@ class Compartiendo:
 
     def avanzar(self) -> None:
         """Pasa el siguiente, si el anterior ya comparte y Download Station no está verificando nada."""
-        if not self.activo or self.error or self.en_curso or self.motor.en_curso:
+        if not self.activo or not self.motor.gestor().da_torrent or self.error or self.en_curso or self.motor.en_curso:
             return
-        if any(t.estado == "hash_checking" for t in self.motor.download_station().torrents(fresco=True)):
+        if any(t.estado == "hash_checking" for t in self.motor.gestor().torrents(fresco=True)):
             return
         siguiente = next(iter(self.pendientes()), None)
         if siguiente:
@@ -115,7 +115,7 @@ class Compartiendo:
 
     def pasar(self, t) -> None:
         from .motor import raices_permitidas
-        ds, vigilante = self.motor.download_station(), self.motor.torrents
+        ds, vigilante = self.motor.gestor(), self.motor.torrents
         datos = ds.fuente(t.id)
         try:
             ficha = resembrar.Ficha(datos)
@@ -151,7 +151,7 @@ class Compartiendo:
                 if not all(os.path.isfile(a) for a, _ in rutas):      # añadirla ahora la volvería a descargar
                     return self._parar(f"«{t.titulo}»: Download Station ha borrado archivos al quitar la tarea. Tu biblioteca está bien. Su "
                                        f".torrent está en la carpeta de ajustes: {os.path.basename(copia)}.")
-                ds.anadir(datos, t.carpeta.strip("/"))       # como estaba
+                ds.anadir(datos, vigilante._destino_ds(vieja) or t.carpeta.strip("/"))       # como estaba
                 os.remove(copia)
                 return self._parar(f"«{t.titulo}»: {e}. Se ha dejado como estaba.")
             for a, b in rutas:
