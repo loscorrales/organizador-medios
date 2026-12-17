@@ -16,6 +16,7 @@ from .configuracion import DESTINOS, Configuracion
 from .botones import Botones
 from .coleccion import Coleccion
 from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
+from .ocultas import Ocultas
 from .copias import Copias
 from .descargas import DownloadStation, Indice
 from .espacio import Espacio
@@ -106,6 +107,7 @@ class Motor:
         self.papelera = Papelera(self)
         self.mover = Mover(self)
         self.compartiendo = Compartiendo(self)
+        self.ocultas = Ocultas(self)
         self.coleccion = Coleccion(self)
         self.series = Series(self)
         self.resumen = ResumenSemanal(self)

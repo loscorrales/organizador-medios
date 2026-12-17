@@ -138,6 +138,7 @@ class Planificador(threading.Thread):
                 self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
             try:
                 if usar["torrents"]:
+                    self.motor.ocultas.avanzar()
                     self.motor.compartiendo.avanzar()
                     self.motor.respaldo.revisar(ahora)
             except (OSError, ErrorFuente) as e:

@@ -1,5 +1,10 @@
 # Novedades
 
+## 2.21.0
+
+- Adiós a las carpetas que parecen vacías en Descargas: en **Limpiar Descargas**, «Ocultar» las quita de la vista y sus torrents siguen compartiéndose. Las próximas se ocultan solas
+- Si borras de Descargas algo que un torrent necesita, la app rehace sus accesos directos, sin que vuelva a verse la carpeta
+
 ## 2.20.1
 
 - Si Download Station da por finalizado un torrent que tiene su acceso directo bien, la app lo reanuda. Si vuelve a pararse, lo enlaza otra vez con su `.torrent`

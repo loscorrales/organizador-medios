@@ -191,6 +191,7 @@ class App:
         ("GET", r"/api/limpieza", "limpieza", True),
         ("POST", r"/api/limpieza/borrar", "limpieza_borrar", True),
         ("POST", r"/api/limpieza/vacias", "limpieza_vacias", True),
+        ("POST", r"/api/limpieza/ocultar", "limpieza_ocultar", True),
         ("GET", r"/api/repetidos", "repetidos", True),
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
         ("GET", r"/api/archivos", "archivos_resumen", True),
@@ -312,7 +313,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -447,9 +448,22 @@ class App:
             sobran = [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]
             return {"sobran": sobran, "recientes": self.motor.limpieza.recientes, "dias": self.config.get("ds_dias_minimos", 7),
                     "discos": self.motor.espacio.discos(), "vacias": [os.path.relpath(r, os.path.dirname(next(
-                        o for o in self.motor.limpieza._origenes() if r.startswith(o + os.sep)))) for r in self.motor.limpieza.vacias()]}
+                        o for o in self.motor.limpieza._origenes() if r.startswith(o + os.sep)))) for r in self.motor.limpieza.vacias()],
+                    "ocultables": len(self.motor.ocultas.pendientes())}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
+
+    def limpieza_ocultar(self, ctx, cuerpo, q):
+        """Lo deja activado: las próximas se ocultan solas. Con `probar`, solo una y sin activarlo."""
+        probar = cuerpo.get("probar") is True
+        if not probar:
+            self.config.actualizar({"ocultar_carpetas": True})
+        if self.motor.en_curso:
+            return {"hechas": 0}
+        try:
+            return {"hechas": self.motor.ocultas.avanzar(probar)}
+        except (ErrorFuente, OSError) as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def limpieza_vacias(self, ctx, cuerpo, q):
         try:

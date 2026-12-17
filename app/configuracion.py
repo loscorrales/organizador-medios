@@ -35,6 +35,7 @@ AJUSTES_INICIALES = {
     "ds_dispositivo": "",        # recuerda la verificación en dos pasos
     "ds_sin_verificar": False,
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
+    "ocultar_carpetas": False,   # en Descargas, las que solo tienen accesos directos pasan a .enlaces
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
     "telegram_botones": False,   # elegir desde Telegram lo que no se identifica; necesita un bot solo para esto
     "avisar_version": True,
