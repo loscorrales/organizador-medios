@@ -97,17 +97,24 @@ class Botones(threading.Thread):
         self._alto.set()
 
     def run(self) -> None:
+        ocupado = 0
         while not self._alto.is_set():
             if not self.activo:
                 self._alto.wait(5)
                 continue
             try:
                 self.escuchar()
+                ocupado = 0
             except avisos.ErrorAviso as e:
                 if getattr(e, "codigo", None) == 409:
+                    ocupado += 1                       # al reiniciar puede quedar un momento la conexión anterior
+                    if ocupado < 3:
+                        self._alto.wait(15)
+                        continue
+                    ocupado = 0
                     self.config.actualizar({"telegram_botones": False})
-                    log.warning("Los botones de Telegram se han apagado: otro programa usa ese mismo bot. Crea uno solo para el organizador.")
-                    self.motor.novedades.enviar("⚠️ He apagado los botones: otro programa está usando este mismo bot. Crea un bot solo para el organizador y vuelve a activarlos.")
+                    log.warning("Los botones de Telegram se han apagado: otro programa usa ese mismo bot. Para el otro o crea uno solo para el organizador.")
+                    self.motor.novedades.enviar("⚠️ He apagado los botones: otro programa está usando este mismo bot. Para el otro, o crea uno solo para el organizador, y vuelve a activarlo en Ajustes.")
                 else:
                     self._alto.wait(30)
             except Exception:  # noqa: BLE001 - este hilo no debe morir

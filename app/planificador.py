@@ -128,10 +128,12 @@ class Planificador(threading.Thread):
                 self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
             try:
                 self.motor.compartiendo.avanzar()
-            except ErrorFuente as e:
+                self.motor.respaldo.revisar(ahora)
+            except (OSError, ErrorFuente) as e:
                 log.warning("%s", e)
             self.motor.peliculas.reglas(ahora)
         self.motor.resumen.revisar(ahora)
+        self.motor.version.revisar(ahora)
         if ahora - self._copiado >= 3600 and not self.motor.en_curso:
             self._copiado = ahora
             try:

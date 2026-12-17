@@ -241,7 +241,7 @@ def test_si_otro_programa_usa_el_bot_se_apaga(entorno, bot):  # noqa: F811
     motor, b = entorno[2], entorno[2].botones
     error = avisos.ErrorAviso("409")
     error.codigo, bot.cola = 409, error
-    b._alto.wait = lambda s: b._alto.set()
+    b._alto.wait = lambda s: s == 5 and b._alto.set()       # 5: ya no escucha
     b.run()
     assert motor.config.get("telegram_botones") is False and "otro programa" in bot.llamadas[-1][1]["text"]
     assert motor.botones.preguntar(entorno[3], [{"origen": "/x"}]) == 0

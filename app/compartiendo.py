@@ -50,6 +50,11 @@ class Compartiendo:
         self.previos[titulo] = self.previos.get(titulo, 0) + segundos
         self._guardar()
 
+    def apuntar_total(self, titulo: str, segundos: int) -> None:
+        """Lo que llevaba en total, al recuperarlo de una copia."""
+        self.previos[titulo] = max(self.previos.get(titulo, 0), segundos)
+        self._guardar()
+
     def reintentar(self) -> None:
         self.error = ""
         self._guardar()

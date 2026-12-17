@@ -14,7 +14,7 @@ import urllib.parse
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, planificador
+from . import __version__, acceso, avisos, buscador, formatos, mediainfo, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -110,6 +110,7 @@ class App:
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if self.motor.download_station().configurado else None,
                 "avisos": self._avisos_configuracion(),
+                "nueva": self.motor.version.nueva,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"]]}
 
     @staticmethod
@@ -180,6 +181,11 @@ class App:
         ("GET", r"/api/pendiente", "pendiente", True),
         ("POST", r"/api/simular/(mover|versiones|quitar|episodios|compartiendo)", "simular", True),
         ("GET", r"/api/cambios", "cambios", True),
+        ("GET", r"/api/encontrar", "buscar_todo", True),
+        ("GET", r"/api/torrents/buscar", "buscar_torrents", True),
+        ("GET", r"/api/torrents/copia", "respaldo", True),
+        ("GET", r"/api/torrents/copia\.zip", "respaldo_zip", True),
+        ("POST", r"/api/torrents/copia/recuperar", "respaldo_recuperar", True),
         ("POST", r"/api/cambios/(\d+)/deshacer", "cambio_deshacer", True),
         ("GET", r"/api/coleccion/(sagas|danados|idioma|olvidadas|soltar|series)", "coleccion", True),
         ("POST", r"/api/coleccion/(sagas|danados|idioma|olvidadas|series)", "coleccion_buscar", True),
@@ -283,7 +289,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -528,6 +534,36 @@ class App:
             lineas = m.mover.simular(lista) if que == "mover" else m.peliculas.simular(lista) if que == "versiones" else m.series.simular(lista) if que == "episodios" \
                 else m.compartiendo.simular() if que == "compartiendo" else m.coleccion.simular([str(x) for x in lista])
             return {"lineas": lineas}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def buscar_todo(self, ctx, cuerpo, q):
+        try:
+            return buscador.buscar(self.motor, str(q.get("texto") or "")[:100])
+        except ErrorFuente as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def buscar_torrents(self, ctx, cuerpo, q):
+        try:
+            return self.motor.coleccion.buscar_torrents(str(q.get("texto") or "")[:300])
+        except ErrorFuente as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def respaldo(self, ctx, cuerpo, q):
+        try:
+            return self.motor.respaldo.estado()
+        except ErrorFuente as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def respaldo_zip(self, ctx, cuerpo, q):
+        return Descarga(f"torrents_{time.strftime('%Y-%m-%d')}.zip", self.motor.respaldo.zip())
+
+    def respaldo_recuperar(self, ctx, cuerpo, q):
+        claves = cuerpo.get("claves")
+        if not isinstance(claves, list) or not claves:
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            return {"cuantos": self.motor.respaldo.lanzar([str(c) for c in claves][:5000])}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(409, str(e)) from e
 
@@ -896,7 +932,7 @@ def crear_manejador(app: App):
                 return self._json(404, {"error": "No encontrado"})
             with open(fichero, "rb") as f:
                 datos = f.read()
-            tipo = mimetypes.guess_type(fichero)[0] or "application/octet-stream"
+            tipo = "application/manifest+json" if fichero.endswith(".webmanifest") else mimetypes.guess_type(fichero)[0] or "application/octet-stream"
             if tipo.startswith("text/") or tipo in ("application/javascript", "image/svg+xml"):
                 tipo += "; charset=utf-8"
             self._enviar(200, datos, tipo, {"Cache-Control": "no-cache"})
