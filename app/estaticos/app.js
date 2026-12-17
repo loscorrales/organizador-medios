@@ -101,12 +101,13 @@ async function alMomento(caja, ruta, pintar) {
 // Sencillo o Avanzado: vale para Torrents y Archivos y se recuerda.
 const avanzada = () => !!(estado.resumen || {}).avanzada;
 const selectorVista = () => `<div class="segmento" role="group" aria-label="Cuánto quieres ver">${[["", "Sencillo"], ["1", "Avanzado"]].map(([v, n]) => `<button data-modo-vista="${v}" class="${!!v === avanzada() ? "si" : ""}" aria-pressed="${!!v === avanzada()}">${n}</button>`).join("")}</div>`;
-const activarVista = (v, volver) => $$("[data-modo-vista]", v).forEach((b) => (b.onclick = () => {
+const activarVista = (v, volver) => $$("[data-modo-vista]", v).forEach((b) => (b.onclick = async () => {
   const si = !!b.dataset.modoVista;
   if (si === avanzada()) return;
+  $$("[data-modo-vista]", v).forEach((x) => x.classList.toggle("si", x === b));
+  try { await api("PUT", "/api/ajustes", { vista_avanzada: si }); } catch (e) { return aviso(e.message, true); }
   estado.resumen = { ...estado.resumen, avanzada: si };
-  volver();
-  api("PUT", "/api/ajustes", { vista_avanzada: si }).catch((e) => aviso(e.message, true));
+  if (v.isConnected) volver();
 }));
 
 function aviso(texto, error = false) {
