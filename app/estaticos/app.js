@@ -1035,12 +1035,19 @@ async function archivosLimpiar(caja) {
     if (!caja.isConnected) return;
     const GRUPOS = [["copia", "Ya están en tu biblioteca", true], ["enlace", "Accesos directos que nadie usa", true], ["restos", "Restos (.nfo, .txt, imágenes)", true], ["unica", "Única copia: si los borras, los pierdes", false]];
     caja.innerHTML = `${resumenLimpieza(e.resultado, "limpiando")}<p class="suave nota-lista">Ningún torrent usa esto. Lo que hace falta para compartir no aparece aquí.${d.recientes ? ` ${d.recientes} reciente${d.recientes === 1 ? "" : "s"}: se ofrecerá${d.recientes === 1 ? "" : "n"} cuando pase${d.recientes === 1 ? "" : "n"} ${d.dias > 1 ? `${d.dias} días` : "un día"}.` : ""}</p>${barrasDisco(d.discos)}`
+      + (d.vacias.length ? `<section><h3 class="grupo">Carpetas vacías · ${d.vacias.length}</h3><div class="tarjeta"><div class="torrent"><div><small>Sin archivos ni accesos directos.</small></div><button class="boton pequeno" id="vacias">Borrar vacías</button></div>
+          ${d.vacias.slice(0, 100).map((r) => `<div class="torrent"><div><b>${esc(r.split("/").pop())}</b><small>${esc(r.split("/").slice(0, -1).join("/"))}</small></div></div>`).join("")}</div></section>` : "")
       + (sobran.length ? `<div class="fila"><button class="boton peligro" id="limpiar" disabled>Borrar</button></div>` + GRUPOS.map(([tipo, nombre, marcado]) => {
         const filas = sobran.map((x, i) => [x, i]).filter(([x]) => x.tipo === tipo);
         return filas.length ? `<section><h3 class="grupo">${nombre} · ${filas.length}</h3><div class="tarjeta">
           <div class="torrent"><label class="marcar"><input type="checkbox" data-todos="${tipo}" ${marcado ? "checked" : ""}>Elegir todos</label></div>
           ${filas.map(([x, i]) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="${tipo}" ${marcado ? "checked" : ""}><span><b>${esc(x.nombre)}</b><small>${x.carpeta ? "Carpeta · " : ""}${tipo === "enlace" ? "no ocupa" : `${tamano(x.tamano)}${x.libera ? "" : " · no libera espacio, es un enlace duro"}`}</small></span></label></div>`).join("")}</div></section>` : "";
-      }).join("") : sinNada(d.recientes ? "No hay nada que limpiar por ahora." : "Descargas está limpia: todo lo que hay lo usa algún torrent."));
+      }).join("") : d.vacias.length ? "" : sinNada(d.recientes ? "No hay nada que limpiar por ahora." : "Descargas está limpia: todo lo que hay lo usa algún torrent."));
+    if (d.vacias.length) $("#vacias", caja).onclick = async (ev) => {
+      ev.target.disabled = true;
+      try { const r = await api("POST", "/api/limpieza/vacias", {}); aviso(r.hechas === 1 ? "1 carpeta borrada." : `${r.hechas} carpetas borradas.`); } catch (err) { aviso(err.message, true); }
+      archivosLimpiar(caja);
+    };
     if (!sobran.length) return;
     const libres = (m) => m.reduce((s, i) => s + sobran[i].libera, 0);
     const marcados = elegibles(caja, $("#limpiar", caja), (m) => (m.length ? `Borrar ${m.length} · ${tamano(libres(m))}` : "Borrar"));
@@ -1824,7 +1831,7 @@ async function verGestor(elegido) {
   const datos = es ? { url: a.gestor_url, usuario: a.gestor_usuario } : { url: "", usuario: "" };
   const ds = `${P.texto({ ds_url: a.ds_url || `http://${location.hostname}:5000` }, "ds_url", "Dirección del NAS", "", "Si el contenedor no llega por ahí, se busca otro camino solo.")}
       <div class="dos-col">${P.texto(a, "ds_usuario", "Usuario de DSM", "", "El mismo con el que añades los torrents.")}${P.secreto(a, "ds_contrasena", "Contraseña")}</div>${dias}
-      ${P.mas("Verificación en dos pasos y más", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_recargar_solo", "Arreglar solo los torrents atascados", "Los vuelve a cargar y te avisa.")}${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}`;
+      ${P.mas("Verificación en dos pasos y más", `<label class="campo">Código de 6 cifras<input type="text" name="ds_codigo" inputmode="numeric" autocomplete="one-time-code"><span class="ayuda">Solo la primera vez.</span></label>${P.casilla(a, "ds_recargar_solo", "Volver a enlazar solo los torrents parados", "Los atascados o finalizados con su archivo bien. Te avisa.")}${P.casilla(a, "ds_sin_verificar", "Aceptar el certificado propio del NAS", "Solo dentro de tu red.")}`)}`;
   const otro = () => `${P.texto(datos, "url", "Dirección", g.ejemplo, esc(g.ayuda))}<div class="dos-col">${g.usuario ? P.texto(datos, "usuario", "Usuario") : ""}${P.secreto({ contrasena_puesta: es && a.gestor_contrasena_puesta }, "contrasena", "Contraseña")}</div>${dias}
       ${P.mas("Más opciones", `<label class="campo">Carpetas con otro nombre<textarea name="rutas" rows="3" spellcheck="false" placeholder="/downloads = /volume2/Descargas">${esc((es ? a.gestor_rutas : []).map((r) => r.join(" = ")).join("\n"))}</textarea><span class="ayuda">La suya = la de aquí, una por línea. Vacío: se averigua solo.</span></label>${P.casilla({ sin_verificar: es && a.gestor_sin_verificar }, "sin_verificar", "Aceptar un certificado propio", "Solo dentro de tu red.")}`)}`;
   const m = abrirModal(`<header><h2>Gestor de torrents</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>

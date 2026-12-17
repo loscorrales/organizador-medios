@@ -278,3 +278,66 @@ def test_volver_a_cargar_uno_atascado(listo, monkeypatch):
         motor.torrents.recargar("1")
     assert open(os.path.join(motor.config.carpeta, pendientes()[0]), "rb").read() == t      # nunca se pierde
     assert (descargas / "a.mkv").read_bytes() == VIDEO
+
+
+def test_un_finalizado_se_vuelve_a_enlazar_solo(listo, monkeypatch):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    monkeypatch.setattr(type(motor.torrents), "PAUSA_RECARGA", 0)
+    carpeta, cuerpos, original, quitadas = os.path.relpath(descargas, base), {}, nuevo.nas, []
+    for id_, n in (("1", "a.mkv"), ("2", "b.mkv")):
+        peli = crear(base / "Peliculas" / f"bien {n}", VIDEO)
+        os.symlink(os.path.relpath(peli, descargas), descargas / n)         # como lo deja «mover y enlazar»
+        cuerpos[id_] = torrent(n, (None, VIDEO))
+    nas.tareas = [tarea_ds("1", "finished", carpeta, ("a.mkv", len(VIDEO))), tarea_ds("2", "finished", carpeta, ("b.mkv", len(VIDEO))),
+                  tarea_ds("3", "paused", carpeta, ("a.mkv", len(VIDEO)), titulo="pausado por ti")]
+    nas.tareas[0]["additional"]["detail"]["seedelapsed"] = 500
+
+    def red(url, cab, datos):
+        if b"method=delete" in datos:
+            id_ = dict(p.split("=") for p in datos.decode().split("&"))["id"]
+            quitadas.append(id_)
+            nas.tareas = [t for t in nas.tareas if t["id"] != id_]
+            return {"success": True, "data": [{"id": id_, "error": 0}]}
+        return original(url, cab, datos)
+    nuevo.nas = red
+    monkeypatch.setattr(motor.gestor(), "fuente", lambda id_: cuerpos[id_])
+    assert motor.torrents.vigilar() == [] and nas.reanudadas == ["1", "2"] and not quitadas      # primero, reanudar
+    for t in nas.tareas[:2]:
+        t["status"] = "finished"
+    avisos = motor.torrents.vigilar()
+    assert quitadas == ["1"] and len(avisos) == 1 and "vuelto a enlazar" in avisos[0]             # de uno en uno
+    assert motor.compartiendo.previos["a.mkv"] == 500 and (descargas / "a.mkv").is_symlink()
+    nas.tareas.append(tarea_ds("9", "hash_checking", carpeta, ("a.mkv", len(VIDEO))))
+    assert motor.torrents.vigilar() == [] and quitadas == ["1"]                                   # espera a que acabe
+    nas.tareas[-1]["status"] = "seeding"
+    motor.torrents.vigilar()
+    assert quitadas == ["1", "2"] and nas.reanudadas == ["1", "2"]
+    nas.tareas.append(tarea_ds("10", "finished", carpeta, ("a.mkv", len(VIDEO))))                 # repetido de uno que comparte
+    motor.torrents.vigilar()
+    motor.torrents.vigilar()
+    assert quitadas == ["1", "2"] and nas.reanudadas == ["1", "2"]
+
+
+def test_en_otros_gestores_no_se_toca_tu_pausa(listo, monkeypatch):
+    base, descargas, motor, nas, nuevo, custodias = listo
+    crear(descargas / "a.mkv", VIDEO)
+    nas.tareas = [tarea_ds("1", "finished", os.path.relpath(descargas, base), ("a.mkv", len(VIDEO)))]
+    monkeypatch.setattr(motor.gestor(), "absoluto", True)
+    motor.torrents.vigilar()
+    assert nas.reanudadas == []
+
+
+def test_tras_mover_se_comprueba_enseguida(listo, monkeypatch):
+    from app.planificador import TRAS_MOVER, Planificador
+    base, descargas, motor, nas, nuevo, custodias = listo
+    vueltas = []
+    monkeypatch.setattr(motor.torrents, "vigilar", lambda: vueltas.append(1) or [])
+    p = Planificador(motor.config, motor.historial, motor)
+    p.mantener(1e9)
+    assert len(vueltas) == 1
+    motor.movido = 1e9 + 5
+    p.mantener(1e9 + 60)
+    assert len(vueltas) == 1
+    p.mantener(1e9 + 6 + TRAS_MOVER)
+    p.mantener(1e9 + 30 + TRAS_MOVER)
+    assert len(vueltas) == 2 and motor.movido == 0

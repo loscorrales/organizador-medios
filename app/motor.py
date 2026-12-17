@@ -91,6 +91,7 @@ class Motor:
         self.config = config
         self.historial = historial
         self._lock = threading.Lock()
+        self.movido = 0.0             # cuándo se movió algo por última vez, para comprobar que sigue compartiéndose
         self.en_curso: dict | None = None
         self._revisar_avisados: set[str] = set()
         self._servicios: dict[str, tuple[tuple, object]] = {}
@@ -744,6 +745,7 @@ class Motor:
                             "analisis": item["analisis"], "coincidencia": item.get("coincidencia")})
                 resumen["hechos"] += 1
                 resumen["hechos_titulos"].append(titulo)
+                self.movido = time.time()
                 novedades.append(self._novedad(item, info, destino, modo_real, tamano, titulo))
                 if modo_real == "mover" and tarea.get("limpiar_restos", True):
                     carpetas_a_limpiar.add(os.path.dirname(item["origen"]))

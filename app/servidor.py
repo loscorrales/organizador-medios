@@ -190,6 +190,7 @@ class App:
         ("POST", r"/api/torrents/quitar", "quitar_torrents", True),
         ("GET", r"/api/limpieza", "limpieza", True),
         ("POST", r"/api/limpieza/borrar", "limpieza_borrar", True),
+        ("POST", r"/api/limpieza/vacias", "limpieza_vacias", True),
         ("GET", r"/api/repetidos", "repetidos", True),
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
         ("GET", r"/api/archivos", "archivos_resumen", True),
@@ -445,9 +446,16 @@ class App:
         try:
             sobran = [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]
             return {"sobran": sobran, "recientes": self.motor.limpieza.recientes, "dias": self.config.get("ds_dias_minimos", 7),
-                    "discos": self.motor.espacio.discos()}
+                    "discos": self.motor.espacio.discos(), "vacias": [os.path.relpath(r, os.path.dirname(next(
+                        o for o in self.motor.limpieza._origenes() if r.startswith(o + os.sep)))) for r in self.motor.limpieza.vacias()]}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
+
+    def limpieza_vacias(self, ctx, cuerpo, q):
+        try:
+            return {"hechas": self.motor.limpieza.borrar_vacias()}
+        except (ErrorFuente, ErrorTarea, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def limpieza_borrar(self, ctx, cuerpo, q):
         rutas = cuerpo.get("rutas")

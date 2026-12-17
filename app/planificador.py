@@ -12,6 +12,7 @@ from .red import ErrorFuente
 
 log = logging.getLogger("planificador")
 VIGILAR_CADA = 600
+TRAS_MOVER = 120
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
@@ -111,8 +112,12 @@ class Planificador(threading.Thread):
         """Entre tareas: torrents cada 10 minutos, avisos de Plex y limpieza diaria del historial."""
         ahora = ahora or time.time()
         self.motor.novedades.revisar_plex(ahora)
-        if ahora - self._vigilado >= VIGILAR_CADA and not self.motor.en_curso:
+        # Dos minutos después de mover algo se mira que siga compartiéndose, sin esperar a la vuelta siguiente.
+        recien = 0 < self.motor.movido <= ahora - TRAS_MOVER
+        if (recien or ahora - self._vigilado >= VIGILAR_CADA) and not self.motor.en_curso:
             self._vigilado = ahora
+            if recien:
+                self.motor.movido = 0.0
             usar = self.config.modulos()
             try:
                 self.motor.aprender_rutas()
