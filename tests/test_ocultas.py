@@ -75,3 +75,18 @@ def test_si_borras_la_carpeta_se_rehace_sin_verse(ds, monkeypatch):  # noqa: F81
 def operaciones_borrar(ruta):
     import shutil
     shutil.rmtree(ruta)
+
+
+def test_una_tanda_espera_su_turno(ds, monkeypatch):  # noqa: F811
+    import threading
+    base, descargas, motor, tarea, nas, destino = ds
+    monkeypatch.setattr(motor.torrents, "_contenido", lambda *a: True)
+    serie(base, descargas)
+    nas.tareas = [tareas(destino)]
+    operaciones_borrar(descargas / "Dark.S01")
+    motor._lock.acquire()
+    threading.Timer(0.5, motor._lock.release).start()
+    assert motor.torrents.vincular_varios(["Dark.S01"], "acceso_directo") == 1
+    with motor.repetidos._turno:
+        pass
+    assert motor.repetidos.resultado["errores"] == [] and (descargas / "Dark.S01" / "e1.mkv").is_symlink()

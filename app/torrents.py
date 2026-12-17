@@ -407,7 +407,8 @@ class Vigilante:
     def _hacer(self, nombre: str, forma: str, trabajo, esperar: bool = False) -> dict:
         """Los enlaces son inmediatos; una copia puede tardar mucho y sigue en segundo plano."""
         from .motor import ErrorTarea
-        if not self.motor._lock.acquire(blocking=False):
+        # En una tanda se espera el turno: si no, se saltaría los que coincidan con una tarea programada.
+        if not self.motor._lock.acquire(timeout=1800 if esperar else 0):
             raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
         if forma != "copiar" or esperar:
             try:

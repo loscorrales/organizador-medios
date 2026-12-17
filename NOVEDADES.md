@@ -1,5 +1,9 @@
 # Novedades
 
+## 2.21.1
+
+- Al vincular varios torrents a la vez, espera a que acabe la tarea programada en lugar de saltárselos
+
 ## 2.21.0
 
 - Adiós a las carpetas que parecen vacías en Descargas: en **Limpiar Descargas**, «Ocultar» las quita de la vista y sus torrents siguen compartiéndose. Las próximas se ocultan solas
