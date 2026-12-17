@@ -11,6 +11,16 @@
 - No confunde tráilers, entrevistas y muestras con películas
 - Avisa si Download Station está puesto para dejar de compartir, o con la subida casi cerrada
 - Guarda copia también de los `.torrent` grandes
+- El modo lite apaga de verdad lo que no usa, no solo lo esconde
+- **¿Lo tengo?**: busca en tu casa y te dice qué versiones hay, en qué disco y si se comparten
+- Opcional: velocidad de subida según la hora y mientras alguien ve Plex
+- Opcional: quedarse solo con la mejor versión, cada noche y sin cortar torrents
+- Opcional: modo familia, una página solo para mirar lo nuevo
+- Con trackers: lista de deseos y aviso de temporadas completas
+- Torrents: ordena por los que más te suben el ratio y señala cuándo eres la única semilla
+- Discos: calcula en cuántos días se llenan. El resumen semanal cuenta lo subido
+- Aspecto claro u oscuro a elegir
+- Un segundo contenedor opcional avisa si el organizador se cae
 
 ## 2.21.1
 

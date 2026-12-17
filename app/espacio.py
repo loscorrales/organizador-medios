@@ -5,11 +5,13 @@ import html
 import json
 import logging
 import os
+import time
 
 from .operaciones import RESERVA
 from .red import ErrorFuente
 
 log = logging.getLogger("espacio")
+DIAS_MINIMOS = 3                      # con menos días no se puede decir a qué ritmo se llena
 BAJANDO = ("downloading", "waiting")
 
 
@@ -39,6 +41,31 @@ class Espacio:
         except (OSError, ValueError, KeyError, TypeError):
             self.pausadas, self.respetar = [], []          # las que se han pausado aquí y las que has reanudado tú
         self.ultimo: list[dict] = []
+        self.ruta_diario, self._sucio = os.path.join(motor.config.carpeta, "espacio.json"), False
+        try:
+            with open(self.ruta_diario, encoding="utf-8") as f:
+                self.diario = {str(r): {str(int(k)): int(v) for k, v in d.items()} for r, d in json.load(f).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.diario = {}
+
+    def _apuntar(self, discos: list[dict]) -> None:
+        """Lo que queda libre, una vez al día, para saber a qué ritmo se llena."""
+        hoy = int(time.time() // 86400)
+        for d in discos:
+            dias = self.diario.setdefault(d["rutas"][0], {})
+            if str(hoy) not in dias:
+                dias[str(hoy)] = d["libre"]
+                self.diario[d["rutas"][0]] = {k: v for k, v in dias.items() if int(k) > hoy - 30}
+                self._sucio = True
+            pasados = sorted((int(k), v) for k, v in dias.items())
+            desde, libre = pasados[0]
+            ritmo = (libre - d["libre"]) / (hoy - desde) if hoy - desde >= DIAS_MINIMOS else 0
+            d["se_llena"] = int(d["libre"] / ritmo) if ritmo > 0 and d["libre"] / ritmo < 180 else None
+        if self._sucio:
+            self._sucio = False
+            with open(self.ruta_diario + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.diario, f)
+            os.replace(self.ruta_diario + ".tmp", self.ruta_diario)
 
     def discos(self) -> list[dict]:
         """[{nombre, ruta, total, libre, bajando, estado}]. estado: «», «poco» o «no_cabe»."""
@@ -63,6 +90,7 @@ class Espacio:
         for d in discos:
             d["nombre"] = ", ".join(d.pop("nombres"))
             d["estado"] = "" if not minimo else "no_cabe" if d["bajando"] > d["libre"] else "poco" if d["libre"] * 100 < d["total"] * minimo else ""
+        self._apuntar(discos)
         self.ultimo = sorted(discos, key=lambda d: d["rutas"])
         return self.ultimo
 

@@ -7,6 +7,8 @@ import logging
 import os
 import time
 
+from .red import ErrorFuente
+
 log = logging.getLogger("resumen")
 DIA, HORA = 0, 9                      # lunes a las 9
 SEMANA = 7 * 86400
@@ -20,12 +22,13 @@ class ResumenSemanal:
             with open(self.ruta, encoding="utf-8") as f:
                 datos = json.load(f)
             self.enviado, self.vaciado = float(datos["enviado"]), int(datos["vaciado"])
+            self.subido = {str(k): int(v) for k, v in (datos.get("subido") or {}).items()}
         except (OSError, ValueError, KeyError, TypeError):
-            self.enviado, self.vaciado = 0.0, 0
+            self.enviado, self.vaciado, self.subido = 0.0, 0, {}
 
     def _guardar(self) -> None:
         with open(self.ruta + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"enviado": self.enviado, "vaciado": self.vaciado}, f)
+            json.dump({"enviado": self.enviado, "vaciado": self.vaciado, "subido": self.subido}, f)
         os.replace(self.ruta + ".tmp", self.ruta)
 
     def apuntar_vaciado(self, n: int) -> None:
@@ -44,6 +47,22 @@ class ResumenSemanal:
         self.motor.novedades.enviar(texto)
         return True
 
+    def _ratio(self) -> list[str]:
+        """Lo subido desde el resumen anterior y los que aún no han cumplido con el tracker."""
+        try:
+            torrents = self.motor.gestor().torrents()
+        except ErrorFuente:
+            return []
+        ahora, antes = {t.id: t.subido for t in torrents}, self.subido
+        self.subido = ahora
+        salida = []
+        if antes:
+            salida.append(f"· Subido esta semana: {sum(max(0, n - antes.get(i, 0)) for i, n in ahora.items()) / 1024 ** 3:.0f} GB")
+        pendientes = sum(bool(self.motor.torrents.pendiente(t)) for t in torrents)
+        if pendientes:
+            salida.append(f"· {pendientes} aún no cumplen el tiempo mínimo del tracker")
+        return salida
+
     def texto(self, ahora: float) -> str:
         gb = lambda n: f"{n / 1024 ** 3:.0f} GB"  # noqa: E731
         e, partes = html.escape, ["📊 <b>Tu semana</b>"]
@@ -55,6 +74,7 @@ class ResumenSemanal:
         t = self.motor.torrents.estado or {}
         if "compartiendo" in t:
             partes.append(f"\n🌱 <b>Torrents:</b> {t['compartiendo']} compartiendo" + (f", {t['sin_archivo']} sin vincular" if t["sin_archivo"] else ""))
+            partes += self._ratio()
         fallos = [f"{len(errores)} archivos no se pudieron ordenar"] if errores else []
         fallos += [str(t["error"])] if t.get("error") else []
         fallos += [f"Compartiendo está parado: {self.motor.compartiendo.error}"] if self.motor.compartiendo.error else []
@@ -62,7 +82,7 @@ class ResumenSemanal:
             partes.append("\n⚠️ <b>Por revisar</b>\n" + "\n".join(f"· {e(f)}" for f in fallos))
         discos = self.motor.espacio.discos()
         if discos:
-            partes.append("\n💾 <b>Espacio libre</b>\n" + "\n".join(f"· {e(d['nombre'])}: {gb(d['libre'])} ({d['libre'] * 100 / d['total']:.0f} %)" for d in discos))
+            partes.append("\n💾 <b>Espacio libre</b>\n" + "\n".join(f"· {e(d['nombre'])}: {gb(d['libre'])} ({d['libre'] * 100 / d['total']:.0f} %)" + (f" · se llena en unos {d['se_llena']} días" if d.get("se_llena") is not None else "") for d in discos))
         papelera = self.motor.papelera.lista()
         if papelera or self.vaciado:
             pronto = sum(c["tamano"] for c in papelera if c["queda"] < SEMANA)

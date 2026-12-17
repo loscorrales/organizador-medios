@@ -144,6 +144,10 @@ conservan.
 Apagar **Torrents** no quita la protección: con el gestor conectado, nunca se toca un
 torrent a medias ni se deja sin archivo a uno que comparte.
 
+El **modo lite** apaga de verdad lo demás: no vigila torrents ni discos, no escucha a
+Telegram y no consulta GitHub. Solo ordena, guarda una copia diaria de los ajustes y,
+antes de mover algo, pregunta al gestor si un torrent lo usa.
+
 ### Copias de seguridad
 
 En **Ajustes → Copias de seguridad**. Se guarda una por semana en `/config/copias`
@@ -561,6 +565,23 @@ peticiones de resiembra de los usuarios no están en la API de UNIT3D, pero pide
 En **Ajustes → Reglas y papelera**, de madrugada: analizar las películas nuevas y llevar
 las 4K a su carpeta, si está en el mismo disco.
 
+### Velocidad de subida
+
+Opcional y solo con Download Station, en **Ajustes → Avanzado → Velocidad de subida**: un
+límite de día, otro de noche y otro mientras alguien ve Plex. La cuenta de DSM tiene que
+ser administradora.
+
+### Modo familia
+
+Opcional, en **Ajustes → Avanzado**. Una página con los títulos que han ido llegando, sin
+contraseña ni botones. Quien tenga la dirección puede verla: no la publiques en internet.
+
+### Aviso si se cae
+
+Un segundo contenedor, opcional y muy pequeño, avisa por Telegram si el organizador
+pasa 5 minutos sin responder. Está comentado en `docker-compose.yml`. Si se apaga el
+NAS entero no puede avisar.
+
 ### Espacio en disco
 
 - **Pausar lo que no cabe** (activado). Cada 10 minutos, si lo que baja no va a caber en su
@@ -570,6 +591,12 @@ las 4K a su carpeta, si está en el mismo disco.
 - **Cada película, al disco con más sitio** (desactivado). En las opciones de la tarea. Elige
   entre las carpetas de películas que ya usas, y las 4K, entre las de 4K. Si la película ya
   está en una, va a esa. Con enlaces duros solo valen las del disco de Descargas.
+
+### Lista de deseos
+
+Solo con los trackers encendidos, en **Biblioteca**. Apuntas una película y se mira en tu
+tracker cada 6 horas: te avisa o, si lo eliges, la baja. También puede avisarte de
+temporadas completas cuando tienes 3 o más capítulos sueltos.
 
 ### Buscar torrents
 

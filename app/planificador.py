@@ -113,6 +113,13 @@ class Planificador(threading.Thread):
         """Entre tareas: torrents cada 10 minutos, avisos de Plex y limpieza diaria del historial."""
         ahora = ahora or time.time()
         self.motor.novedades.revisar_plex(ahora)
+        if self.config.modulos()["lite"]:
+            return self._lo_justo(ahora)
+        try:
+            self.motor.ritmo.revisar(ahora)
+        except ErrorFuente as e:
+            log.info("%s", e)
+        self.motor.deseos.revisar(ahora)
         # Dos minutos después de mover algo se mira que siga compartiéndose, sin esperar a la vuelta siguiente.
         recien = 0 < self.motor.movido <= ahora - TRAS_MOVER
         if ahora - self._ojeado >= VISTAZO_CADA and not self.motor.en_curso and self.config.modulos()["torrents"]:
@@ -157,6 +164,19 @@ class Planificador(threading.Thread):
                 self.motor.peliculas.reglas(ahora)
         self.motor.resumen.revisar(ahora)
         self.motor.version.revisar(ahora)
+        self._cuidar(ahora)
+
+    def _lo_justo(self, ahora: float) -> None:
+        """Modo lite: ni torrents, ni discos, ni Telegram a la escucha, ni GitHub. Solo lo que no se puede dejar de hacer."""
+        if self.motor.espacio.pausadas and not self.motor.en_curso:      # lo que se pausó antes de encenderlo se devuelve
+            try:
+                self.motor.espacio.frenar()
+            except ErrorFuente as e:
+                log.info("%s", e)
+        self._cuidar(ahora)
+
+    def _cuidar(self, ahora: float) -> None:
+        """Copia de seguridad y limpieza diaria."""
         if ahora - self._copiado >= 3600 and not self.motor.en_curso:
             self._copiado = ahora
             try:
@@ -170,7 +190,7 @@ class Planificador(threading.Thread):
 
     def run(self) -> None:
         log.info("Planificador en marcha")
-        while not self._parar.wait(self.paso):
+        while not self._parar.wait(self.paso * 3 if self.config.modulos()["lite"] else self.paso):
             self.latido = time.time()
             for trabajo in (self.revisar, self.mantener):
                 try:

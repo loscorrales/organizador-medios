@@ -16,7 +16,10 @@ from .configuracion import DESTINOS, Configuracion
 from .botones import Botones
 from .coleccion import Coleccion
 from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
+from .casa import Casa
+from .deseos import Deseos
 from .ocultas import Ocultas
+from .ritmo import Ritmo
 from .copias import Copias
 from .descargas import DownloadStation, Indice
 from .espacio import Espacio
@@ -108,6 +111,7 @@ class Motor:
         self.mover = Mover(self)
         self.compartiendo = Compartiendo(self)
         self.ocultas = Ocultas(self)
+        self.casa, self.deseos, self.ritmo = Casa(self), Deseos(self), Ritmo(self)
         self.coleccion = Coleccion(self)
         self.series = Series(self)
         self.resumen = ResumenSemanal(self)
