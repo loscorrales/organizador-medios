@@ -590,8 +590,8 @@ comparte, y con eso nunca corta un torrent.
 | **Synology Download Station** | `http://IP-DEL-NAS:5000` | Sí |
 
 Transmission, Deluge y rTorrent no dejan recuperar el `.torrent` de una tarea, y por eso no
-tienen esas dos funciones. Cada cambio en los conectores se prueba con qBittorrent,
-Transmission, Deluge y rTorrent reales. BiglyBT usa el mismo protocolo que Transmission, pero
+tienen esas dos funciones. Los conectores de la 2.20 se probaron con qBittorrent (4.6 y
+5.3), Transmission, Deluge y rTorrent reales; la prueba está en `tests/clientes_reales.py`. BiglyBT usa el mismo protocolo que Transmission, pero
 no se ha probado con el programa.
 
 **Carpetas.** Es habitual que el gestor, en su contenedor, llame `/downloads` a lo que aquí es
