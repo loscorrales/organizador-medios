@@ -40,6 +40,7 @@ AJUSTES_INICIALES = {
     "regla_analizar": False,     # analizar las películas nuevas cada noche
     "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
     # Interruptores generales. Lo apagado ni trabaja solo ni sale en los menús.
+    "modo_lite": False,          # solo ordenar y renombrar, como si lo demás estuviera apagado
     "usar_ordenar": True,        # las tareas programadas
     "usar_torrents": True,       # vigilar y arreglar lo de Download Station; protegerlo se hace siempre
     "archivos_avanzado": False,  # repetidas, versiones, nombres, series…
@@ -200,7 +201,8 @@ class Configuracion:
             self._guardar()
 
     def modulos(self) -> dict[str, bool]:
-        return {n: bool(self.get(c)) for n, c in MODULOS.items()}
+        lite = self.get("modo_lite")
+        return {"lite": bool(lite), **{n: bool(self.get(c)) and (not lite or n == "ordenar") for n, c in MODULOS.items()}}
 
     def exportar(self) -> dict:
         """Todo, claves incluidas, menos la contraseña de la web."""

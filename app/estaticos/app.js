@@ -33,6 +33,7 @@ const ICONOS = {
   campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   flecha: '<path d="M9 6l6 6-6 6"/>',
+  reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   disco: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   fuentes: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
   anime: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
@@ -194,7 +195,7 @@ function pintarAcceso(configurada) {
 /* ---------- marco ---------- */
 // Los interruptores generales. Hasta saber cuáles hay, se enseña todo menos lo opcional.
 const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, discos: true })[que] || false;
-const pintarMenu = () => $$('.nav[data-vista="torrents"]').forEach((b) => (b.hidden = !usa("torrents")));
+const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: usa("lite") }[b.dataset.vista] || false));
 
 function pintarMarco() {
   const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["historial", "Historial"], ["ajustes", "Ajustes"], ["registro", "Registro"]];
@@ -706,7 +707,7 @@ function activarDeshacer(raiz, recargar) {
   }));
 }
 
-const pestanasHistorial = (cual) => `<div class="previa-cab"><button class="filtro ${cual ? "" : "si"}" data-h="">Ordenado</button><button class="filtro ${cual ? "si" : ""}" data-h="cambios">Cambios en Archivos</button></div>`;
+const pestanasHistorial = (cual) => (usa("lite") ? "" : `<div class="previa-cab"><button class="filtro ${cual ? "" : "si"}" data-h="">Ordenado</button><button class="filtro ${cual ? "si" : ""}" data-h="cambios">Cambios en Archivos</button></div>`);
 const activarHistorial = (v) => $$("[data-h]", v).forEach((b) => (b.onclick = () => (b.dataset.h ? vistaCambios() : vistaHistorial())));
 
 async function vistaCambios() {
@@ -1610,7 +1611,7 @@ const QUIEN_AVISA = { organizador: "El organizador, al ordenar", plex: "Plex, cu
 const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
   ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"]];
 
-const MODULOS = [["ordenar", "usar_ordenar", "carpeta", "Ordenar descargas", "Renombra y coloca lo que termina de bajar. Es lo principal"],
+const MODULOS = [["ordenar", "usar_ordenar", "reloj", "Ordenar descargas", "Renombra y coloca lo que termina de bajar. Es lo principal"],
   ["torrents", "usar_torrents", "torrents", "Torrents", "Vigila Download Station y arregla los que dejan de compartir"],
   ["archivos", "archivos_avanzado", "archivos", "Biblioteca", "Repetidas, versiones, nombres, series, sagas, idioma…"],
   ["discos", "usar_discos", "disco", "Discos", "Avisa si falta sitio, pausa lo que no cabe y reparte"],
@@ -1627,22 +1628,23 @@ async function vistaAjustes() {
   const con = (ok, si = "Conectado", no = "Conectar") => `<span class="chip ${ok ? "verde" : "gris"}">${ok ? si : no}</span>`;
   const grupo = (titulo, filas) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${filas}</div></section>`;
   v.innerHTML = `<div class="cabecera"><h1>Ajustes</h1></div><div class="pila ancho-ajustes">
-    ${grupo("Qué quieres usar", MODULOS.map(([id, clave, ico, titulo, detalle]) => `<label class="ajuste"><span class="icono-modo">${icono(ico)}</span><span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
+    ${grupo("Qué quieres usar", `<label class="ajuste"><span class="icono-modo">${icono("carpeta")}</span><span class="cuerpo-ajuste"><b>Modo lite</b><small>Solo ordenar y renombrar. Lo demás se esconde y guarda sus ajustes</small></span>
+      <span class="interruptor"><input type="checkbox" data-modulo="modo_lite" aria-label="Modo lite" ${a.modo_lite ? "checked" : ""}></span></label>` + MODULOS.filter(([id]) => !a.modo_lite || id === "ordenar").map(([id, clave, ico, titulo, detalle]) => `<label class="ajuste"><span class="icono-modo">${icono(ico)}</span><span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       <span class="interruptor"><input type="checkbox" data-modulo="${clave}" aria-label="${titulo}" ${a[clave] ? "checked" : ""}></span></label>`).join(""))}
     ${grupo("Conexiones", fila("ds", "descargas", "Download Station", "Protege los torrents que compartes", con(a.ds_url && a.ds_usuario && a.ds_contrasena_puesta, "Conectado", a.ds_contrasena_puesta ? "Falta algún dato" : "Conectar"))
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
-      + (a.usar_trackers ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
+      + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
     ${formularioFuentes(a)}
     ${grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
       + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
-      + (!a.usar_torrents ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
-      + fila("reglas", "historial", "Reglas y papelera", [a.regla_4k ? "4K a su carpeta" : "", a.regla_analizar ? "análisis nocturno" : "", a.papelera_dias ? `papelera de ${a.papelera_dias} días` : "sin papelera"].filter(Boolean).join(" · ")))}
+      + (!a.usar_torrents || a.modo_lite ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
+      + (a.modo_lite ? "" : fila("reglas", "historial", "Reglas y papelera", [a.regla_4k ? "4K a su carpeta" : "", a.regla_analizar ? "análisis nocturno" : "", a.papelera_dias ? `papelera de ${a.papelera_dias} días` : "sin papelera"].filter(Boolean).join(" · "))))}
     ${grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
       <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       ${a.extras.includes(id) && PANELES["extra_" + id] ? `<button class="boton pequeno" data-abrir="extra_${id}">Configurar</button>` : ""}
       <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
-    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", "Ajustes, historial y tus .torrent"))}</div>`;
+    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}</div>`;
   activarFuentes($("#form-fuentes", v));
   $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (b.dataset.abrir === "nombres" ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
   $$("[data-modulo]", v).forEach((c) => (c.onchange = async () => {
@@ -1758,9 +1760,9 @@ const PANELES = {
       ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]
         .map(([x, n, d]) => `<label class="opcion ${a.quien_avisa === x ? "elegida" : ""}"><input type="radio" name="quien_avisa" value="${x}" ${a.quien_avisa === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
       ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
-      ${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}
+      ${!a.usar_torrents || a.modo_lite ? "" : `${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}`}
       ${P.casilla(a, "aviso_semanal", "Resumen de la semana", "Los lunes a las 9: lo nuevo, lo que falla, el espacio y la papelera.")}
-      ${!a.usar_discos ? "" : `${P.numero(a, "espacio_minimo", "Avisarme si a un disco le queda menos del … %", "También avisa si lo que se está bajando no va a caber. 0 = sin avisos.", 50)}
+      ${!a.usar_discos || a.modo_lite ? "" : `${P.numero(a, "espacio_minimo", "Avisarme si a un disco le queda menos del … %", "También avisa si lo que se está bajando no va a caber. 0 = sin avisos.", 50)}
       ${P.casilla(a, "pausar_sin_sitio", "Pausar descargas que no caben", "Pausa las últimas añadidas y las reanuda cuando hay sitio. Si reanudas una tú, no la vuelve a pausar.")}`}
       ${P.casilla(a, "telegram_botones", "Elegir la película desde Telegram", "Si algo no se identifica bien, te llega con botones. Necesita un bot solo para el organizador: si otro programa usa el mismo, se apaga.")}
       ${P.casilla(a, "avisar_version", "Decirme en Inicio si hay versión nueva", "Se mira en GitHub una vez al día. No actualiza nada.")}` },
@@ -1856,13 +1858,13 @@ async function verCopias() {
   try { copias = (await api("GET", "/api/copias")).copias; } catch (e) { return aviso(e.message, true); }
   const cuando = (c) => new Date(c.fecha * 1000).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
   const m = abrirModal(`<header><h2>Copias de seguridad</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header>
-    <div class="cuerpo pila"><h3 class="grupo">Tus .torrent</h3><div id="copia-torrents">${cargando}</div>
+    <div class="cuerpo pila">${usa("torrents") ? `<h3 class="grupo">Tus .torrent</h3><div id="copia-torrents">${cargando}</div>` : ""}
       <h3 class="grupo">Ajustes, tareas e historial</h3><p class="suave">Se guarda una por semana y se conservan las 8 últimas. No incluyen tus películas.</p>
       <div class="tarjeta">${copias.map((c) => `<div class="torrent"><div><b>${esc(cuando(c))}</b><small>${tamano(c.tamano)}</small></div><a class="boton fantasma pequeno" href="/api/copias/${esc(c.nombre)}" download>Descargar</a><button class="boton pequeno" data-restaurar="${esc(c.nombre)}">Restaurar</button></div>`).join("") || '<div class="vacio"><p>Aún no hay ninguna.</p></div>'}</div>
       ${P.mas("Restaurar desde un archivo", '<input type="file" id="archivo-copia" accept=".zip">')}
       <p class="suave">Contienen tus claves de Plex, Telegram y Download Station: guárdalas en un sitio seguro.</p></div>
     <footer><button class="boton" data-cerrar>Cerrar</button><button class="boton primario" id="copiar">Hacer una ahora</button></footer>`, "medio");
-  pintarRespaldo($("#copia-torrents", m));
+  if ($("#copia-torrents", m)) pintarRespaldo($("#copia-torrents", m));
   const restaurar = async (datos, que) => {
     if (!(await confirmar("¿Restaurar esta copia?", `${que}\nTus ajustes, tareas e historial pasan a ser los de la copia. Los de ahora se guardan antes en otra copia.\nLa contraseña de esta web no cambia y no se toca ninguna película.`, "Restaurar", true))) return;
     try { await api("POST", "/api/copias/restaurar", datos); aviso("Copia restaurada."); await cargarResumen(); vistaAjustes(); } catch (e) { aviso(e.message, true); }

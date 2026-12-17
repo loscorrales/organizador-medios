@@ -135,7 +135,7 @@ class Motor:
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
 
     def tracker(self) -> Trackers:
-        lista = self.config.get("trackers", []) if self.config.get("usar_trackers") else []
+        lista = self.config.get("trackers", []) if self.config.modulos()["trackers"] else []
         guardado = self._servicios.get("trackers")
         if not guardado or guardado[0] != lista:
             guardado = (lista, Trackers([(t["id"], t["nombre"], Tracker(t["url"], t["token"])) for t in lista]))
@@ -194,7 +194,7 @@ class Motor:
         return tarea.get("destino_peliculas") or ""
 
     def _elige_disco(self, tarea: dict) -> bool:
-        return bool(tarea.get("elegir_disco") and self.config.get("usar_discos", True))
+        return bool(tarea.get("elegir_disco") and self.config.modulos()["discos"])
 
     def _mejor_disco(self, tarea: dict, base: str, ruta_en, tamano: int) -> str:
         """Entre las carpetas de películas que ya usas, la del disco con más sitio. Si ya está en alguna, esa."""

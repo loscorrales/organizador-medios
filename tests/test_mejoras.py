@@ -277,7 +277,7 @@ def test_interruptores(entorno, monkeypatch):  # noqa: F811
     from app.planificador import Planificador
     base, descargas, motor, tarea = entorno
     motor.config.guardar_tarea({**tarea, "activa": True, "programacion": {"tipo": "intervalo", "cada": 1, "unidad": "minutos"}})
-    assert motor.config.modulos() == {"ordenar": True, "torrents": True, "archivos": False, "discos": True, "trackers": False}
+    assert motor.config.modulos() == {"lite": False, "ordenar": True, "torrents": True, "archivos": False, "discos": True, "trackers": False}
     hecho = []
     for quien, que in ((motor.torrents, "vigilar"), (motor.compartiendo, "avanzar"), (motor.respaldo, "revisar"), (motor.peliculas, "reglas")):
         monkeypatch.setattr(quien, que, lambda *a, q=que: hecho.append(q) or [])
@@ -292,11 +292,13 @@ def test_interruptores(entorno, monkeypatch):  # noqa: F811
         return set(hecho)
     assert pasa() == {"ordenar", "vigilar", "avanzar", "revisar"}
     assert pasa(usar_torrents=False) == {"ordenar"} and pasa(usar_ordenar=False) == set() and pasa(archivos_avanzado=True) == {"reglas"}
+    assert pasa(usar_torrents=True, usar_ordenar=True, usar_trackers=True, modo_lite=True) == {"ordenar"} and motor.tracker().configurado is False
+    assert pasa(modo_lite=False) == {"ordenar", "vigilar", "avanzar", "revisar", "reglas"}          # vuelve tal como estaba
 
 
 def test_sin_torrents_se_siguen_protegiendo(ds):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
-    motor.config.actualizar({"usar_torrents": False, "usar_discos": False, "archivos_avanzado": False})
+    motor.config.actualizar({"modo_lite": True})
     f = crear(descargas / "Dune.Part.Two.2024.mkv")
     nas.tareas = [tarea_ds("1", "downloading", destino, (f.name, 5), bajado=.5)]
     assert motor.vista_previa(tarea)["items"] == []
