@@ -200,6 +200,7 @@ def test_vigilancia(ds):
     assert motor.torrents.vigilar() == [] and nas.reanudadas == ["1"]
     motor.torrents.vigilar()
     nas.tareas[0]["status"] = "finished"             # el límite de ratio: se avisa una vez
+    motor.config.actualizar({"ds_recargar_solo": False})
     avisos = motor.torrents.vigilar()
     assert len(avisos) == 1 and "ratio" in avisos[0] and motor.torrents.vigilar() == []
     os.remove(f)                                     # el enlace roto se arregla solo

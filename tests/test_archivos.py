@@ -239,3 +239,22 @@ def test_repetidas_no_depende_del_orden_del_disco(ds, monkeypatch):  # noqa: F81
         motor.repetidos.buscar()
         esperar(motor)
         assert motor.repetidos.grupos[0]["copias"] == [str(halo), str(base / "Series" / "Halo.1.mkv")]
+
+
+def test_carpetas_vacias_de_series(ds, monkeypatch):  # noqa: F811
+    base, descargas, motor, tarea, nas, destino = ds
+    cap = crear(base / "Series" / "Dark" / "Dark - S01E01.mkv")
+    for c in ("Dark.S01/Extras", "Vieja.S02/Season 2/Subs", "Vieja.S02/@eaDir", "Compartiendo", "Bajando.S03", "Con.nfo", "Dark.S04/Sample"):
+        (descargas / c).mkdir(parents=True)
+    os.symlink(cap, descargas / "Dark.S01" / "e1.mkv")                 # File Station la enseña vacía, pero comparte
+    crear(descargas / "Con.nfo" / "a.nfo")
+    os.symlink(cap, descargas / "Dark.S04" / "suelto.mkv")
+    nas.tareas = [tarea_ds("1", "seeding", destino, ("e1.mkv", 5), titulo="Dark.S01"),
+                  tarea_ds("2", "waiting", "Otra/parte", ("Bajando.S03/e.mkv", 5), titulo="Bajando.S03")]
+    assert motor.limpieza.vacias() == []                               # recién creadas, no
+    envejecer(descargas, monkeypatch)
+    assert [os.path.relpath(r, descargas) for r in motor.limpieza.vacias()] == ["Dark.S01/Extras", "Dark.S04/Sample", "Vieja.S02"]
+    assert not any(r["nombre"] == "Vieja.S02" for r in motor.limpieza.revisar())
+    assert motor.limpieza.borrar_vacias() == 3 and motor.limpieza.vacias() == []
+    assert sorted(os.listdir(descargas)) == ["Bajando.S03", "Compartiendo", "Con.nfo", "Dark.S01", "Dark.S04"]
+    assert (descargas / "Dark.S01" / "e1.mkv").is_symlink() and cap.exists()

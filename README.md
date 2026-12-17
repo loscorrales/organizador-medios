@@ -212,12 +212,13 @@ usa la respuesta del tracker: **Confirmado** significa que el tracker lo acepta.
 
 ### Qué se arregla solo
 
-Cada 10 minutos, con aviso por Telegram:
+Cada 10 minutos, y a los dos minutos de mover algo, con aviso por Telegram:
 
 | Situación | Qué hace |
 |---|---|
 | Has movido la película a otro disco y el enlace se ha roto | La busca, comprueba el contenido con el `.torrent` y rehace el enlace. Si el disco se recorrió hace poco, puede tardar hasta 3 horas |
 | Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Gestor de torrents** |
+| Torrent «finalizado» en Download Station con su archivo o acceso directo bien | Lo reanuda. Si sigue parado, lo vuelve a enlazar con su `.torrent`, de uno en uno y como mucho dos veces. Se desactiva en el mismo sitio |
 | Un torrent deja de compartir o el tracker lo borra | Solo avisa |
 
 ### Torrents atascados
@@ -351,6 +352,11 @@ ni lo que ocupa exactamente lo que le falta a un torrent. Antes de borrar
 se repite la comprobación y las copias se comparan enteras. Solo se ven los
 torrents de la cuenta de DSM conectada: si otra persona usa la misma carpeta de
 Descargas, revisa la lista.
+
+**Carpetas vacías**: las que se quedan en Descargas al mover los capítulos de una
+serie, a cualquier nivel. Solo salen las que no tienen nada dentro. File Station no
+enseña los accesos directos, así que una carpeta puede parecer vacía y estar
+compartiéndose: esa no aparece aquí y no debes borrarla a mano.
 
 Arriba aparece el espacio libre de cada disco y lo que falta por bajar.
 

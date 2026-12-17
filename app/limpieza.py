@@ -142,10 +142,69 @@ class Limpieza:
                 except OSError as e:
                     log.warning("No se puede revisar %s: %s", nombre, e.strerror)
                     continue
-                if r:
+                if r and (not r["carpeta"] or self._archivos(r["ruta"])):      # las vacías van aparte
                     salida.append(r)
         orden = ("copia", "enlace", "restos", "unica")
         return sorted(salida, key=lambda r: (orden.index(r["tipo"]), -r["tamano"]))
+
+    def vacias(self) -> list[str]:
+        """Carpetas de Descargas, a cualquier nivel, sin un solo archivo ni acceso directo, y que ningún torrent usa.
+
+        File Station no enseña los accesos directos: una carpeta que allí parece vacía puede estar compartiéndose. Esas no salen."""
+        usados, hace = self._usados()[0], time.time() - 3600
+        titulos = {_igualar(t.titulo) for t in self.motor.gestor().torrents()}      # por si no se sabe dónde está alguno
+        en_uso = set()
+        for u in usados:                          # sus archivos y todas las carpetas que llevan a ellos
+            while u not in en_uso and len(u) > 1:
+                en_uso.add(u)
+                u = os.path.dirname(u)
+        origenes, salida = self._origenes(), []
+
+        def vacia(carpeta: str, arriba: bool) -> bool:
+            try:
+                dentro = [e for e in os.scandir(carpeta) if e.name != "@eaDir"]
+                libre = _igualar(carpeta) not in en_uso and _igualar(os.path.basename(carpeta)) not in titulos and os.stat(carpeta).st_mtime < hace
+            except OSError:
+                return False
+            suyas = []
+            for e in dentro:
+                if e.is_dir(follow_symlinks=False) and not e.name.startswith((".", "@", "#")):
+                    if vacia(e.path, False):
+                        suyas.append(e.path)
+                else:
+                    libre = False
+            if libre and len(suyas) == len(dentro) and not arriba:
+                return True
+            salida.extend(suyas)                  # solo la de más arriba de cada rama
+            return False
+        for origen in origenes:
+            vacia(origen, True)
+        fijas = {os.path.join(o, COMPARTIENDO) for o in origenes} | set(origenes)
+        return sorted({r for r in salida if not any(f == r or f.startswith(r + os.sep) for f in fijas)}, key=str.lower)
+
+    def borrar_vacias(self) -> int:
+        """Las vuelve a buscar y las quita con rmdir: si entretanto ha entrado algo, esa carpeta se queda."""
+        from .motor import ErrorTarea
+        if not self.motor._lock.acquire(blocking=False):
+            raise ErrorTarea("Hay una tarea en marcha; espera a que termine.")
+        try:
+            hechas = 0
+            for ruta in self.vacias():
+                for raiz, _, _ in os.walk(ruta, topdown=False):
+                    if "@eaDir" in raiz[len(ruta):].split(os.sep):
+                        continue
+                    try:
+                        if set(os.listdir(raiz)) == {"@eaDir"}:       # miniaturas de DSM, de nada
+                            shutil.rmtree(os.path.join(raiz, "@eaDir"))
+                        os.rmdir(raiz)
+                    except OSError as e:
+                        log.info("No se ha quitado %s: %s", raiz, e.strerror)
+                if not os.path.exists(ruta):
+                    hechas += 1
+                    log.info("Carpeta vacía quitada de Descargas: %s", ruta)
+            return hechas
+        finally:
+            self.motor._lock.release()
 
     def borrar(self, rutas: list[str], unicas: bool = False) -> None:
         """Borra lo elegido. Lo que es copia única solo se borra si se pide expresamente."""

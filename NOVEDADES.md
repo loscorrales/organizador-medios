@@ -1,5 +1,12 @@
 # Novedades
 
+## 2.20.1
+
+- Si Download Station da por finalizado un torrent que tiene su acceso directo bien, la app lo reanuda. Si vuelve a pararse, lo enlaza otra vez con su `.torrent`
+- Dos minutos después de mover algo, a mano o programado, comprueba que sus torrents siguen compartiéndose
+- Archivos → Limpiar Descargas: borra las carpetas que se han quedado vacías, también dentro de las series
+- Al volver a enlazar se conserva el tiempo que llevaba compartido
+
 ## 2.20.0
 
 - Ya no hace falta un Synology: elige tu gestor de torrents entre qBittorrent, Transmission, Deluge, rTorrent/ruTorrent, BiglyBT y Download Station

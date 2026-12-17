@@ -44,6 +44,7 @@ class Vigilante:
         self._titulos: tuple[float, dict[tuple, str]] = (-1, {})
         self._arreglados: set[str] = set()
         self._recargas: dict[str, int] = {}
+        self._terminados: set[str] = set()          # «finalizados» que ya se han reanudado una vez
         self._trackers: dict[str, str] = {}
         self._fichas: dict[str, resembrar.Ficha | None] = {}
         self._fuera: tuple[float, list[str]] = (0, [])
@@ -558,6 +559,7 @@ class Vigilante:
                 raise operaciones.ErrorOperacion(f"{e} La tarea ya se ha quitado; añádela con {os.path.basename(copia)}, que está "
                                                  "en la carpeta de ajustes.") from e
             os.remove(copia)
+            self.motor.compartiendo.apuntar(t.titulo, t.compartido)   # la tarea nueva cuenta desde cero
             threading.Thread(target=self.custodiar, args=(antes, ficha.nombre, ficha.total, ficha.total), daemon=True,
                              name="custodia").start()
             return {"ok": True}
@@ -749,6 +751,54 @@ class Vigilante:
                 continue
             self._arreglados.add(t["id"])
             mensajes.append(f"«{t['titulo']}» se había atascado en Download Station. Se ha vuelto a cargar.")
+        return mensajes + self._volver_a_enlazar(problemas)
+
+    def _volver_a_enlazar(self, problemas: list[dict]) -> list[str]:
+        """Los que Download Station da por finalizados con su archivo o su acceso directo en su sitio.
+
+        Primero se reanudan. Si en otra vuelta siguen parados, se vuelven a cargar, de uno en uno: cada uno se
+        verifica entero. En otros gestores «finalizado» es una pausa tuya y no se toca."""
+        from .motor import ErrorTarea
+        ds = self.motor.gestor()
+        if ds.absoluto or not self.motor.config.get("ds_recargar_solo", True):
+            return []
+        torrents = ds.torrents()
+        activos = {(t.titulo, t.tamano) for t in torrents if t.estado in ("seeding", "hash_checking", "downloading", "waiting")}
+        verificando = any(t.estado == "hash_checking" for t in torrents) or bool(self._arreglados)
+        mensajes, reanudar = [], []
+        for t in problemas:
+            if t["estado"] != "finished" or t["faltan"] or not t["visible"] or t["tracker"] == "borrado" or t["id"] in self._arreglados:
+                continue
+            if (t["titulo"], t["tamano"]) in activos:
+                self._notas[t["id"]] = "Está repetido: ya se comparte con otra tarea."
+                continue
+            if t["id"] not in self._terminados:
+                self._terminados.add(t["id"])
+                reanudar.append(t["id"])
+            elif not verificando and self._recargas.get(t["titulo"], 0) < MAX_RECARGAS:
+                try:
+                    self.recargar(t["id"])
+                except ErrorTarea:                    # hay otra tarea en marcha: en la próxima vuelta
+                    break
+                except Exception as e:  # noqa: BLE001
+                    self._recargas[t["titulo"]] = MAX_RECARGAS
+                    self._avisados.add(t["id"])
+                    mensajes.append(f"«{t['titulo']}» está finalizado y no se ha podido volver a enlazar: {e}")
+                    continue
+                self._recargas[t["titulo"]] = self._recargas.get(t["titulo"], 0) + 1
+                self._arreglados.add(t["id"])
+                verificando = True
+                mensajes.append(f"«{t['titulo']}» había dejado de compartir. Se ha vuelto a enlazar y se está verificando.")
+            elif verificando and self._recargas.get(t["titulo"], 0) < MAX_RECARGAS:
+                self._arreglados.add(t["id"])         # está en la cola: aún no hay nada que avisar
+        if reanudar:
+            try:
+                ds.reanudar(reanudar)
+                self._arreglados.update(reanudar)
+                log.info("Finalizados que se han reanudado: %s", len(reanudar))
+            except ErrorFuente as e:
+                self._terminados.difference_update(reanudar)
+                log.warning("%s", e)
         return mensajes
 
     def vigilar(self) -> list[str]:
