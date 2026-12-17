@@ -789,7 +789,7 @@ function vistaArchivos(seccion) {
 }
 
 async function portadaArchivos(v) {
-  v.innerHTML = `<div class="cabecera"><div><h1>Archivos</h1><p class="suave">Lo que falta, lo que sobra y lo que está mal.</p></div></div><div id="archivos" class="pila ancho-ajustes">${cargando}</div>`;
+  v.innerHTML = `<div class="cabecera"><div><h1>Archivos</h1><p class="suave">Tus torrents y tus archivos, en orden.</p></div></div><div id="archivos" class="pila ancho-ajustes">${cargando}</div>`;
   const caja = $("#archivos");
   let r;
   try { r = await api("GET", "/api/archivos"); } catch (e) { if (caja.isConnected) caja.innerHTML = sinNada(esc(e.message)); return; }
@@ -800,10 +800,18 @@ async function portadaArchivos(v) {
   const fila = (id) => `<button class="ajuste" data-sec="${id}"><span class="cuerpo-ajuste"><b>${SECCIONES[id][0]}</b><small>${SECCIONES[id][1]}</small></span>${chip[id] || ""}<span class="ir">${icono("flecha")}</span></button>`;
   const grupo = (titulo, ...ids) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${ids.map(fila).join("")}</div></section>`;
   const sobra = (r.repetidas || 0) + r.versiones + r.papelera;
+  const avanzado = `<div class="tarjeta ajustes"><label class="ajuste interruptor"><span class="cuerpo-ajuste"><b>Modo avanzado</b><small>Repetidas, versiones, nombres, 4K, series, idioma…</small></span><input type="checkbox" id="avanzado" ${r.avanzado ? "checked" : ""}></label></div>`;
   caja.innerHTML = `${r.fase ? `<div class="aviso">${icono("info")}<p>${FASES[r.fase] || "Trabajando"}. Puedes entrar en cualquier apartado para ver cómo va.</p></div>` : ""}
-    ${!r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>`
+    ${!r.avanzado ? "" : !r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>`
       : sobra ? `<div class="prueba"><b>Puedes liberar unos ${tamano(sobra)}</b><span>${r.papelera_dias ? `Lo que quites pasa ${r.papelera_dias} días por la papelera.` : "La papelera está desactivada: lo que quites se borra en el momento."}</span></div>` : ""}
-    ${grupo("Torrents", "faltan", "enlaces", "soltar")}${grupo("Liberar espacio", "limpiar", "repetidas", "versiones", "olvidadas", "repartir", "papelera")}${grupo("Ordenar la biblioteca", "nombres", "cuatrok", "danados")}${grupo("Completar y mejorar", "series", "sagas", "idioma", "mejorar")}`;
+    ${grupo("Torrents", "faltan", "enlaces", "soltar")}${grupo("Descargas", "limpiar", "papelera")}${avanzado}
+    ${r.avanzado ? `${grupo("Liberar espacio", "repetidas", "versiones", "olvidadas", "repartir")}${grupo("Ordenar la biblioteca", "nombres", "cuatrok", "danados")}${grupo("Completar y mejorar", "series", "sagas", "idioma", "mejorar")}` : ""}`;
+  $("#avanzado", caja).onchange = async (e) => {
+    const alto = window.scrollY;
+    try { await api("PUT", "/api/ajustes", { archivos_avanzado: e.target.checked }); } catch (err) { aviso(err.message, true); }
+    if (!caja.isConnected) return;
+    await portadaArchivos(v); window.scrollTo(0, alto);
+  };
   $$("[data-sec]", caja).forEach((b) => (b.onclick = () => vistaArchivos(b.dataset.sec)));
 }
 

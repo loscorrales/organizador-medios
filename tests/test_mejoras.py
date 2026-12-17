@@ -260,3 +260,13 @@ def test_rutas_nuevas(cliente):  # noqa: F811
     assert web("POST", "/api/simular/mover", {"elegidos": "x"})[0] == 400 and web("POST", "/api/simular/mover", {"elegidos": ["x"]})[0] == 400
     assert web("POST", "/api/simular/compartiendo", {})[0] in (200, 409) and web("POST", "/api/cambios/9/deshacer", {})[0] == 409
     assert web("PUT", "/api/ajustes", {"pausar_sin_sitio": False, "telegram_botones": True})[0] == 200
+
+
+def test_modo_avanzado(cliente):  # noqa: F811
+    web, _ = cliente
+    web("POST", "/api/primera-vez", {"contrasena": "secreta12"})
+    assert web("GET", "/api/archivos")[1]["avanzado"] is False and not any("naliza" in x["texto"] for x in web("GET", "/api/pendiente")[1]["pendiente"])
+    assert web("PUT", "/api/ajustes", {"archivos_avanzado": True})[0] == 200
+    assert web("GET", "/api/archivos")[1]["avanzado"] is True and web("GET", "/api/ajustes")[1]["pausar_sin_sitio"] is True
+    web("PUT", "/api/ajustes", {"tmdb_clave": "x"})
+    assert web("GET", "/api/archivos")[1]["avanzado"] is True and any("naliza" in x["texto"] for x in web("GET", "/api/pendiente")[1]["pendiente"])
