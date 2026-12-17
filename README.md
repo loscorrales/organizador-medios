@@ -4,8 +4,8 @@
 
 Servicio autoalojado que identifica, renombra y clasifica descargas para Plex,
 Jellyfin o Emby **sin interrumpir los torrents**. Alternativa a FileBot con
-interfaz web en castellano, tareas programadas e integración con Synology
-Download Station.
+interfaz web en castellano, tareas programadas e integración con tu gestor de torrents:
+**qBittorrent, Transmission, Deluge, rTorrent/ruTorrent, BiglyBT y Synology Download Station**.
 
 ![Inicio](docs/inicio.png)
 
@@ -16,7 +16,7 @@ Download Station.
 | **Identificación** | TMDB por defecto; TheTVDB, AniDB, TVmaze y OMDb opcionales. Puntúa cada coincidencia y solo procesa las que superan un umbral |
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
-| **Download Station** | No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
+| **Gestor de torrents** | [Elige el tuyo](#gestor-de-torrents). No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
 | **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, libera espacio, separa las 4K, reparte los discos y corrige películas mal identificadas. Con papelera |
 | **Colección** | Episodios y películas de sagas que faltan, archivos dañados, títulos sin castellano y lo que nadie ve |
 | **Tracker** | Busca en un tracker UNIT3D el `.torrent` de lo que ya tienes, o una versión mejor |
@@ -56,8 +56,11 @@ volumes:
 
 **2.** Abre `http://IP-DEL-NAS:8765` y crea la contraseña.
 
-**3.** En **Ajustes** conecta TMDB y, si los usas, Download Station, Plex y
+**3.** En **Ajustes** conecta TMDB y, si los usas, tu gestor de torrents, Plex y
 Telegram. Después crea una tarea y comprueba el resultado con «Ver qué haría».
+
+**Fuera de Synology** solo cambian la ruta del disco y el usuario: por ejemplo,
+`/mnt/datos:/mnt/datos` y `user: "1000:1000"`.
 
 [`docker-compose.yml`](docker-compose.yml) contiene la versión recomendada, que
 además restringe los privilegios del contenedor.
@@ -66,7 +69,7 @@ además restringe los privilegios del contenedor.
 
 El formato es `ruta_en_el_host:ruta_en_el_contenedor`. **Las dos rutas deben
 coincidir**; `/volume2/Datos:/volume2/Datos` no es una errata. Un enlace
-simbólico guarda una ruta como texto, y Download Station y Plex la resuelven
+simbólico guarda una ruta como texto, y el gestor y Plex la resuelven
 fuera del contenedor: si no coincide, el enlace queda roto.
 
 Monta el disco o la carpeta compartida completa, no subcarpetas por separado.
@@ -89,7 +92,7 @@ Android hace falta entrar por HTTPS para eso; por HTTP queda un acceso directo c
 |---|---|---|
 | `PUERTO` | `8765` | Puerto de escucha |
 | `TZ` | `Europe/Madrid` | Zona horaria de las programaciones |
-| `RAICES` | `/volume*` montados | Rutas permitidas, separadas por comas |
+| `RAICES` | Las carpetas montadas | Rutas permitidas, separadas por comas. Solo hace falta para permitir menos |
 | `CONFIG_DIR` | `/config` | Ajustes, historial y caché |
 
 ### Actualización
@@ -131,12 +134,12 @@ conservan.
 | Interruptor | De serie | Qué incluye |
 |---|---|---|
 | **Ordenar descargas** | Sí | Las tareas programadas. Apagado, solo se ejecutan a mano |
-| **Torrents** | Sí | Estado en Download Station, avisos, arreglos automáticos y copia de los `.torrent` |
+| **Torrents** | Sí | Estado en el gestor, avisos, arreglos automáticos y copia de los `.torrent` |
 | **Biblioteca** | No | Repetidas, versiones, nombres, 4K, series, sagas, idioma, dañados y reglas nocturnas |
 | **Discos** | Sí | Avisos de espacio, pausar lo que no cabe, elegir disco y repartir |
 | **Trackers** | No | Búsqueda, descarga y resiembra con trackers UNIT3D |
 
-Apagar **Torrents** no quita la protección: con Download Station conectado, nunca se toca un
+Apagar **Torrents** no quita la protección: con el gestor conectado, nunca se toca un
 torrent a medias ni se deja sin archivo a uno que comparte.
 
 ### Copias de seguridad
@@ -147,10 +150,10 @@ restaurar un archivo en otra instalación.
 
 #### Tus .torrent
 
-Guarda una copia de cada `.torrent` de Download Station en `/config/torrents`, 25 cada
+Guarda una copia de cada `.torrent` del gestor en `/config/torrents`, 25 cada
 10 minutos hasta tenerlos todos. Si se pierde la lista, en esa misma pantalla se eligen los
 que faltan y se vuelven a añadir: si sus archivos siguen en su carpeta, se usan; si no, se
-buscan en los discos. Download Station los verifica enteros, de tres en tres como mucho.
+buscan en los discos. El gestor los verifica enteros, de tres en tres como mucho.
 
 Los que quitas desde la app dejan de guardarse; los que desaparecen por otra causa se
 conservan 90 días. Para llevarlos a otro NAS, descárgalos en un `.zip`. **Llevan tu clave
@@ -186,7 +189,7 @@ Garantías de cada operación:
 - Los subtítulos incluidos en el torrent reciben el mismo tratamiento que el vídeo.
 - Al deshacer, el archivo sustituye a su enlace en un solo paso.
 - No se crea un enlace simbólico si el disco tiene otra ruta en el host, porque
-  Download Station no podría seguirlo.
+  el gestor no podría seguirlo.
 - Las copias se escriben como `.parcial`, se verifican y se renombran al final.
 
 En el editor de tareas, **Comprobar con mis carpetas** crea un archivo de prueba,
@@ -195,7 +198,7 @@ lo enlaza, lo lee y lo borra, e indica qué tipo de enlace admite cada destino.
 > Un enlace duro es el mismo archivo con dos nombres. Si editas el vídeo de la
 > biblioteca (etiquetas o pistas), también cambia para el torrent.
 
-Con Download Station conectado, además:
+Con el gestor conectado, además:
 
 - Se omiten los torrents que se están descargando o verificando.
 - En modo «Mover», los archivos que pertenecen a un torrent se enlazan.
@@ -204,7 +207,7 @@ Con Download Station conectado, además:
 
 ### Estado real de cada torrent
 
-Download Station puede mostrar «compartiendo» aunque falte el archivo. Por eso se
+El gestor puede mostrar «compartiendo» aunque falte el archivo. Por eso se
 usa la respuesta del tracker: **Confirmado** significa que el tracker lo acepta.
 
 ### Qué se arregla solo
@@ -214,7 +217,7 @@ Cada 10 minutos, con aviso por Telegram:
 | Situación | Qué hace |
 |---|---|
 | Has movido la película a otro disco y el enlace se ha roto | La busca, comprueba el contenido con el `.torrent` y rehace el enlace. Si el disco se recorrió hace poco, puede tardar hasta 3 horas |
-| Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Download Station** |
+| Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Gestor de torrents** |
 | Un torrent deja de compartir o el tracker lo borra | Solo avisa |
 
 ### Torrents atascados
@@ -222,33 +225,32 @@ Cada 10 minutos, con aviso por Telegram:
 El error *torrent duplicate* y algunos «finalizado» no se arreglan reanudando. En
 **Torrents → Parados**, **Volver a cargar**:
 
-1. Recupera el `.torrent` que guarda Download Station.
+1. Recupera el `.torrent` que guarda el gestor.
 2. Comprueba que los archivos de Descargas son los del torrent.
 3. Quita la tarea, sin borrar los archivos, y la añade otra vez.
 4. La pausa si empieza a descargar.
 
-No reinicies Download Station para arreglarlo: puede perder el progreso y volver
+No reinicies el gestor para arreglarlo: puede perder el progreso y volver
 a descargar.
 
 ### Volver a compartir con un .torrent
 
 Para atender una petición de resiembra de algo que bajaste hace tiempo y ya no
-está en Download Station. No importa que la película esté renombrada.
+está en el gestor. No importa que la película esté renombrada.
 
 <img src="docs/volver-a-compartir.png" alt="Volver a compartir" width="320">
 
-**Requisitos:** Download Station conectado, una tarea con su carpeta de Descargas
+**Requisitos:** el gestor conectado, una tarea con su carpeta de Descargas
 y el archivo original, sin recodificar ni editar.
 
 **Pasos:**
 
-1. Descarga el `.torrent` desde su página en el tracker. No lo añadas a Download
-   Station.
+1. Descarga el `.torrent` desde su página en el tracker. No lo añadas al gestor.
 2. Abre **Torrents → Volver a compartir** y elige ese archivo.
 3. Revisa el resultado. Si no lo encuentra o prefieres otro, pulsa **Elegir yo el
    archivo** y búscalo en el NAS; los del tamaño correcto salen marcados. También
    puedes indicar una carpeta. Hasta aquí no se ha cambiado nada.
-4. Elige **cómo vincularlo** y pulsa **Compartir**. Download Station verifica los archivos, lo que puede
+4. Elige **cómo vincularlo** y pulsa **Compartir**. El gestor verifica los archivos, lo que puede
    tardar varios minutos si son grandes, y empieza a compartir.
 
 **Formas de vincularlo:**
@@ -265,12 +267,12 @@ y el archivo original, sin recodificar ni editar.
 1. Se buscan archivos del mismo tamaño en las bibliotecas y en Descargas.
 2. Se compara su contenido con las huellas SHA-1 del `.torrent`, en unos 24
    puntos repartidos por cada archivo. Un archivo elegido a mano pasa el mismo
-   control. La verificación completa la hace después Download Station.
+   control. La verificación completa la hace después el gestor.
 3. Se vinculan en Descargas con el nombre y las carpetas del torrent. La
    biblioteca no cambia.
-4. El torrent se añade a Download Station con esa carpeta como destino.
+4. El torrent se añade al gestor con esa carpeta como destino.
 
-**Protección del ratio.** Algunas versiones de Download Station no reconocen los
+**Protección del ratio.** Algunas versiones del gestor no reconocen los
 archivos que ya existen y los descargan otra vez. La aplicación vigila el torrent
 cada 2 segundos y, si ocurre, lo pausa y avisa. No reinicies el contenedor
 mientras se verifica: la vigilancia no continúa tras un reinicio.
@@ -280,8 +282,8 @@ mientras se verifica: la vigilancia no continúa tras un reinicio.
 | «Es el mismo archivo» | El contenido coincide y se puede compartir |
 | «Es otra versión o se ha modificado» | Coincide el tamaño, pero no el contenido. Ocurre al cambiar etiquetas o pistas |
 | «No está en tus carpetas» | Ningún archivo tiene ese tamaño |
-| «Falta una parte» | Faltan más de 100 MB, por ejemplo un episodio. No se añade para no descargarlo. Los extras pequeños (`.nfo`, muestras) sí los baja Download Station |
-| «Ya está en Download Station» | Usa **Archivos → Sin vincular** o «Reanudar» en la lista |
+| «Falta una parte» | Faltan más de 100 MB, por ejemplo un episodio. No se añade para no descargarlo. Los extras pequeños (`.nfo`, muestras) sí los baja el gestor |
+| «Ya está en el gestor» | Usa **Archivos → Sin vincular** o «Reanudar» en la lista |
 | «No ha aceptado el .torrent» | Los enlaces ya están creados: añádelo a mano con el destino que se indica y vigila que no empiece a descargar |
 
 El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
@@ -305,7 +307,7 @@ pasa por la [papelera](#papelera).
   directo, enlace duro o copia. El contenido se comprueba con las huellas del
   `.torrent`; otra versión se rechaza.
 - **Elegir archivo** permite buscarlo a mano. Debe ocupar lo mismo.
-- **Quitar de Download Station** saca de la lista los que ya no se pueden
+- **Quitar del gestor** saca de la lista los que ya no se pueden
   compartir. **No borra ningún archivo completo**, ni de la biblioteca ni de
   Descargas. Solo se pierde lo bajado de los que no terminaron.
 
@@ -319,7 +321,7 @@ tracker:
 | No se encuentra | Sigue en el tracker | Para tenerlo, hay que volver a bajarlo |
 | No terminó de bajar | Borrado del tracker | Se pierde lo bajado |
 
-**Falta el torrent**: películas tuyas que no están en Download Station. Con el
+**Falta el torrent**: películas tuyas que no están en el gestor. Con el
 [tracker](#trackers) conectado, busca su `.torrent` por tamaño exacto y lo añade para
 compartir sin descargar nada.
 
@@ -328,13 +330,13 @@ episodio), pero no es el del torrent.
 
 | Situación | Qué usar |
 |---|---|
-| El torrent sigue en Download Station, pero no encuentra su archivo | **Archivos → Sin vincular → Vincular** |
-| Lo borraste de Download Station y alguien pide resiembra | **Torrents → Volver a compartir**, con el `.torrent` |
-| El archivo ya no está en el NAS | **Quitar de Download Station**, o descargarlo de nuevo |
+| El torrent sigue en el gestor, pero no encuentra su archivo | **Archivos → Sin vincular → Vincular** |
+| Lo borraste del gestor y alguien pide resiembra | **Torrents → Volver a compartir**, con el `.torrent` |
+| El archivo ya no está en el NAS | **Quitar del gestor**, o descargarlo de nuevo |
 
 ### Limpiar Descargas
 
-Muestra lo que ningún torrent de Download Station utiliza:
+Muestra lo que ningún torrent del gestor utiliza:
 
 | Grupo | Marcado al entrar |
 |---|---|
@@ -420,7 +422,7 @@ resolución real del archivo, para moverlas juntas. **Mejorar calidad** reúne l
 ### Dejar de compartir
 
 Torrents que puedes quitar sin que se note: han cumplido el tiempo mínimo del tracker,
-tienen ratio 1 o más y al menos 10 semillas. Se quitan de Download Station con sus
+tienen ratio 1 o más y al menos 10 semillas. Se quitan del gestor con sus
 accesos directos; la biblioteca no se toca.
 
 ### Lo que nadie ve
@@ -469,7 +471,7 @@ archivo de la biblioteca.
 Con un [tracker](#trackers), **Buscar su torrent** encuentra el de cada uno por el nombre del
 archivo. Sirve aunque la película haya cambiado de nombre o no se sepa dónde está: el
 `.torrent` dice su tamaño y sus huellas, y con eso se localiza en los discos. Si el torrent ya
-no está en Download Station, se añade.
+no está en el gestor, se añade.
 
 ### Borrar una descarga antigua
 
@@ -485,10 +487,10 @@ La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
 ### Tiempo mínimo del tracker
 
 Muchos trackers privados exigen compartir cada torrent un número de días. Indícalo en
-**Ajustes → Download Station** (7 por defecto; 0 lo desactiva). Hasta cumplirlo, la
+**Ajustes → Gestor de torrents** (7 por defecto; 0 lo desactiva). Hasta cumplirlo, la
 aplicación no te deja quitar el torrent ni ofrece limpiar lo reciente de Descargas.
 
-El tiempo es el que cuenta Download Station. No afecta a los torrents que el tracker
+El tiempo es el que cuenta el gestor. No afecta a los torrents que el tracker
 ya ha borrado.
 
 ### Aviso de espacio
@@ -503,7 +505,7 @@ En **Ajustes → Dónde quedan los enlaces** puedes elegir `Descargas/Compartien
 ordenado pasa a esa carpeta y en Descargas solo queda lo que baja. Está desactivado por
 defecto.
 
-Download Station no cambia de carpeta un torrent terminado, así que se quita y se añade
+El gestor no cambia de carpeta un torrent terminado, así que se quita y se añade
 otra vez con su mismo `.torrent`, y lo verifica entero. Va de uno en uno, también con
 los que ya tenías. Si uno no vuelve a compartir, se para y avisa.
 
@@ -525,7 +527,7 @@ preguntan a todos a la vez; si uno no contesta, valen los demás.
   se envía a su tracker. El enlace de descarga, que la lleva, ni se guarda ni se enseña.
 - Cada uno puede tener su **tiempo mínimo de seeding**. Se reconoce de cuál es cada torrent
   por el dominio al que anuncia; si no se reconoce, vale el general.
-- El mismo archivo no se comparte a la vez en dos trackers: si ya está en Download Station,
+- El mismo archivo no se comparte a la vez en dos trackers: si ya está en el gestor,
   no se añade otra vez.
 
 ### Sin semillas
@@ -561,7 +563,7 @@ Es opcional: la caja de búsqueda aparece en **Torrents** al configurar un
 | Un enlace de tu tracker | Esa ficha o esa página de versiones |
 
 Se puede filtrar por calidad, castellano y freeleech, y ordenar por semillas, fecha o
-tamaño. Indica lo que ya tienes y lo que ya está en Download Station. Al descargar va a la
+tamaño. Indica lo que ya tienes y lo que ya está en el gestor. Al descargar va a la
 carpeta de Descargas con más sitio, siempre que quepa, y al terminar se ordena solo.
 
 ### Elegir la película desde Telegram
@@ -573,7 +575,42 @@ chat configurado.
 Telegram no permite que dos programas escuchen al mismo bot. Crea uno solo para el
 organizador; si detecta que otro lo usa, los botones se apagan y te avisa.
 
-### Conexión con Download Station
+### Gestor de torrents
+
+En **Ajustes → Gestor de torrents** se elige uno. La app le pregunta qué está a medias y qué
+comparte, y con eso nunca corta un torrent.
+
+| Gestor | Dirección | Copia de los `.torrent` y «Compartiendo» |
+|---|---|---|
+| **qBittorrent** 4.1 o posterior | `http://IP:8080` | Desde la 4.5 |
+| **Transmission** | `http://IP:9091` | No |
+| **Deluge** | `http://IP:8112`, la de su web | No |
+| **rTorrent** | `/RPC2`, o con ruTorrent, `/plugins/httprpc/action.php` | No |
+| **BiglyBT** | `http://IP:9091`, con su complemento Web Remote | No |
+| **Synology Download Station** | `http://IP-DEL-NAS:5000` | Sí |
+
+Transmission, Deluge y rTorrent no dejan recuperar el `.torrent` de una tarea, y por eso no
+tienen esas dos funciones. Cada cambio en los conectores se prueba con qBittorrent,
+Transmission, Deluge y rTorrent reales. BiglyBT usa el mismo protocolo que Transmission, pero
+no se ha probado con el programa.
+
+**Carpetas.** Es habitual que el gestor, en su contenedor, llame `/downloads` a lo que aquí es
+`/volume2/Descargas`. Se averigua solo comparando sus torrents con lo que hay en el disco. Si no
+puede, escríbelo en **Más opciones**: `/downloads = /volume2/Descargas`.
+
+**Enlaces.** Los duros funcionan siempre. Un acceso directo solo sirve si el gestor también ve
+la biblioteca; si no, la app no lo crea y avisa. Lo más cómodo es montar en los dos la misma
+carpeta, la que contiene Descargas y la biblioteca:
+
+```yaml
+services:
+  organizador-medios:
+    volumes: ["/datos:/datos"]
+  qbittorrent:
+    volumes: ["/datos:/datos"]
+```
+
+#### Conexión con Download Station
 
 Usa la cuenta de DSM con la que añades los torrents: cada usuario ve solo los
 suyos. Admite verificación en dos pasos; el código se pide una única vez.
@@ -619,9 +656,9 @@ habituales de FileBot, pero no expresiones Groovy.
 |---|---|
 | «Sin permisos» | `user` no coincide con el propietario de las carpetas |
 | El enlace duro no es posible | Descargas y biblioteca están en carpetas compartidas, discos o montajes distintos |
-| Torrent finalizado que no comparte | **Archivos → Sin vincular** y **Torrents → Parados**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en Download Station |
-| Al volver a compartir queda en pausa | Download Station estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
-| Download Station no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
+| Torrent finalizado que no comparte | **Archivos → Sin vincular** y **Torrents → Parados**. Si no falta ningún archivo, revisa el límite de ratio o tiempo en el gestor |
+| Al volver a compartir queda en pausa | El gestor estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
+| El gestor no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
 | Plex no acepta el token | **Ajustes → Plex → Conectar** |
 

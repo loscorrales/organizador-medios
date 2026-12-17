@@ -114,6 +114,10 @@ class Planificador(threading.Thread):
         if ahora - self._vigilado >= VIGILAR_CADA and not self.motor.en_curso:
             self._vigilado = ahora
             usar = self.config.modulos()
+            try:
+                self.motor.aprender_rutas()
+            except ErrorFuente as e:
+                log.info("%s", e)
             mensajes = self.motor.torrents.vigilar() if usar["torrents"] else []
             for m in mensajes:
                 log.warning("%s", m)

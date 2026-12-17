@@ -385,7 +385,10 @@ class Deluge(Gestor):
             if intento == 1 and (error.get("code") in (1, 2) or "onnect" in str(error.get("message"))):
                 self._dentro = False
                 continue
-            raise ErrorFuente(f"Deluge respondió: {str(error.get('message')).splitlines()[0][:160]}")
+            dice = str(error.get("message") or "")
+            if "already in session" in dice:
+                raise ErrorFuente("Deluge ya tiene ese torrent.")
+            raise ErrorFuente(f"Deluge respondió: {re.sub(r'^.*Error.>: ', '', dice.splitlines()[0] if dice else '')[:160]}")
         return None
 
     def _entrar(self) -> None:

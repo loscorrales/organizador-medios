@@ -435,9 +435,10 @@ class Vigilante:
     def _destino_ds(self, carpeta: str) -> str | None:
         """«/volume2/Datos/Descargas» → «Datos/Descargas», como lo escribe Download Station."""
         from .motor import raices_permitidas
-        if self.motor.gestor().absoluto:
-            return carpeta
         raices = raices_permitidas()
+        g = self.motor.gestor()
+        if g.absoluto:                        # sin nada que lo confirme no se adivina: descargaría en otro sitio
+            return carpeta if g.rutas or any(self.carpeta_local(t.carpeta, raices) for t in g.torrents()) else None
         if os.path.basename(carpeta) == COMPARTIENDO and (encima := self._destino_ds(os.path.dirname(carpeta))):
             return f"{encima}/{COMPARTIENDO}"       # la carpeta es nueva: se sabe por la de Descargas
         for t in self.motor.gestor().torrents():
@@ -502,7 +503,7 @@ class Vigilante:
             raise operaciones.ErrorOperacion(motivo)
         destino = self._destino_ds(carpeta)
         if not destino:
-            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station.")
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station. Escríbelo en Ajustes → Gestor de torrents → Más opciones.")
 
         def trabajo() -> dict:
             for i, archivo in rutas.items():
