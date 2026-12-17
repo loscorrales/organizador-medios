@@ -393,3 +393,5 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .hallado-t img { width: 46px; border-radius: 6px; flex: none; align-self: flex-start; }
 .hallado-t b { overflow-wrap: anywhere; }
 .filtros-t select { width: auto; max-width: 100%; }
+label.ajuste { cursor: pointer; }
+.nav[hidden] { display: none; }

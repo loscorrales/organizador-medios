@@ -119,6 +119,22 @@ se reconstruyen con los parches del sistema base mientras son la versión actual
 
 Si usas Watchtower, una etiqueta fija evita que cambie de versión por su cuenta.
 
+### Interruptores generales
+
+Arriba en **Ajustes**. Lo apagado no trabaja solo y desaparece de los menús; sus ajustes se
+conservan.
+
+| Interruptor | De serie | Qué incluye |
+|---|---|---|
+| **Ordenar descargas** | Sí | Las tareas programadas. Apagado, solo se ejecutan a mano |
+| **Torrents** | Sí | Estado en Download Station, avisos, arreglos automáticos y copia de los `.torrent` |
+| **Biblioteca** | No | Repetidas, versiones, nombres, 4K, series, sagas, idioma, dañados y reglas nocturnas |
+| **Discos** | Sí | Avisos de espacio, pausar lo que no cabe, elegir disco y repartir |
+| **Trackers** | No | Búsqueda, descarga y resiembra con trackers UNIT3D |
+
+Apagar **Torrents** no quita la protección: con Download Station conectado, nunca se toca un
+torrent a medias ni se deja sin archivo a uno que comparte.
+
 ### Copias de seguridad
 
 En **Ajustes → Copias de seguridad**. Se guarda una por semana en `/config/copias`
@@ -268,10 +284,9 @@ El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
 ## Archivos
 
-De entrada muestra lo básico: los torrents (sin vincular, enlaces y dejar de compartir),
-limpiar Descargas y la papelera. Con **Modo avanzado** aparece el resto: liberar espacio,
-ordenar la biblioteca y completarla. Se recuerda en todos tus dispositivos. Nada se borra sin confirmarlo y lo que se quita pasa por la
-[papelera](#papelera).
+Enseña lo que tengas encendido en los [interruptores generales](#interruptores-generales).
+Limpiar Descargas y la papelera están siempre. Nada se borra sin confirmarlo y lo que se quita
+pasa por la [papelera](#papelera).
 
 <img src="docs/archivos.png" alt="Archivos" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
 
@@ -490,8 +505,16 @@ los que ya tenías. Si uno no vuelve a compartir, se para y avisa.
 
 ### Trackers
 
-Opcional, en **Ajustes → Trackers**. Añade los que quieras, siempre que usen UNIT3D, con su
-dirección y su clave de API. Comprueba antes que sus normas permiten usarla. Las búsquedas
+Opcional. Se enciende en **Ajustes → Trackers**. Mientras está apagado, no se consulta
+nada y todo lo relacionado desaparece de los menús. Al apagarlo se conservan los trackers y
+sus tiempos mínimos, que siguen protegiendo tus torrents.
+
+> **Lee antes las normas de cada tracker.** Incumplirlas puede costarte la cuenta. Mira si
+> permiten usar la API y programas como este, cuánto hay que compartir, si puedes volver a
+> compartir archivos que ya tenías y si exigen una sola IP.
+
+Añade los que quieras, siempre que usen UNIT3D, con su
+dirección y su clave de API. Las búsquedas
 preguntan a todos a la vez; si uno no contesta, valen los demás.
 
 - Las consultas salen desde la IP del NAS, una cada dos segundos por tracker. Cada clave solo

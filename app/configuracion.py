@@ -33,13 +33,18 @@ AJUSTES_INICIALES = {
     "telegram_botones": False,   # elegir desde Telegram lo que no se identifica; necesita un bot solo para esto
     "avisar_version": True,
     "pausar_sin_sitio": True,    # pausa las últimas descargas si no van a caber en su disco
-    "archivos_avanzado": False,  # en Archivos, además de lo de los torrents, repetidas, versiones, series…
     "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento
     "criterio_versiones": {"quedan": "una", "prefiero": "2160p", "tamano": "grande", "idioma": True, "torrents": False},
     "enlaces_en": "descargas",   # «descargas» o «compartiendo»: dónde se queda lo ya ordenado
     "aviso_semanal": True,       # resumen por Telegram los lunes
     "regla_analizar": False,     # analizar las películas nuevas cada noche
     "regla_4k": False,           # llevar cada noche las 4K a su carpeta del mismo disco
+    # Interruptores generales. Lo apagado ni trabaja solo ni sale en los menús.
+    "usar_ordenar": True,        # las tareas programadas
+    "usar_torrents": True,       # vigilar y arreglar lo de Download Station; protegerlo se hace siempre
+    "archivos_avanzado": False,  # repetidas, versiones, nombres, series…
+    "usar_discos": True,         # espacio libre, pausar lo que no cabe, repartir
+    "usar_trackers": False,
     "trackers": [],              # [{id, nombre, url, token, dias}]: los que quieras, con UNIT3D
     "espacio_minimo": 5,         # avisar si a un disco le queda menos de este tanto por ciento; 0 = no avisar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
@@ -79,6 +84,7 @@ AJUSTES_INICIALES = {
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
             "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo")
+MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers"}
 EXTRAS = ("4k", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música"}
@@ -147,6 +153,8 @@ class Configuracion:
         url, token = guardado.pop("tracker_url", ""), guardado.pop("tracker_token", "")      # hasta la 2.16 solo había uno
         if url and not guardado.get("trackers"):
             guardado["trackers"] = [{"id": "t1", "nombre": urllib.parse.urlsplit(url).hostname or url, "url": url, "token": token, "dias": None}]
+        if guardado.get("trackers") and "usar_trackers" not in guardado:      # quien ya lo usaba lo sigue usando
+            guardado["usar_trackers"] = True
         if "extras" not in guardado:  # hasta la 2.1 se enseñaba todo: se queda a la vista lo que se usa
             usa = lambda *campos: any(t.get(c) for t in guardado.get("tareas", []) for c in campos)  # noqa: E731
             otras = any(guardado.get(c) for c in ("tvdb_clave", "omdb_clave", "anidb_cliente", "probar_otras_fuentes")) \
@@ -190,6 +198,9 @@ class Configuracion:
                 if clave in AJUSTES_INICIALES and clave not in ("tareas", "contrasena"):
                     self._datos[clave] = valor
             self._guardar()
+
+    def modulos(self) -> dict[str, bool]:
+        return {n: bool(self.get(c)) for n, c in MODULOS.items()}
 
     def exportar(self) -> dict:
         """Todo, claves incluidas, menos la contraseña de la web."""

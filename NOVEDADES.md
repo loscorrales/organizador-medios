@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.18.0
+
+- Cinco interruptores generales en Ajustes: ordenar, torrents, biblioteca, discos y trackers. Lo apagado no trabaja ni sale en los menús
+- Los trackers vienen apagados y, al encenderlos, se avisa de leer sus normas
+- El modo avanzado de Archivos es ahora el interruptor «Biblioteca»
+
 ## 2.17.0
 
 - Varios trackers UNIT3D a la vez, cada uno con su tiempo mínimo de seeding

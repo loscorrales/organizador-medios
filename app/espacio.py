@@ -105,7 +105,7 @@ class Espacio:
         ds = self.motor.download_station()
         if not ds.configurado:
             return []
-        if not self.motor.config.get("pausar_sin_sitio", True):
+        if not self.motor.config.get("pausar_sin_sitio", True) or not self.motor.config.get("usar_discos", True):
             if self.pausadas:                             # se ha desactivado: se devuelve todo a como estaba
                 ds.reanudar(self.pausadas)
                 self.pausadas = []
@@ -162,6 +162,8 @@ class Espacio:
     def revisar(self) -> list[str]:
         """Avisos nuevos: uno por disco, y otro si empeora. Se olvida cuando se recupera con holgura."""
         mensajes, minimo = [], int(self.motor.config.get("espacio_minimo", 5) or 0)
+        if not self.motor.config.get("usar_discos", True):
+            return []
         for d in self.discos():
             clave, antes = d["rutas"][0], self._avisado.get(d["rutas"][0], "")
             if d["estado"] and d["estado"] != antes and antes != "no_cabe":
