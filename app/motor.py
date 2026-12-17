@@ -135,7 +135,7 @@ class Motor:
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
 
     def tracker(self) -> Trackers:
-        lista = self.config.get("trackers", [])
+        lista = self.config.get("trackers", []) if self.config.get("usar_trackers") else []
         guardado = self._servicios.get("trackers")
         if not guardado or guardado[0] != lista:
             guardado = (lista, Trackers([(t["id"], t["nombre"], Tracker(t["url"], t["token"])) for t in lista]))
@@ -193,6 +193,9 @@ class Motor:
             return tarea["destino_peliculas_4k"]
         return tarea.get("destino_peliculas") or ""
 
+    def _elige_disco(self, tarea: dict) -> bool:
+        return bool(tarea.get("elegir_disco") and self.config.get("usar_discos", True))
+
     def _mejor_disco(self, tarea: dict, base: str, ruta_en, tamano: int) -> str:
         """Entre las carpetas de películas que ya usas, la del disco con más sitio. Si ya está en alguna, esa."""
         cuando, carpetas, discos, reservado = self._discos
@@ -220,7 +223,7 @@ class Motor:
     def _bases(self, tarea: dict) -> list[str]:
         """Carpetas en las que esta tarea puede dejar archivos."""
         bases = [tarea[c] for c in DESTINOS if tarea.get(c)]
-        return bases + ([c["ruta"] for c in self.mover.carpetas()] if tarea.get("elegir_disco") else [])
+        return bases + ([c["ruta"] for c in self.mover.carpetas()] if self._elige_disco(tarea) else [])
 
     # ---- escaneo ---------------------------------------------------------
     def archivos_candidatos(self, tarea: dict) -> tuple[list[tuple[str, int]], list[dict]]:
@@ -315,7 +318,7 @@ class Motor:
             item["titulo_episodio"] = episodio.get("titulo")
             datos = self._datos_nombre(ruta, info, titulo, anio, coincidencia, fuente, detalle, episodio)
             partes, ext = formato.aplicar(datos), os.path.splitext(nombre)[1]
-            if info.tipo == "pelicula" and tarea.get("elegir_disco"):
+            if info.tipo == "pelicula" and self._elige_disco(tarea):
                 base = self._mejor_disco(tarea, base, lambda b: nombres.ruta(b, partes, ext), tamano)
             item["destino"] = nombres.ruta(base, partes, ext)
         except formatos.ErrorFormato as e:

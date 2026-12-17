@@ -270,3 +270,43 @@ def test_modo_avanzado(cliente):  # noqa: F811
     assert web("GET", "/api/archivos")[1]["avanzado"] is True and web("GET", "/api/ajustes")[1]["pausar_sin_sitio"] is True
     web("PUT", "/api/ajustes", {"tmdb_clave": "x"})
     assert web("GET", "/api/archivos")[1]["avanzado"] is True and any("naliza" in x["texto"] for x in web("GET", "/api/pendiente")[1]["pendiente"])
+
+
+# ---- interruptores generales -------------------------------------------------
+def test_interruptores(entorno, monkeypatch):  # noqa: F811
+    from app.planificador import Planificador
+    base, descargas, motor, tarea = entorno
+    motor.config.guardar_tarea({**tarea, "activa": True, "programacion": {"tipo": "intervalo", "cada": 1, "unidad": "minutos"}})
+    assert motor.config.modulos() == {"ordenar": True, "torrents": True, "archivos": False, "discos": True, "trackers": False}
+    hecho = []
+    for quien, que in ((motor.torrents, "vigilar"), (motor.compartiendo, "avanzar"), (motor.respaldo, "revisar"), (motor.peliculas, "reglas")):
+        monkeypatch.setattr(quien, que, lambda *a, q=que: hecho.append(q) or [])
+    monkeypatch.setattr(motor, "ejecutar", lambda t, d: hecho.append("ordenar") or {"hechos": 0, "errores": 0})
+
+    def pasa(**ajustes):
+        motor.config.actualizar(ajustes)
+        hecho.clear()
+        p = Planificador(motor.config, motor.historial, motor)
+        p.revisar(2e9)
+        p.mantener(2e9)
+        return set(hecho)
+    assert pasa() == {"ordenar", "vigilar", "avanzar", "revisar"}
+    assert pasa(usar_torrents=False) == {"ordenar"} and pasa(usar_ordenar=False) == set() and pasa(archivos_avanzado=True) == {"reglas"}
+
+
+def test_sin_torrents_se_siguen_protegiendo(ds):  # noqa: F811
+    base, descargas, motor, tarea, nas, destino = ds
+    motor.config.actualizar({"usar_torrents": False, "usar_discos": False, "archivos_avanzado": False})
+    f = crear(descargas / "Dune.Part.Two.2024.mkv")
+    nas.tareas = [tarea_ds("1", "downloading", destino, (f.name, 5), bajado=.5)]
+    assert motor.vista_previa(tarea)["items"] == []
+    nas.tareas = [tarea_ds("1", "seeding", destino, (f.name, 5))]
+    assert motor.ejecutar(tarea)["hechos"] == 1 and f.exists()
+
+
+def test_apagar_discos_reanuda_lo_pausado(lleno):
+    base, descargas, motor, nas, hechas, disco, t = lleno
+    nas.tareas = [t("a", 60, 1), t("c", 50, 3)]
+    assert motor.espacio.frenar() and hechas == [("pausa", "c")]
+    motor.config.actualizar({"usar_discos": False})
+    assert motor.espacio.frenar() == [] and hechas[-1] == ("sigue", "c") and motor.espacio.revisar() == []

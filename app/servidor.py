@@ -70,7 +70,7 @@ class App:
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
         self._reserva = threading.Lock()
-        self._pendiente: tuple = (-1e9, [], None, False)
+        self._pendiente: tuple = (-1e9, [], None, {})
 
     # ---------------------------------------------------------------- tareas
     def _tarea(self, id_: str) -> dict:
@@ -100,7 +100,7 @@ class App:
         threading.Thread(target=trabajo, daemon=True).start()
 
     def resumen(self) -> dict:
-        ahora = time.time()
+        ahora, usar = time.time(), self.config.modulos()
         tareas = []
         for t in self.config.tareas():
             ultima = self.historial.ultima_ejecucion(t["id"])
@@ -109,10 +109,10 @@ class App:
                            "proxima": prox, "ultima": ultima, "resultado": self.resultados.get(t["id"])})
         return {"tareas": tareas, "en_curso": self.motor.en_curso, "raices": raices_permitidas(),
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
-                "torrents": self.motor.torrents.estado if self.motor.download_station().configurado else None,
+                "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.download_station().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
                 "nueva": self.motor.version.nueva, "tracker": self.motor.tracker().configurado,
-                "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"]]}
+                "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
 
     @staticmethod
     def _con_espacio(lista: list[dict]) -> list[dict]:
@@ -294,7 +294,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -506,14 +506,14 @@ class App:
     def pendiente(self, ctx, cuerpo, q):
         """Lo que más merece la pena mirar hoy, como mucho cuatro cosas."""
         cuando, lista, trabajo, modo = self._pendiente
-        if time.monotonic() - cuando < 120 and trabajo is self.motor.repetidos.resultado and modo == self.config.get("archivos_avanzado"):     # al acabar cualquier trabajo se recalcula
+        if time.monotonic() - cuando < 120 and trabajo is self.motor.repetidos.resultado and modo == self.config.modulos():     # al acabar cualquier trabajo se recalcula
             return {"pendiente": lista}
         m, a = self.motor, self.archivos_resumen(ctx, cuerpo, q)
-        gb, salida = avisos.tamano, []
+        gb, salida, usar = avisos.tamano, [], self.config.modulos()
         poner = lambda si, texto, ir: salida.append({"texto": texto, "ir": ir}) if si else None  # noqa: E731
-        poner(m.compartiendo.error, "Compartiendo está parado: un torrent no volvió a compartir", "ajuste:enlaces")
+        poner(usar["torrents"] and m.compartiendo.error, "Compartiendo está parado: un torrent no volvió a compartir", "ajuste:enlaces")
         poner(m.espacio.pausadas, f"{len(m.espacio.pausadas)} descarga{'' if len(m.espacio.pausadas) == 1 else 's'} en pausa porque no caben", "limpiar")
-        poner(a["danados"], f"Revisa {a['danados']} archivo{'' if a['danados'] == 1 else 's'} dañado{'' if a['danados'] == 1 else 's'}", "danados")
+        poner(usar["archivos"] and a["danados"], f"Revisa {a['danados']} archivo{'' if a['danados'] == 1 else 's'} dañado{'' if a['danados'] == 1 else 's'}", "danados")
         poner(a["llenos"] and a["papelera"] > 10 ** 9, f"Vacía la papelera: {gb(a['papelera'])}", "papelera")
         if not a["avanzado"]:
             pass                                          # en modo básico no se proponen los apartados que no se ven
@@ -526,7 +526,7 @@ class App:
                 poner(bytes_ > 5 * 10 ** 9, f"{nombre}: {gb(bytes_)} que puedes liberar", ir)
             poner(propuestas, f"Corrige {propuestas} nombre{'' if propuestas == 1 else 's'}", "nombres")
             poner(a["cuatrok"], f"{a['cuatrok']} películas fuera de la carpeta que les toca", "cuatrok")
-        self._pendiente = (time.monotonic(), salida[:4], m.repetidos.resultado, a["avanzado"])
+        self._pendiente = (time.monotonic(), salida[:4], m.repetidos.resultado, usar)
         return {"pendiente": salida[:4]}
 
     def simular(self, ctx, cuerpo, q, que):

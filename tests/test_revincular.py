@@ -56,6 +56,7 @@ def test_se_conserva_el_tracker_de_antes(tmp_path):
     (tmp_path / nombre).write_text(json.dumps({"tracker_url": "https://t.example", "tracker_token": "CLAVE"}))
     c = Configuracion(str(tmp_path))
     assert [(t["url"], t["token"], t["nombre"]) for t in c.get("trackers")] == [("https://t.example", "CLAVE", "t.example")]
+    assert c.get("usar_trackers") is True and Configuracion(str(tmp_path / "nueva")).get("usar_trackers") is False
     assert "CLAVE" not in json.dumps(c.publicos()) and c.publicos()["trackers"][0]["token_puesta"] is True
     t = Trackers([("t1", "x", Tracker("t.example", "S", descargar=TrackerFalso(del_tracker("10", "Dune", 2, ("d.mkv", 5)))))])
     t.lista[0][2]._archivo = lambda e: b"bien"
@@ -183,6 +184,9 @@ def test_web_de_trackers(cliente, monkeypatch):  # noqa: F811
     n = len(usados)
     assert web("POST", "/api/trackers", {"id": id_, "url": "https://otro.example"})[0] == 400 and len(usados) == n        # la clave no viaja a otra web
     web("PUT", "/api/ajustes", {"trackers": []})
+    assert web("GET", "/api/resumen")[1]["tracker"] is False and web("POST", "/api/enlaces/detectar", {})[0] == 409     # apagado: no se consulta nada
+    assert web("GET", "/api/torrents/buscar?texto=dune")[0] == 409
+    web("PUT", "/api/ajustes", {"usar_trackers": True})
     assert len(web("GET", "/api/ajustes")[1]["trackers"]) == 2 and web("GET", "/api/resumen")[1]["tracker"] is True
     assert web("DELETE", f"/api/trackers/{id_}", {})[0] == 200 and len(web("GET", "/api/ajustes")[1]["trackers"]) == 1
     assert web("GET", "/api/enlaces")[1] == {"problemas": [], "tracker": True} and web("GET", "/api/semillas")[1]["torrents"] == []
