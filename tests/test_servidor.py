@@ -55,7 +55,7 @@ def cliente(tmp_path, monkeypatch):
 
 def test_flujo_completo(cliente):
     c, base = cliente
-    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.21.1"}
+    assert c("GET", "/api/estado")[1] == {"configurada": False, "sesion": False, "version": "2.22.0"}
     assert c("GET", "/api/resumen")[0] == 401
     assert c("POST", "/api/primera-vez", {"contrasena": "123"})[0] == 400
     assert c("POST", "/api/primera-vez", {"contrasena": "secreta1"})[0] == 200
@@ -137,4 +137,4 @@ def test_endurecimiento(cliente):
     assert crudo("GET", "/estaticos/..%2f..%2fconfiguracion.py")[0] == 404
     assert c("POST", "/api/primera-vez", {"contrasena": "de-prueba"})[0] == 200
     assert c("POST", "/api/primera-vez", {"contrasena": "otra-mas-larga"})[0] == 403
-    assert c("GET", "/api/torrents")[1] == {"configurado": False}
+    assert c("GET", "/api/torrents")[1]["configurado"] is False

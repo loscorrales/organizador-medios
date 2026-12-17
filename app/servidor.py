@@ -21,6 +21,7 @@ from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
 from .gestores import GESTORES, deducir_rutas
 from .historial import Historial
+from .instantanea import Instantanea
 from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
 from .musica import AcoustID
 from .plex import Plex, limpiar_token, limpiar_url, nuevo_cliente
@@ -85,7 +86,13 @@ class App:
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
         self._reserva = threading.Lock()
-        self._pendiente: tuple = (-1e9, [], None, {})
+        # Las pantallas lentas enseñan lo último que se sabe. Cualquier orden tuya las borra.
+        self.vistas = {"torrents": Instantanea(lambda: self.motor.torrents.lista(), 15), "archivos": Instantanea(self._numeros_archivos, 60),
+                       "pendiente": Instantanea(self._calcular_pendiente, 120), "limpieza": Instantanea(self._calcular_limpieza, 300)}
+
+    def olvidar_vistas(self) -> None:
+        for v in self.vistas.values():
+            v.olvidar()
 
     # ---------------------------------------------------------------- tareas
     def _tarea(self, id_: str) -> dict:
@@ -126,7 +133,7 @@ class App:
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.gestor().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
-                "nueva": self.motor.version.nueva, "tracker": self.motor.tracker().configurado,
+                "nueva": self.motor.version.nueva, "avanzada": bool(self.config.get("vista_avanzada")), "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
 
     @staticmethod
@@ -138,7 +145,7 @@ class App:
         return lista
 
     def _avisos_configuracion(self) -> list[str]:
-        avisos_ = self.motor.avisos_fuentes()
+        avisos_ = self.motor.avisos_fuentes() + (self.motor.torrents.avisos_gestor if self.config.modulos()["torrents"] else [])
         if not self.config.tareas():
             avisos_.append("Aún no hay tareas. Crea una para decir de dónde a dónde se ordenan los archivos.")
         return avisos_
@@ -313,7 +320,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -430,7 +437,10 @@ class App:
 
     def torrents(self, ctx, cuerpo, q):
         try:
-            return self.motor.torrents.lista(buscar=q.get("buscar") == "1")
+            if q.get("buscar") == "1":
+                self.vistas["torrents"].olvidar()
+                return self.motor.torrents.lista(buscar=True)
+            return self.vistas["torrents"].dar(self._trabajo())
         except ErrorFuente as e:
             raise ErrorHTTP(400, str(e)) from e
 
@@ -443,15 +453,27 @@ class App:
         except ErrorFuente as e:
             raise ErrorHTTP(400, str(e)) from e
 
+    def _trabajo(self):
+        """Cambia al acabar cualquier trabajo largo o al tocar los interruptores: lo guardado deja de valer."""
+        r = self.motor.repetidos
+        return (id(r.resultado), r.fase, tuple(self.config.modulos().values()))
+
     def limpieza(self, ctx, cuerpo, q):
+        """Recorre todos los discos: la primera vez se contesta enseguida y la web vuelve a preguntar."""
+        v = self.vistas["limpieza"]
         try:
-            sobran = [{k: v for k, v in r.items() if k != "pares"} for r in self.motor.limpieza.revisar()]
-            return {"sobran": sobran, "recientes": self.motor.limpieza.recientes, "dias": self.config.get("ds_dias_minimos", 7),
-                    "discos": self.motor.espacio.discos(), "vacias": [os.path.relpath(r, os.path.dirname(next(
-                        o for o in self.motor.limpieza._origenes() if r.startswith(o + os.sep)))) for r in self.motor.limpieza.vacias()],
-                    "ocultables": len(self.motor.ocultas.pendientes())}
+            self.motor.limpieza._usados()             # sin gestor o sin torrents se dice ya, sin recorrer nada
+            return v.dar(self._trabajo(), esperar=False) or {"calculando": True}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
             raise ErrorHTTP(400, str(e)) from e
+
+    def _calcular_limpieza(self) -> dict:
+        lim = self.motor.limpieza
+        origenes = lim._origenes()
+        sobran = [{k: v for k, v in r.items() if k != "pares"} for r in lim.revisar()]
+        vacias = [os.path.relpath(r, os.path.dirname(next(o for o in origenes if r.startswith(o + os.sep)))) for r in lim.vacias()]
+        return {"sobran": sobran, "recientes": lim.recientes, "dias": self.config.get("ds_dias_minimos", 7),
+                "discos": self.motor.espacio.discos(), "vacias": vacias, "ocultables": len(self.motor.ocultas.pendientes())}
 
     def limpieza_ocultar(self, ctx, cuerpo, q):
         """Lo deja activado: las próximas se ocultan solas. Con `probar`, solo una y sin activarlo."""
@@ -531,6 +553,9 @@ class App:
             raise ErrorHTTP(409, str(e)) from e
 
     def archivos_resumen(self, ctx, cuerpo, q):
+        return {**self.vistas["archivos"].dar(self._trabajo()), "fase": self.motor.repetidos.fase, "sin_archivo": (self.motor.torrents.estado or {}).get("sin_archivo")}
+
+    def _numeros_archivos(self) -> dict:
         """Los números de la portada de Archivos, con lo que ya se sabe: no recorre los discos."""
         m, e = self.motor, self.motor.peliculas.estado()
         papelera = m.papelera.lista()
@@ -539,15 +564,15 @@ class App:
                 "versiones": sum(c["tamano"] for v in e["versiones"] for c in v["copias"][1:]), "nombres": sum(not n["no_se"] for n in e["nombres"]),
                 "cuatrok": len(e["cuatrok"]), "mejorar": len(e["mejorar"]), "sagas": len(m.coleccion.sagas_incompletas()) if m.coleccion.sagas else None,
                 "danados": len(m.coleccion.danados) if m.coleccion.revisados else None, "idioma": len(m.coleccion.sin_idioma()["sin"]) if e["hecho"] else None,
-                "olvidadas": sum(o["tamano"] for o in m.coleccion.olvidadas_ahora() or []), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
+                "propuestas": sum(bool(n["propuesta"]) and not n["no_se"] for n in e["nombres"]), "olvidadas": sum(o["tamano"] for o in m.coleccion.olvidadas_ahora() or []), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
                 "papelera_dias": m.papelera.dias, "llenos": sum(d["libre"] * 100 < d["total"] * 10 for d in m.espacio.ultimo)}
 
     def pendiente(self, ctx, cuerpo, q):
         """Lo que más merece la pena mirar hoy, como mucho cuatro cosas."""
-        cuando, lista, trabajo, modo = self._pendiente
-        if time.monotonic() - cuando < 120 and trabajo is self.motor.repetidos.resultado and modo == self.config.modulos():     # al acabar cualquier trabajo se recalcula
-            return {"pendiente": lista}
-        m, a = self.motor, self.archivos_resumen(ctx, cuerpo, q)
+        return self.vistas["pendiente"].dar(self._trabajo())
+
+    def _calcular_pendiente(self) -> dict:
+        m, a = self.motor, self.archivos_resumen(None, {}, {})
         gb, salida, usar = avisos.tamano, [], self.config.modulos()
         poner = lambda si, texto, ir: salida.append({"texto": texto, "ir": ir}) if si else None  # noqa: E731
         poner(usar["torrents"] and m.compartiendo.error, "Compartiendo está parado: un torrent no volvió a compartir", "ajuste:enlaces")
@@ -559,13 +584,12 @@ class App:
         elif not a["hecho"]:
             poner(m.tmdb().configurado and not a["fase"], "Analiza tus películas para ver qué mejorar", "versiones")
         else:
-            propuestas = sum(bool(n["propuesta"]) and not n["no_se"] for n in m.peliculas.estado()["nombres"])
+            propuestas = a["propuestas"]
             grandes = sorted(((a["versiones"], "Versiones", "versiones"), (a["repetidas"] or 0, "Repetidas", "repetidas"), (a["olvidadas"], "Lo que nadie ve", "olvidadas")), reverse=True)
             for bytes_, nombre, ir in grandes:
                 poner(bytes_ > 5 * 10 ** 9, f"{nombre}: {gb(bytes_)} que puedes liberar", ir)
             poner(propuestas, f"Corrige {propuestas} nombre{'' if propuestas == 1 else 's'}", "nombres")
             poner(a["cuatrok"], f"{a['cuatrok']} películas fuera de la carpeta que les toca", "cuatrok")
-        self._pendiente = (time.monotonic(), salida[:4], m.repetidos.resultado, usar)
         return {"pendiente": salida[:4]}
 
     def simular(self, ctx, cuerpo, q, que):
@@ -1096,7 +1120,7 @@ def crear_manejador(app: App):
                                 or len(self.headers.get_all("Content-Length") or []) > 1:
                             raise ErrorHTTP(400, "Petición no válida.")
                         longitud = int(largo)
-                        if longitud > 5 * 1024 * 1024:
+                        if longitud > 17 * 1024 * 1024 or longitud > 5 * 1024 * 1024 and not ctx["sesion_valida"]:
                             raise ErrorHTTP(413, "Petición demasiado grande.")
                         crudo = self.rfile.read(longitud) if longitud else b"{}"
                         leido = True
@@ -1106,7 +1130,11 @@ def crear_manejador(app: App):
                             raise ErrorHTTP(400, "JSON no válido.") from e
                         if not isinstance(cuerpo, dict):
                             raise ErrorHTTP(400, "JSON no válido.")
-                    respuesta = funcion(ctx, cuerpo, q, *m.groups())
+                    try:
+                        respuesta = funcion(ctx, cuerpo, q, *m.groups())
+                    finally:
+                        if self.command != "GET":
+                            app.olvidar_vistas()
                     extra = {}
                     if ctx.get("nueva_sesion"):
                         extra["Set-Cookie"] = (f"sesion={ctx['nueva_sesion']}; Path=/; HttpOnly; SameSite=Strict; "

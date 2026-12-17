@@ -12,6 +12,7 @@ from .red import ErrorFuente
 
 log = logging.getLogger("planificador")
 VIGILAR_CADA = 600
+VISTAZO_CADA = 60
 TRAS_MOVER = 120
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
@@ -82,7 +83,7 @@ class Planificador(threading.Thread):
         self.paso = paso
         self._parar = threading.Event()
         self.latido = time.time()
-        self._vigilado = self._limpiado = self._copiado = 0.0
+        self._vigilado = self._limpiado = self._copiado = self._ojeado = self._revisado = 0.0
 
     def parar(self) -> None:
         self._parar.set()
@@ -114,6 +115,15 @@ class Planificador(threading.Thread):
         self.motor.novedades.revisar_plex(ahora)
         # Dos minutos después de mover algo se mira que siga compartiéndose, sin esperar a la vuelta siguiente.
         recien = 0 < self.motor.movido <= ahora - TRAS_MOVER
+        if ahora - self._ojeado >= VISTAZO_CADA and not self.motor.en_curso and self.config.modulos()["torrents"]:
+            self._ojeado = ahora
+            try:
+                recien = self.motor.torrents.vistazo() or recien
+                if ahora - self._revisado >= 3600:
+                    self._revisado = ahora
+                    self.motor.torrents.revisar_gestor()
+            except ErrorFuente as e:
+                log.info("%s", e)
         if (recien or ahora - self._vigilado >= VIGILAR_CADA) and not self.motor.en_curso:
             self._vigilado = ahora
             if recien:

@@ -45,6 +45,8 @@ class Vigilante:
         self._titulos: tuple[float, dict[tuple, str]] = (-1, {})
         self._arreglados: set[str] = set()
         self._recargas: dict[str, int] = {}
+        self._vistos: dict[str, str] | None = None  # estado de cada uno en el último vistazo
+        self.avisos_gestor: list[str] = []
         self._sin_arreglo: set[str] = set()         # borrados cuyo archivo no es seguro: lo decide una persona
         self._terminados: set[str] = set()          # «finalizados» que ya se han reanudado una vez
         self._trackers: dict[str, str] = {}
@@ -114,7 +116,7 @@ class Vigilante:
             for raiz, dirs, archivos in os.walk(base):
                 dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
                 for nombre in archivos:
-                    if not todo and os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | EXT_SUBTITULOS:
+                    if not todo and os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | EXT_SUBTITULOS | {".iso"}:
                         continue
                     ruta = os.path.join(raiz, nombre)
                     try:
@@ -288,6 +290,8 @@ class Vigilante:
 
     def _contenido(self, id_: str, ruta: str, archivo: str) -> bool | None:
         """¿`archivo` es el que el torrent espera en `ruta`? Con las huellas de su .torrent; None si no se puede saber."""
+        if self.motor.historial.intacto(ruta, archivo, os.path.getsize(archivo)):
+            return True
         if id_ not in self._fichas:
             if len(self._fichas) > 300:
                 self._fichas.clear()
@@ -839,6 +843,33 @@ class Vigilante:
                 log.warning("%s", e)
         return mensajes
 
+    def vistazo(self) -> bool:
+        """Cada minuto, en Download Station: ¿alguno acaba de terminar o se ha parado? Entonces toca revisarlo ya."""
+        ds = self.motor.gestor()
+        if ds.absoluto or not ds.configurado or self._vistos is None:
+            return False
+        ahora = ds.estados()
+        nuevos = {i for i, e in ahora.items() if e in ("finished", "error") and self._vistos.get(i) != e}
+        self._vistos = ahora
+        return bool(nuevos)
+
+    def revisar_gestor(self) -> list[str]:
+        """Ajustes de Download Station que hacen que los torrents dejen de compartirse."""
+        ds = self.motor.gestor()
+        a = ds.ajustes_bt() if not ds.absoluto and ds.configurado else {}
+        self.avisos_gestor, donde = [], "En Download Station → Configuración → BT"
+        cada, ratio, tope = a.get("seeding_interval"), a.get("seeding_ratio"), a.get("max_upload_rate")
+        if isinstance(cada, int) and cada != -1:
+            if not cada and not ratio:
+                self.avisos_gestor.append(f"Download Station deja de compartir en cuanto termina la descarga. {donde}, pon «Tiempo de propagación» en «Para siempre».")
+            elif cada < int(self.motor.config.get("ds_dias_minimos", 7) or 0) * 1440:
+                self.avisos_gestor.append(f"Download Station puede dejar de compartir antes de lo que pide tu tracker. {donde}, pon «Tiempo de propagación» en «Para siempre».")
+        if a.get("enable_seeding_auto_remove") and cada != -1:
+            self.avisos_gestor.append(f"Download Station borra de su lista los torrents al dejar de compartir. {donde}, desmárcalo.")
+        if isinstance(tope, int) and 0 < tope < 100:
+            self.avisos_gestor.append(f"La subida está limitada a {tope} KB/s para todos los torrents juntos. {donde}, sube la velocidad de carga.")
+        return self.avisos_gestor
+
     def vigilar(self) -> list[str]:
         """Arregla lo seguro y devuelve los avisos nuevos."""
         if not self._turno.acquire(blocking=False):
@@ -872,6 +903,7 @@ class Vigilante:
             self.estado = {"error": str(e)}
             return mensajes
         nuestros = Indice(ds.torrents())
+        self._vistos = {t.id: t.estado for t in ds.torrents()}
         propios = {t.id for (nombre, tamano) in self.motor.historial.origenes() if nombre != "destinos"
                    for t in nuestros.de(nombre, tamano)}
         reanudar = []

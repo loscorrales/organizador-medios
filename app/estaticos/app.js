@@ -27,6 +27,7 @@ const ICONOS = {
   plex: '<path d="M8 4l8 8-8 8"/>',
   telegram: '<path d="M21 4L3 11l6 2.5L18 7l-6.5 7.5L12 20l3-3.5 4 2.5z"/>',
   descargas: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  biblioteca: '<path d="M5 4v16M9 4v16M13 4.500l4.500 15.300M5 4h4M5 20h4"/>',
   archivos: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6"/>',
   torrents: '<path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3"/>',
   hoja: '<path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 20c2-5 5-8 9-10"/>',
@@ -56,7 +57,7 @@ const ESTADOS = {
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
 const FUENTES = { tmdb: "TMDB", tvdb: "TheTVDB", tvmaze: "TVmaze", omdb: "OMDb (IMDb)", anidb: "AniDB", acoustid: "AcoustID (huella de audio)", musicbrainz: "MusicBrainz", etiquetas: "Etiquetas del archivo" };
-const DESTINOS = [["destino_peliculas", "Películas"], ["destino_peliculas_4k", "Películas 4K"], ["destino_series", "Series"], ["destino_anime", "Anime"], ["destino_musica", "Música"]];
+const DESTINOS = [["destino_peliculas", "Películas"], ["destino_peliculas_4k", "Películas 4K"], ["destino_series", "Series"], ["destino_anime", "Anime"], ["destino_musica", "Música"], ["destino_iso", "Discos ISO"]];
 
 const NOMBRES_MODO = { enlace_duro: "Enlace duro (recomendado con torrents)", mover_y_enlazar: "Mover y dejar acceso directo en Descargas", mover: "Mover", copiar: "Copiar (ocupa el doble)", enlace_simbolico: "Acceso directo en la biblioteca" };
 const extras = () => (estado.resumen && estado.resumen.extras) || [];
@@ -75,8 +76,38 @@ async function api(metodo, ruta, datos) {
   try { cuerpo = await r.json(); } catch { /* sin cuerpo */ }
   if (r.status === 401 && !ruta.startsWith("/api/entrar")) { pintarAcceso(true); throw new Error("Sesión caducada"); }
   if (!r.ok) throw new Error(cuerpo.error || `Error ${r.status}`);
+  if (metodo !== "GET") recordado.clear();
   return cuerpo;
 }
+
+// Enseña al momento lo último que se sabe y lo cambia cuando llega lo nuevo, salvo que ya estés eligiendo algo.
+const recordado = new Map();
+const espera = (ms) => new Promise((bien) => setTimeout(bien, ms));
+async function alMomento(caja, ruta, pintar) {
+  let antes = "", tocada = false;
+  const huella = (d) => JSON.stringify({ ...d, actualizando: 0 });
+  const poner = (d) => { const h = huella(d); if (h === antes || tocada || !caja.isConnected) return; antes = h; pintar(d); };
+  ["change", "click"].forEach((e) => caja.addEventListener(e, () => (tocada = true), { once: true, capture: true }));
+  if (recordado.has(ruta)) poner(recordado.get(ruta));
+  for (let i = 0; i < 400 && caja.isConnected; i++) {
+    let d;
+    try { d = await api("GET", ruta); }
+    catch (e) { if (!antes && caja.isConnected) caja.innerHTML = `<div class="aviso ambar">${icono("info")}<p>${esc(e.message)}</p></div>`; return; }
+    if (!d.calculando) { recordado.set(ruta, d); poner(d); if (!d.actualizando) return; }
+    await espera(d.calculando ? 1000 : 1500);
+  }
+}
+
+// Sencillo o Avanzado: vale para Torrents y Archivos y se recuerda.
+const avanzada = () => !!(estado.resumen || {}).avanzada;
+const selectorVista = () => `<div class="segmento" role="group" aria-label="Cuánto quieres ver">${[["", "Sencillo"], ["1", "Avanzado"]].map(([v, n]) => `<button data-modo-vista="${v}" class="${!!v === avanzada() ? "si" : ""}" aria-pressed="${!!v === avanzada()}">${n}</button>`).join("")}</div>`;
+const activarVista = (v, volver) => $$("[data-modo-vista]", v).forEach((b) => (b.onclick = () => {
+  const si = !!b.dataset.modoVista;
+  if (si === avanzada()) return;
+  estado.resumen = { ...estado.resumen, avanzada: si };
+  volver();
+  api("PUT", "/api/ajustes", { vista_avanzada: si }).catch((e) => aviso(e.message, true));
+}));
 
 function aviso(texto, error = false) {
   const t = document.createElement("div");
@@ -195,10 +226,10 @@ function pintarAcceso(configurada) {
 /* ---------- marco ---------- */
 // Los interruptores generales. Hasta saber cuáles hay, se enseña todo menos lo opcional.
 const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, discos: true })[que] || false;
-const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: usa("lite") }[b.dataset.vista] || false));
+const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: usa("lite"), biblioteca: !usa("archivos") }[b.dataset.vista] || false));
 
 function pintarMarco() {
-  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["historial", "Historial"], ["ajustes", "Ajustes"], ["registro", "Registro"]];
+  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["biblioteca", "Biblioteca"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
   $("#app").innerHTML = `<div class="marco">
     <aside class="lateral">
       <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios</small></div></div>
@@ -212,8 +243,8 @@ function pintarMarco() {
 
 function irA(vista) {
   estado.vista = vista;
-  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === (vista === "nombres" ? "ajustes" : vista)));
-  ({ inicio: vistaInicio, torrents: vistaTorrents, archivos: vistaArchivos, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
+  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === (["nombres", "registro"].includes(vista) ? "ajustes" : vista)));
+  ({ inicio: vistaInicio, torrents: vistaTorrents, archivos: vistaArchivos, biblioteca: vistaBiblioteca, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
 }
 
 /* ---------- inicio ---------- */
@@ -229,9 +260,9 @@ async function vistaInicio() {
   try { await cargarResumen(); } catch (e) { return; }
   if (estado.vista !== "inicio") return;
   const r = estado.resumen;
+  const todo = avanzada();
   v.innerHTML = `
-    <div class="cabecera"><div><h1>Tus tareas</h1><p class="suave">Cada tarea vigila una carpeta de descargas y ordena lo que encuentra.</p></div>
-      <button class="boton primario" id="nueva">${icono("mas")}Nueva tarea</button></div>
+    <div class="cabecera junta"><h1>Inicio</h1>${selectorVista()}</div>
     <div class="pila">
       ${r.nueva ? `<details class="aviso nueva-version"><summary>${icono("info")}<b>Hay versión nueva: ${esc(r.nueva.version)}</b></summary><ul>${r.nueva.cambios.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="suave">En Portainer: Stacks → tu stack → Editor → Update the stack, con «Re-pull image».</p></details>` : ""}
       ${usa("ordenar") ? "" : `<div class="aviso ambar">${icono("info")}<p style="flex:1">Ordenar está apagado: las tareas solo se ejecutan si las lanzas tú.</p><button class="boton pequeno" id="encender">Ajustes</button></div>`}
@@ -240,16 +271,18 @@ async function vistaInicio() {
       ${franjaTorrents(r.torrents)}
       <div id="pendiente">${estado.pendiente || ""}</div>
       <div id="en-curso"></div>
-      ${r.tareas.length ? `<div class="rejilla dos">${r.tareas.map(tarjetaTarea).join("")}</div>` : ""}
+      ${r.tareas.length ? (todo ? `<div class="rejilla dos">${r.tareas.map(tarjetaTarea).join("")}</div>` : `<div class="tarjeta">${r.tareas.map(filaTarea).join("")}</div>`) : ""}
+      ${todo || !r.tareas.length ? `<div><button class="boton ${r.tareas.length ? "" : "primario"}" id="nueva">${icono("mas")}Nueva tarea</button></div>` : ""}
       <div class="tarjeta"><div class="fila entre" style="padding:16px 18px 6px"><h2>Últimos movimientos</h2>
         <button class="boton fantasma pequeno" id="ver-historial">Ver todo</button></div>
-        ${r.recientes.length ? `<div class="lista">${r.recientes.map(filaOperacion).join("")}</div>`
+        ${r.recientes.length ? `<div class="lista">${todo ? r.recientes.map(filaOperacion).join("") : r.recientes.slice(0, 5).map((o) => `<div class="torrent fino"><div><b>${esc(o.titulo || "")}</b><small>${esc(fecha(o.fecha))}</small></div>${o.estado === "hecho" ? "" : chipEstado(o.estado)}</div>`).join("")}</div>`
           : `<div class="vacio">${icono("peli")}<p>Todavía no se ha ordenado nada.</p></div>`}
       </div>
     </div>`;
   pintarEnCurso();
   if ($("#ver-torrents")) $("#ver-torrents").onclick = () => irA(r.torrents.sin_archivo ? "archivos" : "torrents");
-  $("#nueva").onclick = () => editarTarea();
+  activarVista(v, vistaInicio);
+  if ($("#nueva")) $("#nueva").onclick = () => editarTarea();
   if ($("#encender")) $("#encender").onclick = () => irA("ajustes");
   $("#ver-historial").onclick = () => irA("historial");
   $$("[data-editar]").forEach((b) => (b.onclick = () => editarTarea(r.tareas.find((t) => t.id === b.dataset.editar))));
@@ -263,7 +296,7 @@ async function vistaInicio() {
 async function pintarPendiente() {
   const ir = () => $$("#pendiente [data-ir]").forEach((b) => (b.onclick = () => {
     const [que, panel] = b.dataset.ir.split(":");
-    if (que !== "ajuste") { irA("archivos"); return vistaArchivos(que); }
+    if (que !== "ajuste") return abrirSeccion(que);
     irA("ajustes"); api("GET", "/api/ajustes").then((a) => abrirPanel(panel, a)).catch((e) => aviso(e.message, true));
   }));
   ir();
@@ -326,6 +359,12 @@ function franjaTorrents(d) {
     <button class="boton pequeno" id="ver-torrents">${mal ? "Revisar" : "Ver"}</button></div>`;
 }
 
+function filaTarea(t) {
+  const u = t.ultima;
+  return `<div class="torrent fino"><div><b>${esc(t.nombre)}${t.activa ? "" : " · pausada"}</b><small>${t.resultado && t.resultado.error ? `<span class="ojo">${esc(t.resultado.error)}</span>` : `${esc(t.descripcion_programa)}${u ? ` · ${esc(fecha(u.inicio))}: ${esc(textoResumen(u.resumen).toLowerCase())}` : ""}`}</small></div>
+    <button class="boton fantasma pequeno" data-editar="${t.id}" aria-label="Editar">${icono("lapiz")}</button><button class="boton primario pequeno" data-ejecutar="${t.id}">${icono("play")}Ordenar</button></div>`;
+}
+
 function tarjetaTarea(t) {
   const m = MODOS[t.modo] || {};
   const ult = t.ultima;
@@ -386,7 +425,7 @@ function vigilar() {
 function editarTarea(t) {
   const nueva = !t;
   t = structuredClone(t || {
-    nombre: "Descargas", activa: true, origen: "", destino_peliculas: "", destino_peliculas_4k: "", destino_series: "", destino_anime: "", destino_musica: "", solo_anime: false, descargar_subtitulos: false,
+    nombre: "Descargas", activa: true, origen: "", destino_peliculas: "", destino_peliculas_4k: "", destino_series: "", destino_anime: "", destino_musica: "", destino_iso: "", solo_anime: false, descargar_subtitulos: false,
     modo: "enlace_duro", si_no_enlace: "mover_y_enlazar", programacion: { tipo: "intervalo", hora: "03:00", cada: 15, unidad: "minutos", dias: [] },
     espera_minutos: 10, tamano_minimo_mb: 50, solo_seguros: true, si_existe: "saltar", limpiar_restos: true, notificar: true, actualizar_plex: true,
   });
@@ -412,7 +451,8 @@ function editarTarea(t) {
         ${campoCarpeta("destino_series", "Series")}
         ${con("4k", t.destino_peliculas_4k) ? campoCarpeta("destino_peliculas_4k", "Películas 4K") : ""}
         ${con("anime", t.destino_anime || t.solo_anime) ? campoCarpeta("destino_anime", "Anime") + interruptor("solo_anime", "En Descargas solo hay anime") : ""}
-        ${con("musica", t.destino_musica) ? campoCarpeta("destino_musica", "Música") : ""}</div>
+        ${con("musica", t.destino_musica) ? campoCarpeta("destino_musica", "Música") : ""}
+        ${con("iso", t.destino_iso) ? campoCarpeta("destino_iso", "Discos ISO", "Para que no se queden en Descargas. Plex no los reproduce: mejor fuera de sus carpetas.") : ""}</div>
       <div class="seccion-form"><h3>¿Vienen de torrents?</h3>
         <div class="opciones dos">
           <label class="opcion"><input type="radio" name="forma" value="compartir"><div><b>Seguir compartiendo</b><span>El torrent no se corta y no ocupa el doble.</span></div></label>
@@ -757,59 +797,72 @@ async function pedirTorrents(caja, buscar) {
   catch (e) { if (caja.isConnected) caja.innerHTML = `<div class="aviso ambar">${icono("info")}<p>${esc(e.message)}</p></div>`; return null; }
   if (!caja.isConnected) return null;
   if (!d.configurado) {
-    caja.innerHTML = `<div class="tarjeta vacio">${icono("descargas")}<p>Conecta Download Station para ver tus torrents, protegerlos y rescatar los que hayan perdido su archivo.</p><button class="boton primario" style="margin-top:14px">Conectar</button></div>`;
-    $("button", caja).onclick = async () => { irA("ajustes"); verGestor(); };
+    sinGestor(caja);
     return null;
   }
   return d;
 }
 
+function sinGestor(caja) {
+  caja.innerHTML = `<div class="tarjeta vacio">${icono("descargas")}<p>Conecta Download Station para ver tus torrents, protegerlos y rescatar los que hayan perdido su archivo.</p><button class="boton primario" style="margin-top:14px">Conectar</button></div>`;
+  $("button", caja).onclick = async () => { irA("ajustes"); verGestor(); };
+}
+
 async function vistaTorrents(filtro) {
-  const v = $("#vista");
-  v.innerHTML = `<div class="cabecera"><div><h1>Torrents</h1><p class="suave">Lo que hay en Download Station.</p></div>
-    <button class="boton" id="volver" hidden>${icono("torrents")}Volver a compartir</button></div>${(estado.resumen || {}).tracker ? cajaBuscar() : ""}<div id="torrents">${cargando}</div>`;
+  const v = $("#vista"), todo = avanzada();
+  v.innerHTML = `<div class="cabecera junta"><h1>Torrents</h1>${selectorVista()}</div>${todo && (estado.resumen || {}).tracker ? cajaBuscar() : ""}<div id="torrents">${cargando}</div>`;
+  activarVista(v, () => vistaTorrents());
   activarBuscar(v);
-  const caja = $("#torrents"), d = await pedirTorrents(caja);
-  if (!d) return;
-  $("#volver").hidden = false;
-  $("#volver").onclick = () => volverACompartir(d.carpetas);
-  const grupos = { compartiendo: d.compartiendo, descargando: d.descargando, parados: d.problemas.filter((t) => !sinArchivo(t)) };
-  const perdidos = d.problemas.filter(sinArchivo).length;
-  filtro = filtro || (grupos.parados.length ? "parados" : "compartiendo");
-  const fila = (t) => {
-    const pct = t.tamano ? Math.min(100, Math.floor((100 * t.bajado) / t.tamano)) : 0;
-    let detalle = `${tamano(t.tamano)} · ratio ${(t.ratio ?? 0).toLocaleString("es-ES")}`, boton = "";
-    if (filtro === "compartiendo" && t.pendiente) detalle += ` · faltan ${enDias(t.pendiente)} para el mínimo del tracker`;
-    if (filtro === "compartiendo" && t.tracker === "error") detalle += ` · el tracker responde «${t.tracker_texto}»`;
-    if (filtro === "descargando") detalle = `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
-    if (filtro === "parados") {
-      detalle = t.repetido ? "Sus archivos están bien, pero Download Station se ha quedado atascado con él."
-        : !t.visible ? `${t.texto}. Su carpeta no está montada en el contenedor.` : t.error ? `Error: ${t.error}` : t.texto;
-      boton = !t.visible ? "" : t.repetido || t.estado === "finished" ? `<button class="boton primario pequeno" data-recargar="${esc(t.id)}">Volver a cargar</button>` : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+  const caja = $("#torrents");
+  let orden = estado.ordenTorrents || "nombre", texto = "";
+  alMomento(caja, "/api/torrents", (d) => {
+    if (!d.configurado) return sinGestor(caja);
+    const grupos = { compartiendo: d.compartiendo, descargando: d.descargando, parados: d.problemas.filter((t) => !sinArchivo(t)) };
+    const perdidos = d.problemas.filter(sinArchivo).length;
+    const meta = (t, g) => {
+      if (t.nota) return t.nota;
+      const pct = t.tamano ? Math.min(100, Math.floor((100 * t.bajado) / t.tamano)) : 0;
+      if (g === "descargando") return `${pct} % de ${tamano(t.tamano)} · ${t.estado === "downloading" ? `${tamano(t.velocidad)}/s` : t.texto}`;
+      if (g === "parados") return t.repetido ? "Atascado. Sus archivos están bien." : !t.visible ? `${t.texto}. Su carpeta no está montada.` : t.error ? `Error: ${t.error}` : t.texto;
+      return [`${tamano(t.tamano)}`, `ratio ${(t.ratio ?? 0).toLocaleString("es-ES")}`, t.semillas != null ? `${t.semillas} semillas` : "", t.pendiente ? `faltan ${enDias(t.pendiente)}` : "", t.tracker === "error" ? `tracker: ${t.tracker_texto}` : ""].filter(Boolean).join(" · ");
+    };
+    const fila = (g) => (t) => {
+      const boton = g !== "parados" || !t.visible ? "" : t.repetido || t.estado === "finished" ? `<button class="boton primario pequeno" data-recargar="${esc(t.id)}">Volver a cargar</button>` : `<button class="boton pequeno" data-reanudar="${esc(t.id)}">Reanudar</button>`;
+      return `<div class="torrent fino"><div><b title="${esc(t.titulo)}">${esc(t.titulo)}</b><small>${esc(meta(t, g))}</small>${g === "descargando" ? `<div class="progreso"><div style="width:${t.tamano ? Math.min(100, (100 * t.bajado) / t.tamano) : 0}%"></div></div>` : ""}</div>${boton}</div>`;
+    };
+    const lista = (g, l = grupos[g]) => `<div class="tarjeta">${l.map(fila(g)).join("") || `<div class="vacio"><p>${g === "parados" ? "Ninguno parado." : "Nada por aquí."}</p></div>`}</div>`;
+    const avisos = `${perdidos ? `<div class="aviso ambar">${icono("info")}<p style="flex:1">${perdidos === 1 ? "1 torrent no tiene su archivo" : `${perdidos} torrents no tienen su archivo`}.</p><button class="boton pequeno" id="ver-perdidos">Ver</button></div>` : ""}${d.proceso ? `<div class="aviso ambar">${icono("info")}<p>${esc(d.proceso)}</p></div>` : ""}`;
+    if (!todo) {
+      const mal = grupos.parados.length;
+      caja.innerHTML = `${avisos}<div class="franja ${mal ? "mal" : ""}">${icono(mal ? "info" : "hoja")}<div><b>${mal ? `${mal} parado${mal === 1 ? "" : "s"}` : "Todo se está compartiendo"}</b><small>${grupos.compartiendo.length} compartiendo · ${grupos.descargando.length} bajando</small></div></div>
+        ${mal ? lista("parados") : ""}${grupos.descargando.length ? `<h3 class="grupo">Bajando</h3>${lista("descargando")}` : ""}`;
+    } else {
+      const cual = filtro || (grupos.parados.length ? "parados" : "compartiendo");
+      caja.innerHTML = `${avisos}<div class="previa-cab">${[["compartiendo", "Compartiendo"], ["descargando", "Bajando"], ["parados", "Parados"]].map(([id, n]) => `<button class="filtro ${id === cual ? "si" : ""}" data-f="${id}">${n} · ${grupos[id].length}</button>`).join("")}</div>
+        ${cual === "compartiendo" ? `<div class="fila filtros-t"><input type="search" id="filtrar-t" placeholder="Filtrar por nombre" value="${esc(texto)}" aria-label="Filtrar por nombre"><select id="orden-t" aria-label="Ordenar">${[["nombre", "Por nombre"], ["ratio", "Menos ratio"], ["tamano", "Más grandes"], ["pendiente", "Les falta tiempo"]].map(([x, n]) => `<option value="${x}" ${x === orden ? "selected" : ""}>${n}</option>`).join("")}</select><button class="boton" id="volver">Volver a compartir</button></div>` : ""}<div id="lista-t">${cual === "compartiendo" ? "" : lista(cual)}</div>`;
+      $$("[data-f]", caja).forEach((b) => (b.onclick = () => vistaTorrents(b.dataset.f)));
+      if (cual === "compartiendo") {
+        const por = { nombre: (a, b) => a.titulo.localeCompare(b.titulo, "es"), ratio: (a, b) => (a.ratio ?? 0) - (b.ratio ?? 0), tamano: (a, b) => b.tamano - a.tamano, pendiente: (a, b) => b.pendiente - a.pendiente };
+        const pintar = () => { $("#lista-t", caja).innerHTML = lista(cual, grupos[cual].filter((t) => t.titulo.toLowerCase().includes(texto.toLowerCase())).sort(por[orden])); };
+        $("#filtrar-t", caja).oninput = (e) => { texto = e.target.value; pintar(); };
+        $("#orden-t", caja).onchange = (e) => { orden = estado.ordenTorrents = e.target.value; pintar(); };
+        $("#volver", caja).onclick = () => volverACompartir(d.carpetas);
+        pintar();
+      }
     }
-    if (t.nota) detalle = t.nota;
-    const visto = filtro === "compartiendo" && t.tracker === "bien" ? '<span class="chip verde">Confirmado</span>' : "";
-    return `<div class="torrent"><div><b>${esc(t.titulo)}</b><small>${esc(detalle)}</small>${filtro === "descargando" ? `<div class="progreso"><div style="width:${pct}%"></div></div>` : ""}</div>${boton || visto}</div>`;
-  };
-  const confirmados = grupos.compartiendo.filter((t) => t.tracker === "bien").length;
-  caja.innerHTML = `${perdidos ? `<div class="aviso ambar">${icono("info")}<p style="flex:1">${perdidos === 1 ? "1 torrent no comparte: no tiene su archivo" : `${perdidos} torrents no comparten: no tienen su archivo`} o el tracker lo ha borrado.</p><button class="boton pequeno" id="ver-perdidos">Ver</button></div>` : ""}
-    <div class="previa-cab">${[["compartiendo", "Compartiendo"], ["descargando", "Descargando"], ["parados", "Parados"]].map(([id, n]) => `<button class="filtro ${id === filtro ? "si" : ""}" data-f="${id}">${n} · ${grupos[id].length}</button>`).join("")}</div>
-    ${d.proceso ? `<div class="aviso ambar">${icono("info")}<p>${esc(d.proceso)}</p></div>` : ""}
-    ${filtro === "compartiendo" && confirmados ? `<p class="suave nota-lista">${confirmados} confirmado${confirmados === 1 ? "" : "s"} por el tracker.</p>` : ""}
-    <div class="tarjeta">${grupos[filtro].map(fila).join("") || `<div class="vacio"><p>${filtro === "parados" ? "Ninguno parado." : "Nada por aquí."}</p></div>`}</div>`;
-  if ($("#ver-perdidos")) $("#ver-perdidos").onclick = () => irA("archivos");
-  $$("[data-f]", caja).forEach((b) => (b.onclick = () => vistaTorrents(b.dataset.f)));
-  $$("[data-reanudar]", caja).forEach((b) => (b.onclick = async () => {
-    b.disabled = true;
-    try { await api("POST", "/api/torrents/reanudar", { ids: [b.dataset.reanudar] }); aviso("Reanudado."); setTimeout(() => estado.vista === "torrents" && vistaTorrents("parados"), 2500); }
-    catch (e) { aviso(e.message, true); b.disabled = false; }
-  }));
-  $$("[data-recargar]", caja).forEach((b) => (b.onclick = async () => {
-    if (!(await confirmar("¿Volver a cargar este torrent?", "Se quita la tarea de Download Station y se añade otra vez con su mismo .torrent. Antes se comprueban los archivos, que no se tocan. Si empezara a descargarse, se pausa solo.", "Volver a cargar"))) return;
-    b.disabled = true; b.textContent = "Cargando…";
-    try { await api("POST", "/api/torrents/recargar", { id: b.dataset.recargar }); aviso("Añadido. Download Station lo está verificando."); setTimeout(() => estado.vista === "torrents" && vistaTorrents(), 8000); }
-    catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = "Volver a cargar"; }
-  }));
+    if ($("#ver-perdidos")) $("#ver-perdidos").onclick = () => irA("archivos");
+    $$("[data-reanudar]", caja).forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await api("POST", "/api/torrents/reanudar", { ids: [b.dataset.reanudar] }); aviso("Reanudado."); setTimeout(() => estado.vista === "torrents" && vistaTorrents("parados"), 2500); }
+      catch (e) { aviso(e.message, true); b.disabled = false; }
+    }));
+    $$("[data-recargar]", caja).forEach((b) => (b.onclick = async () => {
+      if (!(await confirmar("¿Volver a cargar este torrent?", "Se quita la tarea de Download Station y se añade otra vez con su mismo .torrent. Antes se comprueban los archivos, que no se tocan. Si empezara a descargarse, se pausa solo.", "Volver a cargar"))) return;
+      b.disabled = true; b.textContent = "Cargando…";
+      try { await api("POST", "/api/torrents/recargar", { id: b.dataset.recargar }); aviso("Añadido. Download Station lo está verificando."); setTimeout(() => estado.vista === "torrents" && vistaTorrents(), 8000); }
+      catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = "Volver a cargar"; }
+    }));
+  });
 }
 
 /* ---------- archivos ---------- */
@@ -832,35 +885,52 @@ const SECCIONES = {
   mejorar: ["Mejorar calidad", "Las de 720p o menos, o sin tu idioma", (c) => archivosMejorar(c)],
 };
 
+// Archivos: organizar lo que hay. Biblioteca: conocerla y completarla.
+const DE_BIBLIOTECA = ["series", "sagas", "idioma", "mejorar", "danados", "olvidadas"];
+const vistaBiblioteca = () => portadaArchivos($("#vista"), true);
+function abrirSeccion(id) {
+  irA(DE_BIBLIOTECA.includes(id) ? "biblioteca" : "archivos");
+  vistaArchivos(id);
+}
+
 function vistaArchivos(seccion) {
-  const v = $("#vista");
+  const v = $("#vista"), suya = DE_BIBLIOTECA.includes(seccion);
   if (!SECCIONES[seccion]) return portadaArchivos(v);
   const [titulo, detalle, pintar] = SECCIONES[seccion];
-  v.innerHTML = `<button class="volver" id="atras">‹ Archivos</button><div class="cabecera"><div><h1>${titulo}</h1><p class="suave">${detalle}.</p></div></div><div id="archivos" class="pila">${cargando}</div>`;
-  $("#atras").onclick = () => vistaArchivos();
+  v.innerHTML = `<button class="volver" id="atras">‹ ${suya ? "Biblioteca" : "Archivos"}</button><div class="cabecera"><div><h1>${titulo}</h1><p class="suave">${detalle}.</p></div></div><div id="archivos" class="pila">${cargando}</div>`;
+  $("#atras").onclick = () => irA(suya ? "biblioteca" : "archivos");
   pintar($("#archivos"));
 }
 
-async function portadaArchivos(v) {
-  v.innerHTML = `<div class="cabecera"><div><h1>Archivos</h1><p class="suave">Tus torrents y tus archivos, en orden.</p></div></div><div id="archivos" class="pila ancho-ajustes">${cargando}</div>`;
+async function portadaArchivos(v, biblioteca = false) {
+  const todo = avanzada();
+  v.innerHTML = `<div class="cabecera junta"><h1>${biblioteca ? "Biblioteca" : "Archivos"}</h1>${selectorVista()}</div><div id="archivos" class="pila ${todo ? "" : "ancho-ajustes"}">${cargando}</div>`;
+  activarVista(v, () => portadaArchivos(v, biblioteca));
   const caja = $("#archivos");
-  let r;
-  try { r = await api("GET", "/api/archivos"); } catch (e) { if (caja.isConnected) caja.innerHTML = sinNada(esc(e.message)); return; }
-  if (!caja.isConnected) return;
   const n = (x, color = "ambar") => (x ? `<span class="chip ${color}">${x}</span>` : x === 0 ? '<span class="chip verde">Bien</span>' : ""), gb = (x) => (x ? n(tamano(x), "azul") : "");
-  const chip = { faltan: n(r.sin_archivo == null ? null : r.sin_archivo), repetidas: gb(r.repetidas), versiones: gb(r.versiones), papelera: r.papelera_n ? n(tamano(r.papelera), "gris") : "",
-    nombres: r.hecho ? n(r.nombres) : "", cuatrok: r.hecho ? n(r.cuatrok) : "", mejorar: r.hecho ? n(r.mejorar, "gris") : "", sagas: n(r.sagas, "gris"), idioma: n(r.idioma, "gris"), danados: n(r.danados, "rojo"), olvidadas: gb(r.olvidadas), repartir: r.llenos ? n(`${r.llenos} lleno${r.llenos === 1 ? "" : "s"}`) : "" };
-  const fila = (id) => `<button class="ajuste" data-sec="${id}"><span class="cuerpo-ajuste"><b>${SECCIONES[id][0]}</b><small>${SECCIONES[id][1]}</small></span>${chip[id] || ""}<span class="ir">${icono("flecha")}</span></button>`;
-  const grupo = (titulo, ...ids) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${ids.map(fila).join("")}</div></section>`;
-  const sobra = (r.repetidas || 0) + r.versiones + r.papelera;
-  caja.innerHTML = `${r.fase ? `<div class="aviso">${icono("info")}<p>${FASES[r.fase] || "Trabajando"}. Puedes entrar en cualquier apartado para ver cómo va.</p></div>` : ""}
-    ${!usa("archivos") ? "" : !r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>`
-      : sobra ? `<div class="prueba"><b>Puedes liberar unos ${tamano(sobra)}</b><span>${r.papelera_dias ? `Lo que quites pasa ${r.papelera_dias} días por la papelera.` : "La papelera está desactivada: lo que quites se borra en el momento."}</span></div>` : ""}
-    ${usa("torrents") ? grupo("Torrents", "faltan", "enlaces", "soltar") : ""}${grupo("Descargas", "limpiar", "papelera")}${usa("discos") ? grupo("Discos", "repartir") : ""}
-    ${usa("archivos") ? `${grupo("Liberar espacio", "repetidas", "versiones", "olvidadas")}${grupo("Ordenar la biblioteca", "nombres", "cuatrok", "danados")}${grupo("Completar y mejorar", "series", "sagas", "idioma", "mejorar")}` : ""}
-    ${usa("torrents") && usa("archivos") && usa("discos") ? "" : '<button class="boton fantasma" id="mas-apartados">Hay más apartados. Se encienden en Ajustes</button>'}`;
-  $$("[data-sec]", caja).forEach((b) => (b.onclick = () => vistaArchivos(b.dataset.sec)));
-  if ($("#mas-apartados", caja)) $("#mas-apartados", caja).onclick = () => irA("ajustes");
+  alMomento(caja, "/api/archivos", (r) => {
+    const chip = { faltan: n(r.sin_archivo == null ? null : r.sin_archivo), repetidas: gb(r.repetidas), versiones: gb(r.versiones), papelera: r.papelera_n ? n(tamano(r.papelera), "gris") : "",
+      nombres: r.hecho ? n(r.nombres) : "", cuatrok: r.hecho ? n(r.cuatrok) : "", mejorar: r.hecho ? n(r.mejorar, "gris") : "", sagas: n(r.sagas, "gris"), idioma: n(r.idioma, "gris"), danados: n(r.danados, "rojo"), olvidadas: gb(r.olvidadas), repartir: r.llenos ? n(`${r.llenos} lleno${r.llenos === 1 ? "" : "s"}`) : "" };
+    const trabajo = r.fase ? `<div class="aviso">${icono("info")}<p>${FASES[r.fase] || "Trabajando"}. Puedes seguir usando lo demás.</p></div>` : "";
+    if (!todo) {
+      const fila = (id) => `<button class="ajuste fino" data-sec="${id}"><span class="cuerpo-ajuste"><b>${SECCIONES[id][0]}</b></span>${chip[id] || ""}<span class="ir">${icono("flecha")}</span></button>`;
+      caja.innerHTML = `${trabajo}<div class="tarjeta ajustes">${(biblioteca ? DE_BIBLIOTECA : [...(usa("torrents") ? ["faltan"] : []), "limpiar", "papelera"]).map(fila).join("")}</div><div id="por-hacer"></div>`;
+      if (!biblioteca) alMomento($("#por-hacer", caja), "/api/pendiente", ({ pendiente }) => {
+        const l = pendiente.filter((x) => SECCIONES[x.ir] && !["faltan", "limpiar", "papelera", ...DE_BIBLIOTECA].includes(x.ir));
+        $("#por-hacer", caja).innerHTML = l.length ? `<h3 class="grupo">Por hacer</h3><div class="tarjeta ajustes">${l.map((x) => `<button class="ajuste fino" data-sec="${esc(x.ir)}"><span class="cuerpo-ajuste"><b>${esc(x.texto)}</b></span><span class="ir">${icono("flecha")}</span></button>`).join("")}</div>` : "";
+        $$("#por-hacer [data-sec]", caja).forEach((b) => (b.onclick = () => vistaArchivos(b.dataset.sec)));
+      });
+    } else {
+      const tesela = (id) => `<button class="tesela" data-sec="${id}" title="${SECCIONES[id][1]}"><b>${SECCIONES[id][0]}</b>${chip[id] || ""}</button>`;
+      const grupo = (titulo, ...ids) => `<section><h3 class="grupo">${titulo}</h3><div class="teselas">${ids.map(tesela).join("")}</div></section>`;
+      caja.innerHTML = `${trabajo}${usa("archivos") && !r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>` : ""}
+        ${biblioteca ? `${grupo("Completar", "series", "sagas")}${grupo("Mejorar", "idioma", "mejorar", "danados")}${grupo("Liberar espacio", "olvidadas")}` : `${usa("torrents") ? grupo("Torrents", "faltan", "enlaces", "soltar") : ""}${usa("discos") ? grupo("Descargas y discos", "limpiar", "papelera", "repartir") : grupo("Descargas", "limpiar", "papelera")}
+        ${usa("archivos") ? grupo("Organizar", "repetidas", "versiones", "nombres", "cuatrok") : ""}
+        ${usa("torrents") && usa("archivos") && usa("discos") ? "" : '<button class="boton fantasma" id="mas-apartados">Hay más apartados. Se encienden en Ajustes</button>'}`}`;
+    }
+    $$("[data-sec]", caja).forEach((b) => (b.onclick = () => vistaArchivos(b.dataset.sec)));
+    if ($("#mas-apartados", caja)) $("#mas-apartados", caja).onclick = () => irA("ajustes");
+  });
 }
 
 // Lista con casillas y un botón que cuenta lo elegido.
@@ -1029,10 +1099,8 @@ const barrasDisco = (discos) => `<section><h3 class="grupo">Discos</h3><div clas
 async function archivosLimpiar(caja) {
   await seguirLimpieza(caja, async (e) => {
     caja.innerHTML = `<p class="suave">Comparando Descargas con tus torrents y tu biblioteca…</p>${cargando}`;
-    let sobran, d;
-    try { d = await api("GET", "/api/limpieza"); sobran = d.sobran; }
-    catch (err) { if (caja.isConnected) caja.innerHTML = `<div class="aviso ambar">${icono("info")}<p>${esc(err.message)}</p></div>`; return; }
-    if (!caja.isConnected) return;
+    alMomento(caja, "/api/limpieza", (d) => {
+    const sobran = d.sobran;
     const GRUPOS = [["copia", "Ya están en tu biblioteca", true], ["enlace", "Accesos directos que nadie usa", true], ["restos", "Restos (.nfo, .txt, imágenes)", true], ["unica", "Única copia: si los borras, los pierdes", false]];
     caja.innerHTML = `${resumenLimpieza(e.resultado, "limpiando")}<p class="suave nota-lista">Ningún torrent usa esto. Lo que hace falta para compartir no aparece aquí.${d.recientes ? ` ${d.recientes} reciente${d.recientes === 1 ? "" : "s"}: se ofrecerá${d.recientes === 1 ? "" : "n"} cuando pase${d.recientes === 1 ? "" : "n"} ${d.dias > 1 ? `${d.dias} días` : "un día"}.` : ""}</p>${barrasDisco(d.discos)}`
       + (d.ocultables ? `<section><h3 class="grupo">Parecen vacías · ${d.ocultables}</h3><div class="tarjeta"><div class="torrent"><div><small>Solo tienen accesos directos y se están compartiendo: no las borres. Al ocultarlas dejan de verse y siguen compartiéndose. Las próximas se ocultan solas.</small></div><button class="boton primario pequeno" id="ocultar">Ocultar</button></div></div></section>` : "")
@@ -1064,6 +1132,7 @@ async function archivosLimpiar(caja) {
       catch (err) { aviso(err.message, true); }
       archivosLimpiar(caja);
     };
+    });
   });
 }
 
@@ -1621,12 +1690,13 @@ async function vistaNombres() {
 
 /* ---------- ajustes ---------- */
 const QUIEN_AVISA = { organizador: "El organizador, al ordenar", plex: "Plex, cuando ya se puede ver", nadie: "Nadie" };
-const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
+const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["iso", "disco", "Discos ISO", "Ordena también los .iso, en su propia carpeta"],
+  ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
   ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"]];
 
 const MODULOS = [["ordenar", "usar_ordenar", "reloj", "Ordenar descargas", "Renombra y coloca lo que termina de bajar. Es lo principal"],
   ["torrents", "usar_torrents", "torrents", "Torrents", "Vigila Download Station y arregla los que dejan de compartir"],
-  ["archivos", "archivos_avanzado", "archivos", "Biblioteca", "Repetidas, versiones, nombres, series, sagas, idioma…"],
+  ["archivos", "archivos_avanzado", "archivos", "Biblioteca", "Repetidas, versiones y nombres, y el menú Biblioteca: series, sagas, idioma…"],
   ["discos", "usar_discos", "disco", "Discos", "Avisa si falta sitio, pausa lo que no cabe y reparte"],
   ["trackers", "usar_trackers", "fuentes", "Trackers", "Busca, descarga y vuelve a compartir. Solo UNIT3D"]];
 const NORMAS = "Cada tracker pone las suyas, y saltárselas puede costarte la cuenta. Comprueba:\n\n· Si permite usar su API y programas como este.\n· Cuánto tiempo hay que compartir cada torrent.\n· Si puedes volver a compartir archivos que ya tenías.\n· Si te obliga a usar siempre la misma IP. Las consultas salen desde tu NAS.";
@@ -1640,26 +1710,28 @@ async function vistaAjustes() {
     <span class="cuerpo-ajuste"><b>${titulo}</b><small>${esc(detalle)}</small></span>${chip}<span class="ir">${icono("flecha")}</span></button>`;
   const con = (ok, si = "Conectado", no = "Conectar") => `<span class="chip ${ok ? "verde" : "gris"}">${ok ? si : no}</span>`;
   const grupo = (titulo, filas) => `<section><h3 class="grupo">${titulo}</h3><div class="tarjeta ajustes">${filas}</div></section>`;
-  v.innerHTML = `<div class="cabecera"><h1>Ajustes</h1></div><div class="pila ancho-ajustes">
-    ${grupo("Qué quieres usar", `<label class="ajuste"><span class="icono-modo">${icono("carpeta")}</span><span class="cuerpo-ajuste"><b>Modo lite</b><small>Solo ordenar y renombrar. Lo demás se esconde y guarda sus ajustes</small></span>
-      <span class="interruptor"><input type="checkbox" data-modulo="modo_lite" aria-label="Modo lite" ${a.modo_lite ? "checked" : ""}></span></label>` + MODULOS.filter(([id]) => !a.modo_lite || id === "ordenar").map(([id, clave, ico, titulo, detalle]) => `<label class="ajuste"><span class="icono-modo">${icono(ico)}</span><span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
+  const todo = avanzada(), chico = (t) => (todo ? `<small>${t}</small>` : "");
+  v.innerHTML = `<div class="cabecera junta"><h1>Ajustes</h1>${selectorVista()}</div><div class="pila ancho-ajustes ${todo ? "" : "finos"}">
+    ${grupo("Qué quieres usar", `<label class="ajuste"><span class="icono-modo">${icono("carpeta")}</span><span class="cuerpo-ajuste"><b>Modo lite</b>${chico("Solo ordenar y renombrar. Lo demás se esconde y guarda sus ajustes")}</span>
+      <span class="interruptor"><input type="checkbox" data-modulo="modo_lite" aria-label="Modo lite" ${a.modo_lite ? "checked" : ""}></span></label>` + MODULOS.filter(([id]) => !a.modo_lite || id === "ordenar").map(([id, clave, ico, titulo, detalle]) => `<label class="ajuste"><span class="icono-modo">${icono(ico)}</span><span class="cuerpo-ajuste"><b>${titulo}</b>${chico(detalle)}</span>
       <span class="interruptor"><input type="checkbox" data-modulo="${clave}" aria-label="${titulo}" ${a[clave] ? "checked" : ""}></span></label>`).join(""))}
     ${grupo("Conexiones", fila("gestor", "descargas", "Gestor de torrents", a.gestor ? a.gestores.find((g) => g.id === a.gestor).nombre : "qBittorrent, Transmission, Download Station…", con(a.gestor && (a.gestor !== "ds" || a.ds_contrasena_puesta)))
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
       + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
-    ${formularioFuentes(a)}
-    ${grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
+    ${todo || !a.tmdb_clave_puesta ? `<details class="plegable" ${a.tmdb_clave_puesta ? "" : "open"}><summary>Dónde se buscan los títulos</summary>${formularioFuentes(a)}</details>` : ""}
+    ${!todo ? grupo("Avisos", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])) : grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
       + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
       + (!a.usar_torrents || a.modo_lite || !a.gestor_da_torrent ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
       + (a.modo_lite ? "" : fila("reglas", "historial", "Reglas y papelera", [a.regla_4k ? "4K a su carpeta" : "", a.regla_analizar ? "análisis nocturno" : "", a.papelera_dias ? `papelera de ${a.papelera_dias} días` : "sin papelera"].filter(Boolean).join(" · "))))}
-    ${grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
+    ${!todo ? "" : grupo("Extras", EXTRAS.map(([id, ico, titulo, detalle]) => `<div class="ajuste"><span class="icono-modo">${icono(ico)}</span>
       <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       ${a.extras.includes(id) && PANELES["extra_" + id] ? `<button class="boton pequeno" data-abrir="extra_${id}">Configurar</button>` : ""}
       <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
-    ${grupo("Sistema", fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}</div>`;
-  activarFuentes($("#form-fuentes", v));
-  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (b.dataset.abrir === "nombres" ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "gestor" ? verGestor() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
+    ${!todo ? "" : grupo("Sistema", fila("registro", "registro", "Registro", "Qué ha hecho la app y los errores") + fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}</div>`;
+  activarVista(v, vistaAjustes);
+  if ($("#form-fuentes", v)) activarFuentes($("#form-fuentes", v));
+  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (["nombres", "registro"].includes(b.dataset.abrir) ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "gestor" ? verGestor() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
   $$("[data-modulo]", v).forEach((c) => (c.onchange = async () => {
     const trackers = c.dataset.modulo === "usar_trackers" && c.checked;
     if (trackers && !(await confirmar("Antes, lee las normas de tu tracker", NORMAS, "Las he leído, activar"))) { c.checked = false; return; }

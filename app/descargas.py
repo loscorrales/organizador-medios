@@ -139,7 +139,7 @@ class DownloadStation(ClienteJSON):
         if not self._rutas:
             r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
                              query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task,"
-                                   "SYNO.DownloadStation2.Task.Source,SYNO.FileStation.List")
+                                   "SYNO.DownloadStation2.Task.Source,SYNO.FileStation.List,SYNO.DownloadStation2.Settings.BT,SYNO.DownloadStation.Info")
             self._rutas = r.get("data") or {}
         ruta = (self._rutas.get(api) or {}).get("path")
         if not ruta:
@@ -192,6 +192,21 @@ class DownloadStation(ClienteJSON):
             lista = [Torrent(t) for t in (r.get("data") or {}).get("tasks") or [] if t.get("type") == "bt"]
             self._lista = (time.monotonic(), lista)
             return lista
+
+    def estados(self) -> dict[str, str]:
+        """Solo el estado de cada uno: pesa muy poco y se puede mirar cada minuto."""
+        return {str(t.get("id")): str(t.get("status") or "").lower() for t in (self._tarea("list").get("data") or {}).get("tasks") or [] if t.get("type") == "bt"}
+
+    def _ajuste(self, api: str, version: int, metodo: str, **params) -> dict:
+        """Una consulta a los ajustes de Download Station. Vacío si esta versión o esta cuenta no lo permiten."""
+        with self._turno:
+            self.torrents()                       # deja la sesión renovada
+            ruta = (self._rutas.get(api) or {}).get("path")
+            r = self._llamar(ruta, api=api, version=version, method=metodo, _sid=self._sid, **params) if ruta else {}
+            return (r.get("data") or {"hecho": True}) if r.get("success") else {}
+
+    def ajustes_bt(self) -> dict:
+        return self._ajuste("SYNO.DownloadStation2.Settings.BT", 1, "get")
 
     def reanudar(self, ids: list[str]) -> None:
         if ids:

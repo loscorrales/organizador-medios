@@ -11,7 +11,7 @@ import hashlib
 import os
 
 MUESTRAS = 24                         # fragmentos comprobados por archivo, repartidos de principio a fin
-MAX_TORRENT = 3_500_000
+MAX_TORRENT = 12_000_000
 MAX_FALTA = 100 * 1024 * 1024         # extras pequeños (.nfo, muestras) que puede bajar Download Station
 
 
