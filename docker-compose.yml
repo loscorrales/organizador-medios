@@ -25,5 +25,18 @@ services:
     logging:
       options: { max-size: 5m, max-file: "2" }
 
+  # Opcional: avisa por Telegram si el organizador deja de responder.
+  # vigia-organizador:
+  #   image: ghcr.io/loscorrales/organizador-medios:latest
+  #   container_name: vigia-organizador
+  #   command: ["python", "-m", "app.vigia"]
+  #   restart: unless-stopped
+  #   user: "1026:100"
+  #   volumes: ["organizador-config:/config:ro"]
+  #   healthcheck: { disable: true }
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   mem_limit: 48m
+
 volumes:
   organizador-config:

@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -15,7 +16,7 @@ import uuid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, planificador
+from . import __version__, acceso, avisos, familia, formatos, mediainfo, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -133,7 +134,7 @@ class App:
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.gestor().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
-                "nueva": self.motor.version.nueva, "avanzada": bool(self.config.get("vista_avanzada")), "tracker": self.motor.tracker().configurado,
+                "nueva": self.motor.version.nueva, "avanzada": bool(self.config.get("vista_avanzada")), "packs": bool(self.config.get("temporadas_packs")), "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
 
     @staticmethod
@@ -206,6 +207,9 @@ class App:
         ("GET", r"/api/pendiente", "pendiente", True),
         ("POST", r"/api/simular/(mover|versiones|quitar|episodios|compartiendo)", "simular", True),
         ("GET", r"/api/cambios", "cambios", True),
+        ("GET", r"/api/casa", "casa", True),
+        ("GET", r"/api/deseos", "deseos", True),
+        ("POST", r"/api/deseos/(anadir|quitar)", "deseos_orden", True),
         ("GET", r"/api/torrents/buscar", "buscar_torrents", True),
         ("GET", r"/api/torrents/copia", "respaldo", True),
         ("GET", r"/api/torrents/copia\.zip", "respaldo_zip", True),
@@ -298,7 +302,7 @@ class App:
     def ajustes(self, ctx, cuerpo, q):
         c = self.motor.compartiendo
         return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "gestor": self.motor.cual_gestor, "gestor_da_torrent": self.motor.gestor().da_torrent, "gestores": [
-            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso}
+            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso, "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
 
     @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
@@ -320,7 +324,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -338,6 +342,15 @@ class App:
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
             elif clave in ("ds_dias_minimos", "espacio_minimo", "papelera_dias"):
                 cambios[clave] = self._entero(valor, 0, {"ds_dias_minimos": 365, "papelera_dias": 60}.get(clave, 50))
+            elif clave in ("ritmo_dia", "ritmo_noche", "ritmo_plex"):
+                try:
+                    cambios[clave] = max(0.0, min(1000.0, float(str(valor or 0).replace(",", "."))))
+                except ValueError as e:
+                    raise ErrorHTTP(400, "Escribe un número.") from e
+            elif clave in ("ritmo_desde", "ritmo_hasta"):
+                if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", str(valor)):
+                    raise ErrorHTTP(400, "Esa hora no es válida.")
+                cambios[clave] = str(valor)
             elif clave == "criterio_versiones":
                 v = valor if isinstance(valor, dict) else {}
                 cambios[clave] = {"quedan": "dos" if v.get("quedan") == "dos" else "una", "prefiero": "1080p" if v.get("prefiero") == "1080p" else "2160p",
@@ -351,8 +364,28 @@ class App:
                 cambios[clave] = str(valor or "").strip()
         if any(c in cambios and cambios[c] != self.config.get(c) for c in ("ds_url", "ds_usuario")):
             cambios["ds_dispositivo"] = ""
+        if cambios.get("familia") and not self.config.get("familia_clave"):
+            cambios["familia_clave"] = secrets.token_urlsafe(9)
         self.config.actualizar(cambios)
+        if any(c.startswith("ritmo_") for c in cambios):
+            self.motor.ritmo.aplicado, self.motor.ritmo._mirado = None, 0.0
         return self.ajustes(ctx, cuerpo, q)
+
+    def casa(self, ctx, cuerpo, q):
+        return self.motor.casa.buscar(str(q.get("q") or "")[:100])
+
+    def deseos(self, ctx, cuerpo, q):
+        return self.motor.deseos.estado()
+
+    def deseos_orden(self, ctx, cuerpo, q, orden):
+        try:
+            if orden == "anadir":
+                self.motor.deseos.anadir(cuerpo)
+            else:
+                self.motor.deseos.quitar(str(cuerpo.get("id") or ""))
+            return self.motor.deseos.estado()
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
 
     def api_formatos(self, ctx, cuerpo, q):
         return formatos.informacion()
@@ -1069,6 +1102,12 @@ def crear_manejador(app: App):
             self._enviar(codigo, json.dumps(nombrar(datos, app.motor.nombre_gestor), ensure_ascii=False).encode(), "application/json; charset=utf-8",
                          {"Cache-Control": "no-store", **(extra or {})})
 
+        def _familia(self, clave: str):
+            buena = app.config.get("familia_clave")
+            if not app.config.get("familia") or not buena or not secrets.compare_digest(clave.encode(), buena.encode()):
+                return self._json(404, {"error": "No encontrado"})
+            return self._enviar(200, familia.pagina(app.historial.lista(familia.CUANTOS * 3), time.time()).encode(), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+
         def _estatico(self, ruta: str):
             if ruta in ("/", "/index.html"):
                 ruta = "/index.html"
@@ -1092,6 +1131,8 @@ def crear_manejador(app: App):
             url = urllib.parse.urlsplit(self.path)
             if not url.path.startswith("/api/"):
                 if self.command in ("GET", "HEAD"):
+                    if url.path.startswith("/familia/"):
+                        return self._familia(url.path[len("/familia/"):])
                     return self._estatico(url.path)
                 return self._json(405, {"error": "Método no permitido"})
             q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}

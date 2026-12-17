@@ -725,11 +725,21 @@ class Peliculas:
         rep.resultado = {"hechas": hallados, "liberado": 0, "errores": list(dict.fromkeys(errores)), "texto": f"{hallados} de {len(lista)} reconocidas por el tracker"}
 
     # ---- reglas ----------------------------------------------------------
+    def _regla_versiones(self) -> int:
+        """Quita la versión peor según tu criterio. Lo dudoso no se toca, y lo que usa un torrent vuelve a Descargas y se sigue compartiendo."""
+        if not self.motor.config.get("regla_versiones"):
+            return 0
+        pedidos = [{"id": v["id"], "acciones": v["criterio"]["acciones"]} for v in self.estado()["versiones"]
+                   if not v["criterio"]["duda"] and "quitar" in v["criterio"]["acciones"].values()]
+        if pedidos:
+            log.info("Versiones peores que se quitan: %s", self.quitar(pedidos))
+        return len(pedidos)
+
     def reglas(self, ahora: float) -> None:
         """De madrugada: analizar lo nuevo y llevar las 4K a su carpeta, sin salir de su disco."""
         config, rep = self.motor.config, self.motor.repetidos
         hoy = time.strftime("%Y-%m-%d", time.localtime(ahora))
-        if rep.fase or not (config.get("regla_4k") or config.get("regla_analizar")):
+        if rep.fase or not (config.get("regla_4k") or config.get("regla_analizar") or config.get("regla_versiones")):
             return
         if self._regla == ("analizada", hoy):
             self._regla = ("hecha", hoy)
@@ -738,6 +748,8 @@ class Peliculas:
                            if c["es4k"] and c["destino"] and os.stat(c["destino"]).st_dev == os.stat(c["ruta"]).st_dev]
                 if pedidos:
                     self.motor.mover.lanzar(pedidos)
+                    return
+            self._regla_versiones()
         elif self._regla[1] != hoy and time.localtime(ahora).tm_hour == HORA_REGLAS and self.motor.tmdb().configurado:
             self._regla = ("analizada", hoy)
             self.analizar()

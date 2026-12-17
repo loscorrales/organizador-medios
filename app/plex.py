@@ -171,6 +171,11 @@ class Plex(ClienteJSON):
             if len(lista) < 500:
                 return
 
+    def viendo(self) -> int:
+        """Cuántas reproducciones hay ahora mismo."""
+        r = ((self._servidor("/status/sessions") or {}).get("MediaContainer") or {}).get("Metadata") or []
+        return sum((x.get("Player") or {}).get("state") != "paused" for x in r)
+
     def sin_ver(self, antes_de: float) -> list[dict]:
         """Películas añadidas antes de esa fecha que no ha visto nadie de la casa: [{titulo, anio, desde, archivos}]."""
         vistas = {str(h.get("ratingKey")) for h in self._paginas("/status/sessions/history/all", {"sort": "viewedAt:desc"})}
