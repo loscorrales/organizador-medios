@@ -294,7 +294,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -495,7 +495,7 @@ class App:
         """Los números de la portada de Archivos, con lo que ya se sabe: no recorre los discos."""
         m, e = self.motor, self.motor.peliculas.estado()
         papelera = m.papelera.lista()
-        return {"avanzado": bool(self.config.get("archivos_avanzado")), "hecho": e["hecho"], "fase": m.repetidos.fase, "sin_archivo": (m.torrents.estado or {}).get("sin_archivo"), "sin_torrent": len(e["sin_torrent"]),
+        return {"avanzado": self.config.modulos()["archivos"], "hecho": e["hecho"], "fase": m.repetidos.fase, "sin_archivo": (m.torrents.estado or {}).get("sin_archivo"), "sin_torrent": len(e["sin_torrent"]),
                 "repetidas": sum(g["tamano"] * (len(g["copias"]) - 1) for g in m.repetidos.estado()["grupos"]) if m.repetidos.buscado else None,
                 "versiones": sum(c["tamano"] for v in e["versiones"] for c in v["copias"][1:]), "nombres": sum(not n["no_se"] for n in e["nombres"]),
                 "cuatrok": len(e["cuatrok"]), "mejorar": len(e["mejorar"]), "sagas": len(m.coleccion.sagas_incompletas()) if m.coleccion.sagas else None,

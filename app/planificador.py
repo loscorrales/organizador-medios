@@ -90,7 +90,7 @@ class Planificador(threading.Thread):
         """Lanza las tareas que tocan. Devuelve los id ejecutados."""
         ahora = ahora if ahora is not None else time.time()
         lanzadas = []
-        for tarea in self.config.tareas() if self.config.get("usar_ordenar", True) else []:
+        for tarea in self.config.tareas() if self.config.modulos()["ordenar"] else []:
             momento = proxima(tarea, self.historial.ultima_programada(tarea["id"]), ahora)
             if momento is None or momento > ahora:
                 continue

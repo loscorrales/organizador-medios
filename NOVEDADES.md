@@ -1,5 +1,9 @@
 # Novedades
 
+## 2.19.0
+
+- Modo lite: solo ordenar y renombrar, sin nada más en los menús
+
 ## 2.18.0
 
 - Cinco interruptores generales en Ajustes: ordenar, torrents, biblioteca, discos y trackers. Lo apagado no trabaja ni sale en los menús

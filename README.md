@@ -121,7 +121,11 @@ Si usas Watchtower, una etiqueta fija evita que cambie de versión por su cuenta
 
 ### Interruptores generales
 
-Arriba en **Ajustes**. Lo apagado no trabaja solo y desaparece de los menús; sus ajustes se
+Arriba en **Ajustes**. El **modo lite** deja la app en lo esencial, al estilo de FileBot: tareas,
+vista previa, nombres, correcciones, extras e historial con deshacer. Esconde todo lo demás y
+lo recupera tal como estaba al apagarlo.
+
+Lo apagado no trabaja solo y desaparece de los menús; sus ajustes se
 conservan.
 
 | Interruptor | De serie | Qué incluye |
