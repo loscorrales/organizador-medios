@@ -1,0 +1,172 @@
+"""Elegir desde Telegram qué película o serie es lo que no se identifica bien.
+
+Solo se escucha al chat configurado. Telegram no deja que dos programas escuchen
+al mismo bot: si otro lo está usando, esto se apaga solo para no estorbarle.
+"""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import os
+import threading
+import time
+import uuid
+
+from . import avisos
+from .analizador import analizar
+from .red import ErrorFuente
+
+log = logging.getLogger("botones")
+CADUCA = 30 * 86400
+OPCIONES = 4
+POR_TANDA = 5
+
+
+class Botones(threading.Thread):
+    ESPERA = 50                       # segundos que Telegram retiene cada consulta
+
+    def __init__(self, motor):
+        super().__init__(name="telegram", daemon=True)
+        self.motor, self.config = motor, motor.config
+        self.ruta = os.path.join(motor.config.carpeta, "dudas.json")
+        self._lock, self._siguiente, self._alto = threading.Lock(), 0, threading.Event()
+        try:
+            with open(self.ruta, encoding="utf-8") as f:
+                self.dudas = dict(json.load(f))
+        except (OSError, ValueError, TypeError):
+            self.dudas = {}
+
+    @property
+    def activo(self) -> bool:
+        return bool(self.config.get("telegram_botones")) and self.motor.novedades.puede
+
+    def _guardar(self) -> None:
+        limite = time.time() - CADUCA
+        self.dudas = {k: d for k, d in self.dudas.items() if d["fecha"] > limite}
+        with open(self.ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.dudas, f, ensure_ascii=False)
+        os.replace(self.ruta + ".tmp", self.ruta)
+
+    # ---- preguntar -------------------------------------------------------
+    def preguntar(self, tarea: dict, items: list[dict]) -> int:
+        """Un mensaje con botones por cada archivo dudoso del que no se haya preguntado ya."""
+        if not self.activo:
+            return 0
+        with self._lock:
+            ya = {d["origen"] for d in self.dudas.values()}
+        enviados = 0
+        for item in items:
+            tipo = (item.get("analisis") or {}).get("tipo")
+            if enviados >= POR_TANDA or item["origen"] in ya or tipo not in ("pelicula", "serie"):
+                continue
+            opciones = self._opciones(item, tipo)
+            id_ = uuid.uuid4().hex[:10]
+            filas = [[{"text": f"{o['titulo']} ({o['anio'] or '?'})"[:60], "callback_data": f"{id_}:{i}"}] for i, o in enumerate(opciones)]
+            filas.append([{"text": "Ninguna: lo miro en la web", "callback_data": f"{id_}:no"}])
+            texto = f"❓ <b>¿Qué es esto?</b>\n<code>{html.escape(item['nombre'])}</code>\n{html.escape(item.get('motivo') or '')}"
+            if not opciones:
+                texto += "\nNo encuentro nada parecido. Búscalo en la web."
+            try:
+                avisos._llamar(self.config.get("telegram_token"), "sendMessage", {
+                    "chat_id": self.config.get("telegram_chat"), "text": texto, "parse_mode": "HTML", "reply_markup": json.dumps({"inline_keyboard": filas})})
+            except avisos.ErrorAviso as e:
+                log.warning("Telegram: %s", e)
+                break
+            with self._lock:
+                self.dudas[id_] = {"tarea": tarea["id"], "origen": item["origen"], "tipo": tipo, "opciones": opciones, "fecha": time.time()}
+                self._guardar()
+            enviados += 1
+        return enviados
+
+    def _opciones(self, item: dict, tipo: str) -> list[dict]:
+        salida, c = [], item.get("coincidencia") or {}
+        if c.get("id") and c.get("fuente") == "tmdb":
+            salida.append({"id": c["id"], "titulo": c["titulo"], "anio": c["anio"]})
+        tmdb = self.motor.tmdb()
+        if tmdb.configurado:
+            try:
+                titulo = analizar(item["nombre"]).titulo or item["analisis"].get("titulo") or ""
+                salida += [{"id": r["id"], "titulo": r["titulo"], "anio": r["anio"]} for r in tmdb.buscar(tipo, titulo)] if titulo else []
+            except ErrorFuente as e:
+                log.info("%s", e)
+        return list({o["id"]: o for o in salida}.values())[:OPCIONES]
+
+    # ---- escuchar --------------------------------------------------------
+    def parar(self) -> None:
+        self._alto.set()
+
+    def run(self) -> None:
+        while not self._alto.is_set():
+            if not self.activo:
+                self._alto.wait(5)
+                continue
+            try:
+                self.escuchar()
+            except avisos.ErrorAviso as e:
+                if getattr(e, "codigo", None) == 409:
+                    self.config.actualizar({"telegram_botones": False})
+                    log.warning("Los botones de Telegram se han apagado: otro programa usa ese mismo bot. Crea uno solo para el organizador.")
+                    self.motor.novedades.enviar("⚠️ He apagado los botones: otro programa está usando este mismo bot. Crea un bot solo para el organizador y vuelve a activarlos.")
+                else:
+                    self._alto.wait(30)
+            except Exception:  # noqa: BLE001 - este hilo no debe morir
+                log.exception("Botones de Telegram")
+                self._alto.wait(60)
+
+    def escuchar(self) -> None:
+        lista = avisos._llamar(self.config.get("telegram_token"), "getUpdates", {
+            "offset": self._siguiente, "timeout": self.ESPERA, "allowed_updates": '["callback_query"]'}, espera=self.ESPERA + 15)
+        for u in lista or []:
+            self._siguiente = max(self._siguiente, int(u.get("update_id") or 0) + 1)
+            if u.get("callback_query"):
+                self.responder(u["callback_query"])
+
+    def responder(self, c: dict) -> None:
+        token, mensaje = self.config.get("telegram_token"), c.get("message") or {}
+        chat = str((mensaje.get("chat") or {}).get("id") or "")
+        if chat != str(self.config.get("telegram_chat")):
+            return                              # no es tu chat: ni se contesta
+        id_, _, cual = str(c.get("data") or "").partition(":")
+        with self._lock:
+            duda = self.dudas.get(id_)
+        final = True
+        if not duda or duda.get("hecha"):
+            texto = "Eso ya está resuelto o ha caducado."
+        elif cual == "no":
+            texto = "De acuerdo. Queda en «Ver qué haría» para que lo revises en la web."
+        else:
+            texto, final = self._aplicar(duda, cual)
+        try:
+            avisos._llamar(token, "answerCallbackQuery", {"callback_query_id": c.get("id") or "", "text": texto[:190]})
+            if final:
+                avisos._llamar(token, "editMessageText", {"chat_id": chat, "message_id": mensaje.get("message_id") or 0, "text": texto})
+        except avisos.ErrorAviso as e:
+            log.info("Telegram: %s", e)
+        if final and duda:
+            with self._lock:
+                duda["hecha"] = True
+                self._guardar()
+
+    def _aplicar(self, duda: dict, cual: str) -> tuple[str, bool]:
+        """(qué decir, si ya está resuelto)."""
+        from .motor import ErrorTarea, dentro
+        tarea, origen = self.config.tarea(duda["tarea"]), duda["origen"]
+        if not cual.isdigit() or int(cual) >= len(duda["opciones"]):
+            return "Esa opción no existe.", False
+        if not tarea or not dentro(origen, tarea["origen"]) or not os.path.isfile(origen):
+            return "Ese archivo ya no está en Descargas.", True
+        o = duda["opciones"][int(cual)]
+        item = self.motor.preparar(tarea, origen, os.path.getsize(origen), forzar={"tipo": duda["tipo"], "id": o["id"], "fuente": "tmdb"})
+        nombre = f"{o['titulo']} ({o['anio'] or '?'})"
+        if item["estado"] == "existe":
+            return f"{nombre}: ya la tienes en la biblioteca.", True
+        if item["estado"] != "listo":
+            return f"No se puede ordenar todavía: {item['motivo']}", False
+        try:
+            r = self.motor.aplicar(tarea, [item], "telegram")
+        except ErrorTarea:
+            return "Hay una tarea en marcha. Vuelve a pulsar en un momento.", False
+        if r["hechos"]:
+            return f"✅ Ordenado como {nombre}.", True
+        return f"No se pudo ordenar: {'; '.join(r['errores_detalle'])[:150]}", False

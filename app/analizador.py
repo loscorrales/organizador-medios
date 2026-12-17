@@ -27,7 +27,7 @@ _ETIQUETAS = (
 _RE_ETIQUETA = re.compile(r"(?<![a-z0-9])(?:" + _ETIQUETAS + r")(?![a-z0-9])", re.I)
 _RE_ANIO = re.compile(r"(?<![0-9])(19[0-9]{2}|20[0-9]{2})(?![0-9]|p\b)")
 _RE_SXE = re.compile(r"(?<![a-z0-9])s(\d{1,2})\s*[ ._-]?\s*e(\d{1,3})((?:\s*[-_. ]?\s*e?\d{1,3}(?![0-9p]))*)", re.I)
-_RE_NXN = re.compile(r"(?<![0-9a-z])(\d{1,2})x(\d{2,3})(?![0-9])", re.I)
+_RE_NXN = re.compile(r"(?<![0-9a-z])[ts]?(\d{1,2})x(\d{2,3})(?![0-9])", re.I)
 _RE_CAP = re.compile(r"cap(?:itulo|ítulo)?[ ._]*(\d{3,4})(?![0-9])", re.I)
 _RE_TEMP_CAP = re.compile(
     r"(?:temporada|season|t)[ ._]*(\d{1,2}).{0,40}?(?:cap[ií]tulo|episodio|episode|ep|cap)[ ._]*(\d{1,3})",

@@ -29,6 +29,8 @@ AJUSTES_INICIALES = {
     "ds_sin_verificar": False,
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
+    "telegram_botones": False,   # elegir desde Telegram lo que no se identifica; necesita un bot solo para esto
+    "pausar_sin_sitio": True,    # pausa las últimas descargas si no van a caber en su disco
     "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento
     "enlaces_en": "descargas",   # «descargas» o «compartiendo»: dónde se queda lo ya ordenado
     "aviso_semanal": True,       # resumen por Telegram los lunes
@@ -95,6 +97,7 @@ TAREA_INICIAL = {
     "espera_minutos": 10,
     "tamano_minimo_mb": 50,
     "solo_seguros": True,
+    "elegir_disco": False,       # cada película, a la carpeta de películas del disco con más sitio
     "si_existe": "saltar",       # «saltar» o «renombrar»
     "limpiar_restos": True,
     "notificar": True,

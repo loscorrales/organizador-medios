@@ -166,9 +166,10 @@ class Repetidos:
                 self.motor.mover.una(ruta, carpeta)
             except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
                 errores.append(f"{os.path.basename(ruta)}: {e.strerror if isinstance(e, OSError) else e}")
-        self.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20]}
+        texto = f"{hechas} quitada{'' if hechas == 1 else 's'}" + (" · en la papelera" if hechas and self.motor.papelera.dias else f" · {liberado / 1e9:.0f} GB libres")
+        self.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20], "texto": texto}
         if hechas and self.motor.config.get("aviso_torrents", True):
-            self.motor.novedades.enviar(html.escape(f"🧹 {hechas} copias repetidas quitadas · {liberado / 1e9:.0f} GB libres"))
+            self.motor.novedades.enviar(html.escape(f"🧹 Repetidas: {texto}"))
 
     def iguales(self, a: str, b: str) -> bool:
         with open(a, "rb") as x, open(b, "rb") as y:
@@ -200,12 +201,26 @@ class Repetidos:
                 operaciones.sustituir_por_enlace(enlace, conservar, duro=False)
             # Si la copia que sobra es la que usa el torrent (enlace duro), se queda ella con el nombre bueno:
             # así se libera el espacio de la otra y el torrent ni se entera.
+            papelera, libre = self.motor.papelera, 0
             if ahora[1].st_nlink > 1 and ahora[0].st_nlink == 1 and ahora[0].st_dev == ahora[1].st_dev:
-                os.replace(sobra, conservar)
+                vieja = f"{conservar}.{os.getpid()}.vieja"
+                os.link(conservar, vieja)                 # así `conservar` nunca deja de existir
+                try:
+                    os.replace(sobra, conservar)
+                except OSError:
+                    os.remove(vieja)
+                    raise
+                try:
+                    libre = papelera.tirar(vieja, "Repetidas", origen=sobra)
+                except OSError:
+                    os.remove(vieja)                      # queda otra idéntica: no hace falta guardarla
+                    libre = antes[0].st_size
+            elif ahora[1].st_nlink > 1:
+                os.remove(sobra)                          # sigue en Descargas con su otro nombre
             else:
-                os.remove(sobra)
+                libre = papelera.tirar(sobra, "Repetidas")
             self.motor.historial.cambiar_destino(sobra, conservar)
-        return antes[1].st_size if min(ahora[0].st_nlink, ahora[1].st_nlink) == 1 else 0
+        return libre
 
     def _enlaces_a(self, ruta: str) -> list[str]:
         real, hallados = os.path.realpath(ruta), []

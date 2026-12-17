@@ -12,6 +12,7 @@ from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtit
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
+from .botones import Botones
 from .coleccion import Coleccion
 from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
 from .copias import Copias
@@ -83,6 +84,8 @@ class Motor:
         self.coleccion = Coleccion(self)
         self.series = Series(self)
         self.resumen = ResumenSemanal(self)
+        self.botones = Botones(self)
+        self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
     # ---- fuentes ---------------------------------------------------------
     def _servicio(self, clase, *claves: str, **extra):
@@ -179,6 +182,35 @@ class Motor:
             return tarea["destino_peliculas_4k"]
         return tarea.get("destino_peliculas") or ""
 
+    def _mejor_disco(self, tarea: dict, base: str, ruta_en, tamano: int) -> str:
+        """Entre las carpetas de películas que ya usas, la del disco con más sitio. Si ya está en alguna, esa."""
+        cuando, carpetas, discos, reservado = self._discos
+        if time.monotonic() - cuando > 60:
+            carpetas, discos, reservado = self.mover.carpetas(), self.espacio.discos(), {}
+            self._discos = (time.monotonic(), carpetas, discos, reservado)
+        es4k = base == tarea.get("destino_peliculas_4k") or self.mover.parece_4k(base)
+        opciones = [base, *(c["ruta"] for c in carpetas if c["cuatrok"] == es4k and c["ruta"] != base)]
+        ya = next((b for b in opciones if os.path.lexists(ruta_en(b))), None)
+        if ya:
+            return ya
+        clave = ruta_en(base)
+        if clave in reservado:                            # ya se decidió hace un momento, al enseñar qué haría
+            return reservado[clave][0]
+        if tarea.get("modo") == "enlace_duro":           # no se puede enlazar entre discos: solo el suyo
+            opciones = [b for b in opciones if b == base or operaciones.admite_enlace(tarea["origen"], b)]
+        con_disco = [(b, d) for b in opciones if (d := self.espacio.de(b, discos))]
+        if not con_disco:
+            return base
+        sitio = lambda d: d["libre"] - d["bajando"] - sum(t for _, n, t in reservado.values() if n == d["nombre"])  # noqa: E731
+        mejor, d = max(con_disco, key=lambda x: sitio(x[1]))       # a igualdad, la de la tarea: va la primera
+        reservado[clave] = (mejor, d["nombre"], tamano)
+        return mejor
+
+    def _bases(self, tarea: dict) -> list[str]:
+        """Carpetas en las que esta tarea puede dejar archivos."""
+        bases = [tarea[c] for c in DESTINOS if tarea.get(c)]
+        return bases + ([c["ruta"] for c in self.mover.carpetas()] if tarea.get("elegir_disco") else [])
+
     # ---- escaneo ---------------------------------------------------------
     def archivos_candidatos(self, tarea: dict) -> tuple[list[tuple[str, int]], list[dict]]:
         """Devuelve (archivos listos, archivos que aún se están descargando)."""
@@ -271,7 +303,10 @@ class Motor:
             item["analisis"] = info.a_dict()
             item["titulo_episodio"] = episodio.get("titulo")
             datos = self._datos_nombre(ruta, info, titulo, anio, coincidencia, fuente, detalle, episodio)
-            item["destino"] = nombres.ruta(base, formato.aplicar(datos), os.path.splitext(nombre)[1])
+            partes, ext = formato.aplicar(datos), os.path.splitext(nombre)[1]
+            if info.tipo == "pelicula" and tarea.get("elegir_disco"):
+                base = self._mejor_disco(tarea, base, lambda b: nombres.ruta(b, partes, ext), tamano)
+            item["destino"] = nombres.ruta(base, partes, ext)
         except formatos.ErrorFormato as e:
             item.update(estado="error", motivo=f"Formato de nombre: {e}")
             return item
@@ -554,8 +589,7 @@ class Motor:
             raise operaciones.ErrorOperacion("Faltan datos del archivo.")
         if not dentro(origen, tarea["origen"]):
             raise operaciones.ErrorOperacion("El archivo no está en la carpeta de origen de la tarea.")
-        bases = [tarea.get(c) for c in DESTINOS if tarea.get(c)]
-        if not any(dentro(destino, b) for b in bases):
+        if not any(dentro(destino, b) for b in self._bases(tarea)):
             raise operaciones.ErrorOperacion("El destino está fuera de las carpetas de la tarea.")
         # Un acceso directo a una carpeta no puede llevar fuera de los discos permitidos.
         raices = [os.path.realpath(r) for r in raices_permitidas()]
@@ -622,7 +656,7 @@ class Motor:
                     bajados, avisos_sub = self.bajar_subtitulos(destino, info, item.get("coincidencia") or {})
                     mensajes += avisos_sub
                     resumen["subtitulos"] = resumen.get("subtitulos", 0) + len(bajados)
-                base = self._base_destino(tarea, info)
+                base = max((b for b in self._bases(tarea) if dentro(destino, b)), key=len, default=self._base_destino(tarea, info))
                 self.historial.registrar(
                     tarea=tarea, origen=item["origen"], destino=destino, modo=modo_real,
                     tipo=item["analisis"]["tipo"], titulo=titulo, tamano=tamano, estado="hecho",
@@ -717,7 +751,7 @@ class Motor:
         """Escanea y aplica lo que sea seguro (o todo lo identificado si la
         tarea no exige seguridad)."""
         previa = self.vista_previa(tarea)
-        aplicables, revisar, existen, nuevos = [], 0, 0, 0
+        aplicables, revisar, existen, nuevos, dudosos = [], 0, 0, 0, []
         for item in previa["items"]:
             if item["estado"] == "listo" or (item["estado"] == "revisar" and item.get("destino")
                                              and not tarea.get("solo_seguros", True)):
@@ -727,14 +761,17 @@ class Motor:
                 if item["origen"] not in self._revisar_avisados:
                     self._revisar_avisados.add(item["origen"])
                     nuevos += 1
+                    dudosos.append(item)
             elif item["estado"] == "existe" and item.get("enlazado"):
                 # Se cortó justo entre enlazar y apuntarlo: se apunta ahora.
                 self.historial.enlace_reparado(item["origen"], item["destino"], "enlace_duro", item["tamano"])
             elif item["estado"] == "existe":
                 existen += 1
-        return self.aplicar(tarea, aplicables, disparo,
-                            {"revisar": revisar, "revisar_nuevos": nuevos, "existen": existen,
-                             "esperando": len(previa["esperando"])})
+        resumen = self.aplicar(tarea, aplicables, disparo,
+                               {"revisar": revisar, "revisar_nuevos": nuevos, "existen": existen,
+                                "esperando": len(previa["esperando"])})
+        self.botones.preguntar(tarea, dudosos)
+        return resumen
 
     # ---- seguir compartiendo ---------------------------------------------
     def revisar_enlaces(self, solo_historial: bool = False) -> list[dict]:
