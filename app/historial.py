@@ -150,11 +150,28 @@ class Historial:
                        titulo=os.path.splitext(os.path.basename(destino))[0], tamano=tamano, estado="reparado",
                        mensaje="Enlace de Descargas reparado.")
 
-    def anotar_cambio(self, tipo: str, antes: str, ahora: str, tamano: int) -> None:
-        self._ejecutar("INSERT INTO cambios (fecha, tipo, antes, ahora, tamano) VALUES (?,?,?,?,?)", (time.time(), tipo, antes, ahora, tamano))
+    def anotar_cambio(self, tipo: str, antes: str, ahora: str, tamano: int) -> int:
+        return self._ejecutar("INSERT INTO cambios (fecha, tipo, antes, ahora, tamano) VALUES (?,?,?,?,?)", (time.time(), tipo, antes, ahora, tamano))
 
     def cambios(self, limite: int = 100) -> list[dict]:
         return self._filas("SELECT * FROM cambios ORDER BY id DESC LIMIT ?", (limite,))
+
+    def por_dias(self, papelera: list[dict], limite: int = 300) -> list[dict]:
+        """Lo que entró, se movió y se quitó, día a día: [{dia, entran, cambian, salen, errores}]."""
+        dias: dict[str, dict] = {}
+
+        def poner(fecha: float, donde: str, texto: str) -> None:
+            d = dias.setdefault(time.strftime("%Y-%m-%d", time.localtime(fecha)), {"entran": [], "cambian": [], "salen": [], "errores": []})
+            if texto and texto not in d[donde]:
+                d[donde].append(texto)
+        ops = self._filas("SELECT fecha, titulo, origen, estado FROM operaciones WHERE estado IN ('hecho','error') ORDER BY id DESC LIMIT ?", (limite,))
+        for o in ops:
+            poner(o["fecha"], "entran" if o["estado"] == "hecho" else "errores", o["titulo"] or os.path.basename(o["origen"]))
+        for c in self._filas("SELECT fecha, tipo, ahora FROM cambios WHERE deshecho_en IS NULL ORDER BY id DESC LIMIT ?", (limite,)):
+            poner(c["fecha"], "cambian", f"{os.path.splitext(os.path.basename(c['ahora']))[0]} ({c['tipo']})")
+        for x in papelera:
+            poner(x["fecha"], "salen", x["nombre"])
+        return [{"dia": d, **v} for d, v in sorted(dias.items(), reverse=True)][:60]
 
     def cambio(self, id_: int) -> dict | None:
         return next(iter(self._filas("SELECT * FROM cambios WHERE id=?", (id_,))), None)

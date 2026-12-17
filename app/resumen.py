@@ -37,14 +37,14 @@ class ResumenSemanal:
 
     def revisar(self, ahora: float) -> bool:
         t = time.localtime(ahora)
-        if not self.motor.config.get("aviso_semanal", True) or not self.motor.novedades.puede or t.tm_wday != DIA or t.tm_hour != HORA \
+        if self.motor.novedades.modo("semanal") == "no" or not self.motor.novedades.puede or t.tm_wday != DIA or t.tm_hour != HORA \
                 or ahora - self.enviado < SEMANA / 2:
             return False
         self.enviado = ahora                  # aunque falle el envío: mejor uno de menos que repetirlo toda la mañana
         texto = self.texto(ahora)
         self.vaciado = 0
         self._guardar()
-        self.motor.novedades.enviar(texto)
+        self.motor.novedades.enviar(texto, tipo="semanal")
         return True
 
     def _ratio(self) -> list[str]:

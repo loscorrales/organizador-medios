@@ -23,7 +23,8 @@ interfaz web en castellano, tareas programadas e integración con tu gestor de t
 | **Tracker** | Busca en un tracker UNIT3D el `.torrent` de lo que ya tienes, o una versión mejor |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
-| **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex, y resumen los lunes |
+| **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando ya está en Plex. [Eliges cuáles](#avisos) y si llegan al momento o juntos por la mañana |
+| **Bot de descargas** | [Se conecta](#bot-de-descargas) con un bot de Telegram en su propio contenedor |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles), 4K y discos `.iso` en carpeta propia |
 | **Sencillo o Avanzado** | Se elige en cada pantalla: lo justo, o todo a la vista |
 | **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
@@ -137,6 +138,7 @@ conservan.
 |---|---|---|
 | **Ordenar descargas** | Sí | Las tareas programadas. Apagado, solo se ejecutan a mano |
 | **Torrents** | Sí | Estado en el gestor, avisos, arreglos automáticos y copia de los `.torrent` |
+| **Archivos** | Sí | El menú para vincular, limpiar Descargas y la papelera |
 | **Biblioteca** | No | Repetidas, versiones, nombres, 4K, series, sagas, idioma, dañados y reglas nocturnas |
 | **Discos** | Sí | Avisos de espacio, pausar lo que no cabe, elegir disco y repartir |
 | **Trackers** | No | Búsqueda, descarga y resiembra con trackers UNIT3D |
@@ -485,7 +487,19 @@ TMDB y el título actual con el de la descarga. Se admiten los márgenes habitua
 - **Buscar en el tracker**: si tiene un archivo con esos bytes exactos, dice qué
   película es.
 
-Nada se renombra solo.
+Nada se renombra solo. Cuando corriges un título, la app lo recuerda para los siguientes con
+ese nombre; en «Lo que he aprendido de ti» se puede quitar.
+
+### Nombres en bloque
+
+Calcula cómo se llamaría cada película y episodio con tu formato. Eliges por grupos, se
+renombran de uno en uno y se pueden deshacer todos juntos. Los torrents no se interrumpen. Lo
+que no está identificado con seguridad, o chocaría con otro archivo, no se toca.
+
+### Arréglalo todo
+
+En Inicio. Rehace accesos directos rotos, reanuda torrents parados y quita carpetas sin nada
+dentro. No borra ningún vídeo: lo que necesita una decisión te lo deja en una lista.
 
 ### Enlaces
 
@@ -612,6 +626,26 @@ Es opcional: la caja de búsqueda aparece en **Torrents** al configurar un
 Se puede filtrar por calidad, castellano y freeleech, y ordenar por semillas, fecha o
 tamaño. Indica lo que ya tienes y lo que ya está en el gestor. Al descargar va a la
 carpeta de Descargas con más sitio, siempre que quepa, y al terminar se ordena solo.
+
+### Avisos
+
+En **Ajustes → Avisos**, para cada tipo: al momento, por la mañana (todo en un mensaje) o
+nunca. También puedes pedir silencio de noche. Con los botones de Telegram activados se cambia
+desde el chat con `/avisos`, y con el bot de descargas conectado, con `/notificaciones`.
+
+### Bot de descargas
+
+Opcional. Une la app con [bot-descargas](https://github.com/loscorrales/bot-descargas), que
+sigue en su contenedor: él recibe tus enlaces y baja; el organizador le contesta si ya lo
+tienes, si cabe y cuándo está listo.
+
+1. **Ajustes → Bot de descargas → Conectar**.
+2. Escríbele al bot la línea que aparece: `/conectar http://IP-DEL-NAS:8765`.
+3. Comprueba que el código es el mismo y pulsa **Permitir**.
+
+La clave la crea el bot y aquí solo se guarda su huella. Con ella no se pueden leer ajustes ni
+claves. Solo vale durante los diez minutos en que la puerta está abierta, y se quita con
+**Desconectar**. Si el bot se apaga, los avisos salen por el camino de siempre.
 
 ### Elegir la película desde Telegram
 

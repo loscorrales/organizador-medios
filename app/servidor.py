@@ -16,7 +16,7 @@ import uuid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, familia, formatos, mediainfo, operaciones, planificador
+from . import __version__, acceso, avisos, familia, formatos, mediainfo, novedades, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -208,6 +208,13 @@ class App:
         ("POST", r"/api/simular/(mover|versiones|quitar|episodios|compartiendo)", "simular", True),
         ("GET", r"/api/cambios", "cambios", True),
         ("GET", r"/api/casa", "casa", True),
+        ("GET", r"/api/dias", "dias", True),
+        ("GET", r"/api/arreglar", "arreglar", True),
+        ("POST", r"/api/arreglar", "arreglar_ya", True),
+        ("GET", r"/api/bloque", "bloque", True),
+        ("POST", r"/api/bloque/(mirar|aplicar|deshacer)", "bloque_orden", True),
+        ("GET", r"/api/aprendido", "aprendido", True),
+        ("POST", r"/api/aprendido/olvidar", "aprendido_olvidar", True),
         ("GET", r"/api/deseos", "deseos", True),
         ("POST", r"/api/deseos/(anadir|quitar)", "deseos_orden", True),
         ("GET", r"/api/torrents/buscar", "buscar_torrents", True),
@@ -253,6 +260,11 @@ class App:
         ("GET", r"/api/carpetas", "api_carpetas", True),
         ("POST", r"/api/carpetas", "crear_carpeta", True),
         ("GET", r"/api/registro", "api_registro", True),
+        ("GET", r"/api/puente", "puente", True),
+        ("POST", r"/api/puente/(abrir|permitir|olvidar)", "puente_orden", True),
+        # Para el bot de descargas, con su propia clave
+        ("POST", r"/api/bot/emparejar", "bot_emparejar", False),
+        ("POST", r"/api/bot/(hola|consultar|seguir|novedades|quitar|avisos)", "bot_orden", False),
     ]
 
     def estado(self, ctx, cuerpo, q):
@@ -302,7 +314,7 @@ class App:
     def ajustes(self, ctx, cuerpo, q):
         c = self.motor.compartiendo
         return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "gestor": self.motor.cual_gestor, "gestor_da_torrent": self.motor.gestor().da_torrent, "gestores": [
-            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso, "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
+            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso, "tipos_aviso": [{"id": t, "nombre": n, "detalle": d, "modo": self.motor.novedades.modo(t)} for t, (n, d, _) in novedades.TIPOS.items()], "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
 
     @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
@@ -324,7 +336,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia", "usar_archivos", "avisos_silencio"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -347,7 +359,10 @@ class App:
                     cambios[clave] = max(0.0, min(1000.0, float(str(valor or 0).replace(",", "."))))
                 except ValueError as e:
                     raise ErrorHTTP(400, "Escribe un número.") from e
-            elif clave in ("ritmo_desde", "ritmo_hasta"):
+            elif clave == "avisos":
+                v = valor if isinstance(valor, dict) else {}
+                cambios[clave] = {**(self.config.get("avisos") or {}), **{t: m for t, m in v.items() if t in novedades.TIPOS and m in novedades.MODOS}}
+            elif clave in ("ritmo_desde", "ritmo_hasta", "avisos_hora", "avisos_callar"):
                 if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", str(valor)):
                     raise ErrorHTTP(400, "Esa hora no es válida.")
                 cambios[clave] = str(valor)
@@ -373,6 +388,42 @@ class App:
 
     def casa(self, ctx, cuerpo, q):
         return self.motor.casa.buscar(str(q.get("q") or "")[:100])
+
+    def arreglar(self, ctx, cuerpo, q):
+        """Lo que se hizo, y lo que queda por decidir."""
+        a, r = self.motor.arreglar, self.motor.repetidos
+        if r.fase == "arreglando":
+            return {"en_marcha": True, "progreso": r.progreso}
+        return {"en_marcha": False, "hecho": a.hecho, "fallos": a.fallos, "cuando": a.cuando, "decidir": self._calcular_pendiente()["pendiente"]}
+
+    def arreglar_ya(self, ctx, cuerpo, q):
+        try:
+            self.motor.arreglar.lanzar()
+            return {"en_marcha": True}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def dias(self, ctx, cuerpo, q):
+        return {"dias": self.historial.por_dias(self.motor.papelera.lista())}
+
+    def bloque(self, ctx, cuerpo, q):
+        return self.motor.enbloque.estado()
+
+    def bloque_orden(self, ctx, cuerpo, q, orden):
+        b, rutas = self.motor.enbloque, cuerpo.get("rutas")
+        if orden == "aplicar" and not isinstance(rutas, list):
+            raise ErrorHTTP(400, "No has elegido nada.")
+        try:
+            return {"cuantos": b.aplicar([str(r) for r in rutas][:50000]) if orden == "aplicar" else b.deshacer() if orden == "deshacer" else b.mirar()}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def aprendido(self, ctx, cuerpo, q):
+        return {"casos": self.motor.aprendido.lista()}
+
+    def aprendido_olvidar(self, ctx, cuerpo, q):
+        self.motor.aprendido.olvidar(str(cuerpo.get("clave") or ""))
+        return self.aprendido(ctx, cuerpo, q)
 
     def deseos(self, ctx, cuerpo, q):
         return self.motor.deseos.estado()
@@ -1061,6 +1112,46 @@ class App:
             raise ErrorHTTP(400, f"No se pudo crear: {e.strerror}") from e
         return self.carpetas(nueva)
 
+    def puente(self, ctx, cuerpo, q):
+        return self.motor.puente.estado()
+
+    def puente_orden(self, ctx, cuerpo, q, orden):
+        p = self.motor.puente
+        try:
+            p.permitir(cuerpo.get("codigo")) if orden == "permitir" else p.abrir() if orden == "abrir" else p.olvidar()
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+        return p.estado()
+
+    def bot_emparejar(self, ctx, cuerpo, q):
+        try:
+            return self.motor.puente.emparejar(cuerpo.get("clave"), cuerpo.get("nombre"))
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(403, str(e)) from e
+
+    def bot_orden(self, ctx, cuerpo, q, orden):
+        p = self.motor.puente
+        if not p.vale(ctx.get("autoriza", "").removeprefix("Bearer ").strip()):
+            raise ErrorHTTP(401, "Este bot no está conectado.")
+        p.visto = self.motor.reloj()
+        try:
+            if orden == "consultar":
+                return p.consultar(cuerpo)
+            if orden == "seguir":
+                return {"sigue": p.seguir(cuerpo.get("nombre"))}
+            if orden == "novedades":
+                recibidos = cuerpo.get("recibidos")
+                return {"listos": p.novedades(recibidos if isinstance(recibidos, list) else [])}
+            if orden == "quitar":
+                texto = p.quitar(cuerpo.get("id"))
+                self.olvidar_vistas()
+                return {"texto": texto}
+            if orden == "avisos":
+                return {"avisos": p.avisos(cuerpo.get("cambiar"))}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+        return {"ok": True, "version": __version__}
+
     def api_registro(self, ctx, cuerpo, q):
         return {"lineas": list(self.registro.lineas)[-200:]}
 
@@ -1140,7 +1231,7 @@ def crear_manejador(app: App):
                 token = self._token()
             except cookies.CookieError:
                 token = None
-            ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token)}
+            ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token), "autoriza": self.headers.get("Authorization", "")}
             for metodo, patron, funcion, requiere in rutas:
                 m = patron.match(url.path)
                 if not m or metodo != self.command:
@@ -1174,7 +1265,7 @@ def crear_manejador(app: App):
                     try:
                         respuesta = funcion(ctx, cuerpo, q, *m.groups())
                     finally:
-                        if self.command != "GET":
+                        if self.command != "GET" and not url.path.startswith("/api/bot/"):
                             app.olvidar_vistas()
                     extra = {}
                     if ctx.get("nueva_sesion"):

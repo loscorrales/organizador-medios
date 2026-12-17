@@ -15,11 +15,14 @@ import uuid
 
 from . import avisos
 from .analizador import analizar
+from .novedades import MODOS, TIPOS
 from .red import ErrorFuente
 
 log = logging.getLogger("botones")
 CADUCA = 30 * 86400
 OPCIONES = 4
+DIBUJO = {"ya": "🔔", "manana": "☀️", "no": "🔕"}
+MENU = "¿Qué quieres que te avise? Toca para cambiar:\n🔔 al momento · ☀️ por la mañana, todo junto · 🔕 nunca"
 POR_TANDA = 5
 
 
@@ -123,11 +126,28 @@ class Botones(threading.Thread):
 
     def escuchar(self) -> None:
         lista = avisos._llamar(self.config.get("telegram_token"), "getUpdates", {
-            "offset": self._siguiente, "timeout": self.ESPERA, "allowed_updates": '["callback_query"]'}, espera=self.ESPERA + 15)
+            "offset": self._siguiente, "timeout": self.ESPERA, "allowed_updates": '["callback_query", "message"]'}, espera=self.ESPERA + 15)
         for u in lista or []:
             self._siguiente = max(self._siguiente, int(u.get("update_id") or 0) + 1)
             if u.get("callback_query"):
                 self.responder(u["callback_query"])
+            elif str((u.get("message") or {}).get("text") or "").split("@")[0].strip().lower() in ("/avisos", "avisos"):
+                self.menu_avisos(str(((u["message"].get("chat")) or {}).get("id") or ""))
+
+    def _teclado(self) -> str:
+        n = self.motor.novedades
+        return json.dumps({"inline_keyboard": [[{"text": f"{DIBUJO[n.modo(t)]} {TIPOS[t][0]}", "callback_data": f"av:{t}"}] for t in TIPOS]})
+
+    def menu_avisos(self, chat: str) -> None:
+        if chat == str(self.config.get("telegram_chat")):
+            avisos._llamar(self.config.get("telegram_token"), "sendMessage", {"chat_id": chat, "text": MENU, "reply_markup": self._teclado()})
+
+    def _cambiar_aviso(self, c: dict, chat: str, tipo: str) -> None:
+        token, n = self.config.get("telegram_token"), self.motor.novedades
+        if tipo in TIPOS:
+            n.elegir(tipo, MODOS[(MODOS.index(n.modo(tipo)) + 1) % len(MODOS)])
+        avisos._llamar(token, "answerCallbackQuery", {"callback_query_id": c.get("id") or "", "text": {"ya": "Al momento", "manana": "Por la mañana", "no": "Nunca"}[n.modo(tipo)] if tipo in TIPOS else ""})
+        avisos._llamar(token, "editMessageText", {"chat_id": chat, "message_id": (c.get("message") or {}).get("message_id") or 0, "text": MENU, "reply_markup": self._teclado()})
 
     def responder(self, c: dict) -> None:
         token, mensaje = self.config.get("telegram_token"), c.get("message") or {}
@@ -135,6 +155,8 @@ class Botones(threading.Thread):
         if chat != str(self.config.get("telegram_chat")):
             return                              # no es tu chat: ni se contesta
         id_, _, cual = str(c.get("data") or "").partition(":")
+        if id_ == "av":
+            return self._cambiar_aviso(c, chat, cual)
         with self._lock:
             duda = self.dudas.get(id_)
         final = True

@@ -168,8 +168,8 @@ class Repetidos:
                 errores.append(f"{os.path.basename(ruta)}: {e.strerror if isinstance(e, OSError) else e}")
         texto = f"{hechas} quitada{'' if hechas == 1 else 's'}" + (" · en la papelera" if hechas and self.motor.papelera.dias else f" · {liberado / 1e9:.0f} GB libres")
         self.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20], "texto": texto}
-        if hechas and self.motor.config.get("aviso_torrents", True):
-            self.motor.novedades.enviar(html.escape(f"🧹 Repetidas: {texto}"))
+        if hechas:
+            self.motor.novedades.enviar(html.escape(f"🧹 Repetidas: {texto}"), tipo="limpieza")
 
     def iguales(self, a: str, b: str) -> bool:
         with open(a, "rb") as x, open(b, "rb") as y:

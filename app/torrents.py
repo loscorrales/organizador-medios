@@ -18,6 +18,7 @@ from . import enlaces, ocultas, operaciones, resembrar
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO, analizar
 from .comparar import normalizar
 from .descargas import Indice, Torrent
+from .novedades import Arreglo, Borrado
 from .red import ErrorFuente
 
 log = logging.getLogger("torrents")
@@ -25,6 +26,7 @@ COMPARTIENDO = "Compartiendo"
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
 INDICE_VALE = 3 * 3600               # segundos que se aprovecha el recorrido de todos los discos
+SIN_SUBIR = 6 * 3600
 TOPE_REHACER = 120                   # segundos por vuelta
 MAX_RECARGAS = 2                     # por torrent: si vuelve a atascarse, lo decide una persona
 MINIMO_SOLTAR = 3 * 86400            # aunque no se haya indicado el tiempo del tracker
@@ -45,6 +47,8 @@ class Vigilante:
         self._titulos: tuple[float, dict[tuple, str]] = (-1, {})
         self._arreglados: set[str] = set()
         self._recargas: dict[str, int] = {}
+        self._consultas = 0
+        self._subido: tuple[int, float, bool] = (-1, 0.0, False)   # (total, desde cuándo, si ya se ha dicho)
         self._vistos: dict[str, str] | None = None  # estado de cada uno en el último vistazo
         self.avisos_gestor: list[str] = []
         self._sin_arreglo: set[str] = set()         # borrados cuyo archivo no es seguro: lo decide una persona
@@ -598,7 +602,7 @@ class Vigilante:
                         ds.pausar([t.id])
                         self._notas[t.id] = ("En pausa para no gastar ratio: Download Station no ha reconocido los archivos y "
                                              "los estaba descargando otra vez.")
-                        self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + html.escape(f"«{nombre}»: {self._notas[t.id]}"))
+                        self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + html.escape(f"«{nombre}»: {self._notas[t.id]}"), tipo="torrents")
                         return "pausado"
                 else:
                     sospechas = 0
@@ -767,10 +771,10 @@ class Vigilante:
                 log.info("Accesos directos rehechos: %s", t["titulo"])
                 continue
             sitio = os.path.dirname(next(iter(elegidos.values())))
-            mensajes.append(f"«{t['titulo']}»: habías movido su archivo a {sitio}. Enlace rehecho.")
+            mensajes.append(Arreglo(f"«{t['titulo']}»: habías movido su archivo a {sitio}. Enlace rehecho."))
         if rehechos:
-            mensajes.append(f"Habías borrado de Descargas lo que necesita{'' if rehechos == 1 else 'n'} {rehechos} torrent{'' if rehechos == 1 else 's'} "
-                            "para compartir. Se han rehecho los accesos directos.")
+            mensajes.append(Arreglo(f"Habías borrado de Descargas lo que necesita{'' if rehechos == 1 else 'n'} {rehechos} torrent{'' if rehechos == 1 else 's'} "
+                                    "para compartir. Se han rehecho los accesos directos."))
         for t in problemas if rehacer else []:
             if not t["repetido"] or t["faltan"] or self._recargas.get(t["titulo"], 0) >= MAX_RECARGAS:
                 continue
@@ -781,7 +785,7 @@ class Vigilante:
                 mensajes.append(f"«{t['titulo']}» se ha atascado en Download Station y no se ha podido arreglar: {e}")
                 continue
             self._arreglados.add(t["id"])
-            mensajes.append(f"«{t['titulo']}» se había atascado en Download Station. Se ha vuelto a cargar.")
+            mensajes.append(Arreglo(f"«{t['titulo']}» se había atascado en Download Station. Se ha vuelto a cargar."))
         return mensajes + self._volver_a_enlazar(problemas)
 
     def _sin_carpeta(self, t: Torrent | None) -> bool:
@@ -830,7 +834,7 @@ class Vigilante:
                 self._recargas[t["titulo"]] = self._recargas.get(t["titulo"], 0) + 1
                 self._arreglados.add(t["id"])
                 verificando = True
-                mensajes.append(f"«{t['titulo']}» había dejado de compartir. Se ha vuelto a enlazar y se está verificando.")
+                mensajes.append(Arreglo(f"«{t['titulo']}» había dejado de compartir. Se ha vuelto a enlazar y se está verificando."))
             elif verificando and self._recargas.get(t["titulo"], 0) < MAX_RECARGAS:
                 self._arreglados.add(t["id"])         # está en la cola: aún no hay nada que avisar
         if reanudar:
@@ -842,6 +846,34 @@ class Vigilante:
                 self._terminados.difference_update(reanudar)
                 log.warning("%s", e)
         return mensajes
+
+    def _equivalente(self, t: dict) -> str:
+        """Si hay otro torrent con ese mismo archivo, se dice. Como mucho unos pocos por vuelta: cada consulta tarda."""
+        tracker = self.motor.tracker()
+        if not tracker.configurado or self._consultas >= 5:
+            return ""
+        self._consultas += 1
+        mayor = next((x.archivos for x in self.motor.gestor().torrents() if x.id == t["id"]), [])
+        nombre, tamano = max(((os.path.basename(n), s) for n, s, _ in mayor), default=("", 0), key=lambda x: x[1])
+        a = analizar(nombre or t["titulo"])
+        try:
+            otro = tracker.con_tamano(tracker.buscar(name=a.titulo), tamano or t["tamano"]) if a.titulo else None
+        except ErrorFuente:
+            return ""
+        return f" Hay otro igual en tu tracker: «{otro['nombre']}»." if otro else " No encuentro otro igual."
+
+    def subida_parada(self, ahora: float) -> str:
+        """Horas sin subir nada habiendo gente que lo pide: suele ser el puerto del router."""
+        comparten = [t for t in self.motor.gestor().torrents() if t.estado == "seeding"]
+        total, piden = sum(t.subido for t in comparten), sum(t.piden for t in comparten)
+        if not comparten or not piden or total != self._subido[0]:
+            self._subido = (total, ahora, False)
+            return ""
+        _, desde, dicho = self._subido
+        if dicho or ahora - desde < SIN_SUBIR:
+            return ""
+        self._subido = (total, desde, True)
+        return f"Llevas {int((ahora - desde) // 3600)} horas sin subir nada y hay {piden} {'persona' if piden == 1 else 'personas'} pidiéndolo. Comprueba que el puerto de Download Station está abierto en el router."
 
     def vistazo(self) -> bool:
         """Cada minuto, en Download Station: ¿alguno acaba de terminar o se ha parado? Entonces toca revisarlo ya."""
@@ -880,7 +912,7 @@ class Vigilante:
             self._turno.release()
 
     def _vigilar(self) -> list[str]:
-        mensajes = []
+        mensajes, self._consultas = [], 0
         rotos = [p for p in self.motor.revisar_enlaces(solo_historial=True) if p["estado"] == "roto"]
         arreglables = [p["origen"] for p in rotos if p["accion"]]
         if arreglables:
@@ -913,7 +945,7 @@ class Vigilante:
             if t["id"] in self._arreglados:
                 continue
             if t["tracker"] == "borrado" and self._trackers.get(id_) == "bien":
-                mensajes.append(f"El tracker ha borrado «{t['titulo']}». Puedes quitarlo en Archivos.")
+                mensajes.append(Borrado(f"El tracker ha borrado «{t['titulo']}».{self._equivalente(t)} Puedes quitarlo en Archivos."))
                 continue
             if t["estado"] == "error" and not t["repetido"] and t["visible"] and not t["faltan"] and (id_ in propios or antes == "seeding") \
                     and self._reintentos.get(id_, 0) < MAX_REINTENTOS:

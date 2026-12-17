@@ -66,8 +66,8 @@ class Mover:
                 errores.append(f"{os.path.basename(ruta)}: {e.strerror if isinstance(e, OSError) else e}")
         self.motor.peliculas._guardar()
         rep.resultado = {"hechas": hechas, "liberado": 0, "errores": errores[:20], "texto": f"{hechas} movida{'' if hechas == 1 else 's'}"}
-        if hechas and self.motor.config.get("aviso_torrents", True):
-            self.motor.novedades.enviar(html.escape(f"📦 {hechas} películas cambiadas de carpeta"))
+        if hechas:
+            self.motor.novedades.enviar(html.escape(f"📦 {hechas} películas cambiadas de carpeta"), tipo="limpieza")
 
     def _cabe(self, carpeta: str, tamano: int, reservado: int = 0) -> None:
         """Cuenta también lo que Download Station aún tiene que bajar a ese disco."""
@@ -127,10 +127,12 @@ class Mover:
         log.info("Movida: %s → %s", ruta, nueva)
         return nueva
 
-    def _trasladar(self, ruta: str, nueva: str, carpeta: str) -> str:
-        """Cambia la ruta de una película y sus subtítulos, dentro de su disco o a otro."""
+    def _trasladar(self, ruta: str, nueva: str, carpeta: str, limite: str | None = "", plex: bool = True) -> str:
+        """Cambia la ruta de una película y sus subtítulos, dentro de su disco o a otro.
+
+        `limite`: hasta dónde se quitan las carpetas que queden vacías; sin decirlo, la de películas."""
         p = self.motor.peliculas
-        base, tamano = p.base(ruta), os.path.getsize(ruta)
+        base, tamano = p.base(ruta) if limite == "" else limite, os.path.getsize(ruta)
         with self.motor._lock:
             if os.path.lexists(nueva):
                 raise operaciones.ErrorOperacion("en esa carpeta ya hay una con el mismo nombre.")
@@ -154,7 +156,8 @@ class Mover:
         if ruta in p.archivos:
             p.archivos[nueva] = p.archivos.pop(ruta)
             p.archivos[nueva]["fecha"] = os.stat(nueva).st_mtime_ns
-        p._avisar_plex([ruta, nueva])
+        if plex:
+            p._avisar_plex([ruta, nueva])
         return nueva
 
     # ---- deshacer --------------------------------------------------------

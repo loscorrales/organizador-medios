@@ -72,7 +72,7 @@ class Compartiendo:
         self._guardar()
         log.warning("Compartiendo: %s", mensaje)
         self.motor.novedades.enviar("⚠️ <b>Compartiendo</b>\n" + mensaje.replace("&", "&amp;").replace("<", "&lt;")
-                                    + "\nNo se moverá ningún torrent más hasta que lo revises en Ajustes.")
+                                    + "\nNo se moverá ningún torrent más hasta que lo revises en Ajustes.", tipo="torrents")
 
     def pendientes(self) -> list:
         """Torrents ya ordenados que siguen sueltos en Descargas."""

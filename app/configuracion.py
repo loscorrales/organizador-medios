@@ -57,10 +57,13 @@ AJUSTES_INICIALES = {
     "temporadas_packs": False,   # avisar de las temporadas completas que tienes en capítulos sueltos
     "familia": False,            # la página de lo último que ha llegado, sin contraseña
     "familia_clave": "",         # su dirección, que no se puede adivinar
+    "bot_huella": "",            # la del bot de descargas conectado; la clave solo la tiene él
+    "bot_nombre": "",
     "vista_avanzada": False,     # Torrents y Archivos con todo a la vista
     "modo_lite": False,          # solo ordenar y renombrar, como si lo demás estuviera apagado
     "usar_ordenar": True,        # las tareas programadas
     "usar_torrents": True,       # vigilar y arreglar lo de Download Station; protegerlo se hace siempre
+    "usar_archivos": True,       # el menú Archivos
     "archivos_avanzado": False,  # repetidas, versiones, nombres, series…
     "usar_discos": True,         # espacio libre, pausar lo que no cabe, repartir
     "usar_trackers": False,
@@ -68,7 +71,11 @@ AJUSTES_INICIALES = {
     "espacio_minimo": 5,         # avisar si a un disco le queda menos de este tanto por ciento; 0 = no avisar
     "quien_avisa": "organizador",  # «organizador», «plex» o «nadie»
     "aviso_ficha": True,
-    "aviso_torrents": True,
+    "aviso_torrents": True,      # hasta la 2.23; ahora cada tipo se elige en «avisos»
+    "avisos": {},                # {tipo: «ya», «manana» o «no»}; lo que no esté, como en novedades.TIPOS
+    "avisos_hora": "09:00",      # cuándo llega lo de «por la mañana»
+    "avisos_silencio": False,    # de noche no llega nada: se junta con lo de la mañana
+    "avisos_callar": "23:00",
     "extras": [],                # partes opcionales que se enseñan en la web
     # Otras fuentes, todas opcionales
     "tvdb_clave": "",
@@ -103,7 +110,7 @@ AJUSTES_INICIALES = {
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
             "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
-MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers"}
+MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers"}
 EXTRAS = ("4k", "iso", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música", "destino_iso": "de discos ISO"}
@@ -173,6 +180,10 @@ class Configuracion:
         url, token = guardado.pop("tracker_url", ""), guardado.pop("tracker_token", "")      # hasta la 2.16 solo había uno
         if url and not guardado.get("trackers"):
             guardado["trackers"] = [{"id": "t1", "nombre": urllib.parse.urlsplit(url).hostname or url, "url": url, "token": token, "dias": None}]
+        if "avisos" not in guardado and guardado.get("aviso_torrents") is False:
+            guardado["avisos"] = {t: "no" for t in ("torrents", "arreglos", "limpieza")}
+        if "avisos" not in guardado and guardado.get("aviso_semanal") is False:
+            guardado["avisos"] = {"semanal": "no"}
         if guardado.get("trackers") and "usar_trackers" not in guardado:      # quien ya lo usaba lo sigue usando
             guardado["usar_trackers"] = True
         if "extras" not in guardado:  # hasta la 2.1 se enseñaba todo: se queda a la vista lo que se usa
@@ -248,7 +259,7 @@ class Configuracion:
     def publicos(self) -> dict:
         """Ajustes sin secretos completos, para mostrarlos en la web."""
         with self._lock:
-            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente")}
+            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente", "bot_huella")}
         for secreto in SECRETOS:
             d[secreto + "_puesta"] = bool(d.get(secreto))
             d[secreto] = ""
