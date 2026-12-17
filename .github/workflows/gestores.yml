@@ -1,0 +1,47 @@
+name: Gestores de torrents
+
+# Arranca cada gestor de verdad y recorre con él lo que haría un usuario.
+on:
+  pull_request:
+    paths: ["app/gestores.py", "tests/clientes_reales.py", ".github/workflows/gestores.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gestor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: qbittorrent, imagen: "ghcr.io/linuxserver/qbittorrent:latest", opciones: "-p 8080:8080", url: "http://127.0.0.1:8080", usuario: admin, clave: "" }
+          - { nombre: qbittorrent, imagen: "ghcr.io/linuxserver/qbittorrent:4.6.7", opciones: "-p 8080:8080", url: "http://127.0.0.1:8080", usuario: admin, clave: "" }
+          - { nombre: transmission, imagen: "ghcr.io/linuxserver/transmission:latest", opciones: "-p 9091:9091 -e USER=yo -e PASS=secreta", url: "http://127.0.0.1:9091", usuario: yo, clave: secreta }
+          - { nombre: deluge, imagen: "ghcr.io/linuxserver/deluge:latest", opciones: "-p 8112:8112", url: "http://127.0.0.1:8112", usuario: "", clave: deluge }
+          - { nombre: rtorrent, imagen: "ghcr.io/crazy-max/rtorrent-rutorrent:latest", opciones: "-p 8000:8000 -p 8080:8080", url: "http://127.0.0.1:8080/plugins/httprpc/action.php", usuario: "", clave: "" }
+          - { nombre: rtorrent, imagen: "ghcr.io/crazy-max/rtorrent-rutorrent:latest", opciones: "-p 8000:8000 -p 8080:8080", url: "http://127.0.0.1:8000/RPC2", usuario: "", clave: "" }
+    name: ${{ matrix.nombre }} (${{ matrix.imagen }} ${{ matrix.url }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pytest
+      - name: Arrancar
+        run: |
+          mkdir -p "$HOME/mundo/Descargas"; chmod -R a+rwX "$HOME/mundo"
+          docker run -d --name gestor -e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Europe/Madrid -v "$HOME/mundo:/downloads" ${{ matrix.opciones }} ${{ matrix.imagen }}
+          sleep 25
+      - name: Probar
+        run: |
+          clave='${{ matrix.clave }}'
+          if [ "${{ matrix.nombre }}" = qbittorrent ]; then
+            clave=$(docker logs gestor 2>&1 | sed -n 's/.*password is provided for this session: *//p' | tail -1 | tr -d '\r')
+          fi
+          python tests/clientes_reales.py ${{ matrix.nombre }} '${{ matrix.url }}' '${{ matrix.usuario }}' "$clave" "$HOME/mundo"
+      - if: always()
+        run: docker logs gestor 2>&1 | tail -40

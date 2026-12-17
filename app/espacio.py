@@ -67,7 +67,7 @@ class Espacio:
         return self.ultimo
 
     def _sumar_descargas(self, discos: list[dict], raices: list[str]) -> None:
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             return
         try:
@@ -102,7 +102,7 @@ class Espacio:
 
         Lo que reanudes tú a mano no se vuelve a pausar."""
         from .motor import raices_permitidas
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             return []
         if not self.motor.config.get("pausar_sin_sitio", True) or not self.motor.config.modulos()["discos"]:

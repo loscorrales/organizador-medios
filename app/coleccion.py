@@ -95,7 +95,7 @@ class Coleccion:
                 malos[ruta] = "No se puede leer: está dañado o no es un vídeo."
             elif real and oficial and oficial >= 40 and real < oficial * .7:
                 malos[ruta] = f"Dura {real} min y debería durar {oficial}: parece cortado."
-        vigilante, ds = self.motor.torrents, self.motor.download_station()
+        vigilante, ds = self.motor.torrents, self.motor.gestor()
         if ds.configurado:
             try:
                 lista = [t for t in ds.torrents() if t.bajado_entero and not t.sin_lista]
@@ -218,7 +218,7 @@ class Coleccion:
     def buscar_torrents(self, texto: str) -> dict:
         """Busca en el tracker un título, un enlace suyo o uno de IMDb o TMDB, y dice qué tienes ya."""
         lista = self.motor.tracker().encontrar(texto)
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         puestos = {t.tamano for t in ds.torrents()} if ds.configurado else set()
         mias: dict[int, list[str]] = {}
         for ruta, a in list(self.motor.peliculas.archivos.items()):
@@ -249,7 +249,7 @@ class Coleccion:
             ficha = resembrar.Ficha(datos)
         except resembrar.TorrentNoValido as e:
             raise operaciones.ErrorOperacion(str(e)) from e
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if any(t.titulo == ficha.nombre and t.tamano == ficha.total for t in ds.torrents(fresco=True)):
             raise operaciones.ErrorOperacion(f"«{ficha.nombre}» ya está en Download Station.")
         ds.anadir(datos, self._destino(max(tamano, ficha.total)))

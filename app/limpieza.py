@@ -48,7 +48,7 @@ class Limpieza:
 
     def _usados(self) -> tuple[set[str], set[int]]:
         """(rutas que usa algún torrent, tamaños de lo que les falta), en el estado que sean. Sin Download Station no se puede saber: se para."""
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             raise operaciones.ErrorOperacion("Conecta Download Station: sin él no se puede saber qué hace falta para compartir.")
         torrents, usados, perdidos = ds.torrents(fresco=True), set(), set()
@@ -58,6 +58,8 @@ class Limpieza:
         from .motor import raices_permitidas
         for t in torrents:
             carpeta = self.motor.torrents.carpeta_local(t.carpeta, raices_permitidas())
+            if not carpeta:                       # no se sabe dónde los tiene: se protege todo lo que ocupe lo mismo
+                perdidos |= {n for _, n, _ in t.archivos}
             if carpeta:
                 usados.add(_igualar(os.path.join(carpeta, t.titulo)))
             for ruta, tamano in self.motor.torrents.rutas(t, historial):

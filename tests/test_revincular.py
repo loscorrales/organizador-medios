@@ -87,8 +87,8 @@ def taller(ds, monkeypatch):  # noqa: F811
         x.bajar = lambda id_: fuentes[id_]
     motor.tracker = lambda: t
     puestos = []
-    motor.download_station().anadir = lambda datos, d: puestos.append(datos)
-    motor.download_station().reanudar = lambda ids: puestos.append(("sigue", *ids))
+    motor.gestor().anadir = lambda datos, d: puestos.append(datos)
+    motor.gestor().reanudar = lambda ids: puestos.append(("sigue", *ids))
     monkeypatch.setattr(motor.torrents, "custodiar", lambda *a, **k: "compartiendo")
     return base, descargas, motor, nas, destino, contenido, fuentes, puestos, falsos["uno"]
 

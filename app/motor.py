@@ -19,6 +19,7 @@ from .copias import Copias
 from .descargas import DownloadStation, Indice
 from .espacio import Espacio
 from .fuentes import OMDb, AniDB, Fuente, TVDB, TVmaze, titulo_util
+from .gestores import GESTORES, Gestor
 from .historial import Historial
 from .mover import Mover
 from .novedades import Novedades
@@ -131,8 +132,39 @@ class Motor:
     def plex(self) -> Plex:
         return self._servicio(Plex, "plex_url", "plex_token", "plex_cliente")
 
-    def download_station(self) -> DownloadStation:
+    @property
+    def cual_gestor(self) -> str:
+        """El elegido en Ajustes; vacío si ninguno."""
+        return self.config.get("gestor") or ("ds" if self.config.get("ds_url") else "")
+
+    def gestor(self) -> DownloadStation | Gestor:
+        """El programa que descarga los torrents: Download Station u otro, con el mismo trato."""
+        cual = self.cual_gestor
+        if cual in GESTORES and cual != "ds":
+            g = self._servicio(GESTORES[cual][0], "gestor_url", "gestor_usuario", "gestor_contrasena", "gestor_rutas", "gestor_sin_verificar")
+            operaciones.vigilante_de_enlaces = g.seguiria
+            return g
+        operaciones.vigilante_de_enlaces = None
+        if cual != "ds":
+            return DownloadStation("", "", "")
         return self._servicio(DownloadStation, "ds_url", "ds_usuario", "ds_contrasena", "ds_dispositivo", "ds_sin_verificar")
+
+    @property
+    def nombre_gestor(self) -> str:
+        cual = self.cual_gestor
+        return GESTORES[cual][0].servicio if cual in GESTORES else "tu gestor de torrents"
+
+    def cambiar_gestor(self, ajustes: dict) -> None:
+        """Guarda otro gestor y olvida lo que se sabía del anterior."""
+        if self.espacio.pausadas:
+            try:
+                self.gestor().reanudar(self.espacio.pausadas)      # no se deja nada a medias en el que se abandona
+            except ErrorFuente as e:
+                log.warning("%s", e)
+        self.config.actualizar(ajustes)
+        self.espacio.pausadas, self.espacio.respetar = [], []
+        self.espacio._guardar()
+        self.torrents = Vigilante(self)
 
     def tracker(self) -> Trackers:
         lista = self.config.get("trackers", []) if self.config.modulos()["trackers"] else []
@@ -144,7 +176,7 @@ class Motor:
 
     def indice_torrents(self) -> tuple[Indice | None, str]:
         """(qué torrent usa cada archivo, error si Download Station no contesta)."""
-        ds = self.download_station()
+        ds = self.gestor()
         if not ds.configurado:
             return None, ""
         try:
@@ -524,7 +556,7 @@ class Motor:
     def avisos_seeding(self, tarea: dict) -> list[str]:
         """Lo que conviene saber antes de tocar torrents."""
         if tarea.get("modo") == "mover":
-            if self.download_station().configurado:
+            if self.gestor().configurado:
                 return ["Los archivos que use un torrent se enlazarán en vez de moverse, para no dejar de compartir."]
             return ["Esta tarea está en «Solo mover»: los torrents dejarán de compartirse."]
         if tarea.get("modo") == "enlace_duro":

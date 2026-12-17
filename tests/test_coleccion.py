@@ -59,7 +59,7 @@ def test_archivos_danados(cine, monkeypatch):  # noqa: F811
         (base / "Peliculas" / f"{n}").write_bytes(c)
         (descargas / n).symlink_to(base / "Peliculas" / n)
     nas.tareas = [tarea_ds(n, "seeding", destino, (n, len(bueno))) for n in ("sano.mkv", "roto.mkv")]
-    motor.download_station().fuente = lambda id_: torrent(id_, (None, bueno))
+    motor.gestor().fuente = lambda id_: torrent(id_, (None, bueno))
     analizar()
     motor.coleccion.buscar_danados()
     esperar(motor)
@@ -119,7 +119,7 @@ def test_que_dejar_de_compartir(ds):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     motor.config.actualizar({"ds_dias_minimos": 7})
     quitadas = []
-    motor.download_station().quitar = lambda id_: quitadas.append(id_)
+    motor.gestor().quitar = lambda id_: quitadas.append(id_)
 
     def poner(id_, dias, subido, semillas, estado="seeding", dice="Success"):
         t = con_tracker(tarea_ds(id_, estado, destino, (f"{id_}.mkv", 1000)), dice)
@@ -179,7 +179,7 @@ def test_buscar_y_bajar_del_tracker(cine):  # noqa: F811
     motor.coleccion.opciones("serie", 5, 2)
     assert falso.pedidos[-1]["seasonNumber"] == "2"
     puestos = []
-    motor.download_station().anadir = lambda datos, d: puestos.append(d)
+    motor.gestor().anadir = lambda datos, d: puestos.append(d)
     t._archivo = lambda enlace: b"<html>esto no es un torrent</html>"
     with pytest.raises(ErrorOperacion):
         motor.coleccion.bajar("2", 9)

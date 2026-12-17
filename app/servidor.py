@@ -19,6 +19,7 @@ from . import __version__, acceso, avisos, formatos, mediainfo, operaciones, pla
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
+from .gestores import GESTORES, deducir_rutas
 from .historial import Historial
 from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
 from .musica import AcoustID
@@ -36,6 +37,20 @@ FUENTES = {"fuente_peliculas": ("tmdb", "omdb", "tvdb"), "fuente_series": ("tmdb
            "fuente_anime": ("tmdb", "tvdb", "anidb", "tvmaze"), "fuente_musica": ("acoustid", "musicbrainz", "etiquetas"),
            "orden_tvdb": ("official", "dvd", "absolute"), "quien_avisa": ("organizador", "plex", "nadie")}
 MAX_CONEXIONES = 40
+
+
+NOMBRE_DS = "Download Station"
+
+
+def nombrar(datos, nombre: str):
+    """Los mensajes hablan de Download Station: con otro gestor, llevan su nombre. Las rutas no se tocan."""
+    if nombre == NOMBRE_DS:
+        return datos
+    if isinstance(datos, str):
+        return datos if datos.startswith("/") else datos.replace(NOMBRE_DS, nombre)
+    if isinstance(datos, dict):
+        return {k: v if k == "gestores" else nombrar(v, nombre) for k, v in datos.items()}
+    return [nombrar(v, nombre) for v in datos] if isinstance(datos, list | tuple) else datos
 
 
 class RegistroEnMemoria(logging.Handler):
@@ -109,7 +124,7 @@ class App:
                            "proxima": prox, "ultima": ultima, "resultado": self.resultados.get(t["id"])})
         return {"tareas": tareas, "en_curso": self.motor.en_curso, "raices": raices_permitidas(),
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
-                "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.download_station().configurado else None, "modulos": usar,
+                "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.gestor().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
                 "nueva": self.motor.version.nueva, "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
@@ -216,6 +231,7 @@ class App:
         ("GET", r"/api/semillas", "semillas", True),
         ("POST", r"/api/semillas(/compartir)?", "semillas_orden", True),
         ("POST", r"/api/trackers", "guardar_tracker", True),
+        ("POST", r"/api/gestor", "guardar_gestor", True),
         ("DELETE", r"/api/trackers/(\w+)", "borrar_tracker", True),
         ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
         ("GET", r"/api/historial", "historial_", True),
@@ -272,7 +288,8 @@ class App:
 
     def ajustes(self, ctx, cuerpo, q):
         c = self.motor.compartiendo
-        return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso}
+        return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "gestor": self.motor.cual_gestor, "gestor_da_torrent": self.motor.gestor().da_torrent, "gestores": [
+            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso}
 
     @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
@@ -587,7 +604,7 @@ class App:
             if que == "olvidadas":
                 return {**comun, "olvidadas": c.olvidadas_ahora(), "plex": m.plex().configurado}
             if que == "soltar":
-                ds = m.download_station().configurado
+                ds = m.gestor().configurado
                 return {**comun, "ds": ds, "torrents": m.torrents.soltables() if ds else [], "dias": self.config.get("ds_dias_minimos", 7)}
             return {**comun, **m.series.estado()}
         except (ErrorFuente, operaciones.ErrorOperacion) as e:
@@ -877,6 +894,55 @@ class App:
         self.config.actualizar({"trackers": [nuevo if x is viejo else x for x in lista] if viejo else [*lista, nuevo]})
         return {"mensaje": f"{nuevo['nombre']} conectado."}
 
+    def guardar_gestor(self, ctx, cuerpo, q):
+        """Conecta con el gestor de torrents elegido, averigua cómo llama a las carpetas y lo guarda."""
+        cual = str(cuerpo.get("gestor") or "")
+        if cual and cual not in GESTORES:
+            raise ErrorHTTP(400, "Ese gestor no existe.")
+        if not cual:
+            self.motor.cambiar_gestor({"gestor": "", "ds_url": "", "ds_contrasena": "", "ds_dispositivo": "", "gestor_contrasena": ""})
+            return {"mensaje": "Sin gestor de torrents."}
+        if cual == "ds":
+            r = self.probar(ctx, cuerpo, q, "ds")
+            self.motor.cambiar_gestor({"gestor": "ds"})
+            return r
+        mismo = cual == self.motor.cual_gestor
+        url, clave = str(cuerpo.get("url") or "").strip(), str(cuerpo.get("contrasena") or "")
+        sin_verificar = bool(cuerpo.get("sin_verificar"))
+        if not clave and mismo and not cuerpo.get("sin_contrasena"):
+            if GESTORES[cual][0](url, "", "").url != self.config.get("gestor_url"):
+                clave = ""                                      # a otra dirección no se le manda la contraseña guardada
+            else:
+                clave = self.config.get("gestor_contrasena", "")
+        g = GESTORES[cual][0](url, str(cuerpo.get("usuario") or ""), clave, [], sin_verificar)
+        try:
+            mensaje = g.probar()
+            escritas = self._rutas_escritas(str(cuerpo.get("rutas") or ""))
+            raices = raices_permitidas()
+            deducidas, sin_ver = deducir_rutas(g, list(dict.fromkeys([*self.motor.torrents._carpetas(), *raices])))
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+        rutas = escritas or deducidas
+        self.motor.cambiar_gestor({"gestor": cual, "gestor_url": g.url, "gestor_usuario": g.usuario, "gestor_contrasena": clave, "gestor_rutas": rutas,
+                                   "gestor_sin_verificar": sin_verificar, "ds_dias_minimos": self._entero(cuerpo.get("ds_dias_minimos", self.config.get("ds_dias_minimos")), 0, 365)})
+        if not escritas and sin_ver:
+            mensaje += f" No encuentro aquí sus carpetas: {', '.join(sin_ver[:3])}. Móntalas en este contenedor o escribe la equivalencia en «Más opciones»."
+        return {"mensaje": mensaje, "rutas": rutas, "sin_ver": sin_ver}
+
+    @staticmethod
+    def _rutas_escritas(texto: str) -> list[list[str]]:
+        salida = []
+        for linea in texto.splitlines():
+            suya, igual, mia = (x.strip() for x in linea.partition("="))
+            if not linea.strip():
+                continue
+            if not igual or not mia.startswith("/") or not suya:
+                raise ErrorHTTP(400, "Escribe cada carpeta así: /downloads = /volume2/Descargas")
+            if not dentro_de_raices(mia) or not os.path.isdir(mia):
+                raise ErrorHTTP(400, f"Aquí no existe {mia}.")
+            salida.append([suya.rstrip("/") or "/", mia.rstrip("/")])
+        return salida
+
     def borrar_tracker(self, ctx, cuerpo, q, id_):
         self.config.actualizar({"trackers": [t for t in self.config.get("trackers", []) if t["id"] != id_]})
         return {"ok": True}
@@ -954,7 +1020,7 @@ def crear_manejador(app: App):
                 self.wfile.write(cuerpo)
 
         def _json(self, codigo: int, datos, extra: dict | None = None):
-            self._enviar(codigo, json.dumps(datos, ensure_ascii=False).encode(), "application/json; charset=utf-8",
+            self._enviar(codigo, json.dumps(nombrar(datos, app.motor.nombre_gestor), ensure_ascii=False).encode(), "application/json; charset=utf-8",
                          {"Cache-Control": "no-store", **(extra or {})})
 
         def _estatico(self, ruta: str):
@@ -969,6 +1035,8 @@ def crear_manejador(app: App):
                 return self._json(404, {"error": "No encontrado"})
             with open(fichero, "rb") as f:
                 datos = f.read()
+            if fichero.endswith(".js"):
+                datos = datos.replace(NOMBRE_DS.encode(), app.motor.nombre_gestor.encode())
             tipo = "application/manifest+json" if fichero.endswith(".webmanifest") else mimetypes.guess_type(fichero)[0] or "application/octet-stream"
             if tipo.startswith("text/") or tipo in ("application/javascript", "image/svg+xml"):
                 tipo += "; charset=utf-8"

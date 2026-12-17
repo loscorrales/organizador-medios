@@ -34,6 +34,7 @@ class Novedades:
     def enviar(self, texto: str, foto: str | bytes | None = None) -> None:
         if not self.puede or not texto:
             return
+        texto = texto.replace("Download Station", self.motor.nombre_gestor)
         try:
             avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto)
         except avisos.ErrorAviso as e:

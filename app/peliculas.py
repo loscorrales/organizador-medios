@@ -232,12 +232,18 @@ class Peliculas:
 
     def compartida_ahi(self, rutas: list[str]) -> bool:
         """¿Algún torrent la comparte desde la propia biblioteca? Entonces no se puede mover ni quitar."""
-        ds, suyas = self.motor.download_station(), {os.path.abspath(r) for r in rutas}
-        return ds.configurado and any(os.path.abspath(r) in suyas for t in ds.torrents() for r, _ in self.motor.torrents.rutas(t))
+        ds, suyas = self.motor.gestor(), {os.path.abspath(r) for r in rutas}
+        if not ds.configurado:
+            return False
+        from .motor import raices_permitidas
+        v, raices = self.motor.torrents, raices_permitidas()
+        medidas = {(os.path.basename(r), os.path.getsize(r)) for r in suyas if os.path.isfile(r)}
+        return any(os.path.abspath(r) in suyas for t in ds.torrents() for r, _ in v.rutas(t)) \
+            or any((os.path.basename(n), s) in medidas for t in ds.torrents() if not v.carpeta_local(t.carpeta, raices) for n, s, _ in t.archivos)
 
     def _con_torrent(self) -> set[int] | None:
         """Tamaños de todo lo que hay en Download Station; None si no se puede saber."""
-        ds = self.motor.download_station()
+        ds = self.motor.gestor()
         if not ds.configurado:
             return None
         try:
@@ -655,7 +661,7 @@ class Peliculas:
 
     def _hueco_en_ds(self) -> None:
         """Cada uno se verifica entero: no se añaden más de tres a la vez para no ahogar el NAS."""
-        rep, ds, fin = self.motor.repetidos, self.motor.download_station(), time.monotonic() + 6 * 3600
+        rep, ds, fin = self.motor.repetidos, self.motor.gestor(), time.monotonic() + 6 * 3600
         while not rep.parado and time.monotonic() < fin:
             try:
                 if sum(t.estado == "hash_checking" for t in ds.torrents(fresco=True)) < 3:
@@ -675,7 +681,7 @@ class Peliculas:
         destino = self.motor.torrents._destino_ds(carpeta)
         if not destino:
             raise operaciones.ErrorOperacion("No se puede saber cómo se llama Descargas en Download Station.")
-        self.motor.download_station().anadir(self.motor.tracker().bajar(mejor["id"]), destino)
+        self.motor.gestor().anadir(self.motor.tracker().bajar(mejor["id"]), destino)
         self.archivos[ruta]["mejor"] = None
         self._guardar()
         return mejor["nombre"]
