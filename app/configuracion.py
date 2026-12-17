@@ -30,6 +30,7 @@ AJUSTES_INICIALES = {
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
     "telegram_botones": False,   # elegir desde Telegram lo que no se identifica; necesita un bot solo para esto
+    "avisar_version": True,
     "pausar_sin_sitio": True,    # pausa las últimas descargas si no van a caber en su disco
     "archivos_avanzado": False,  # en Archivos, además de lo de los torrents, repetidas, versiones, series…
     "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento

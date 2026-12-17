@@ -28,10 +28,12 @@ from .limpieza import Limpieza
 from .red import ErrorFuente
 from .peliculas import Peliculas
 from .repetidos import Repetidos
+from .respaldo import Respaldo
 from .resumen import ResumenSemanal
 from .series import Series
 from .tmdb import TMDB
 from .torrents import Vigilante
+from .version import Version
 from .tracker import Tracker
 
 log = logging.getLogger("motor")
@@ -85,6 +87,8 @@ class Motor:
         self.series = Series(self)
         self.resumen = ResumenSemanal(self)
         self.botones = Botones(self)
+        self.respaldo = Respaldo(self)
+        self.version = Version(config)
         self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
     # ---- fuentes ---------------------------------------------------------

@@ -215,21 +215,45 @@ class Coleccion:
         lista.sort(key=lambda t: (t["castellano"], bool(t["semillas"]), t["resolucion"], t["semillas"]), reverse=True)
         return [{k: t[k] for k in ("id", "nombre", "tamano", "resolucion", "semillas", "castellano", "freeleech")} for t in lista[:40]]
 
-    def bajar(self, id_: str, tamano: int) -> None:
+    def buscar_torrents(self, texto: str) -> dict:
+        """Busca en el tracker un título, un enlace suyo o uno de IMDb o TMDB, y dice qué tienes ya."""
+        lista = self.motor.tracker().encontrar(texto)
+        ds = self.motor.download_station()
+        puestos = {t.tamano for t in ds.torrents()} if ds.configurado else set()
+        mias: dict[int, list[str]] = {}
+        for ruta, a in list(self.motor.peliculas.archivos.items()):
+            if a.get("id") and os.path.exists(ruta):
+                mias.setdefault(a["id"], []).append(a["media"].get("resolucion") or "?")
+        campos = ("id", "nombre", "tamano", "resolucion", "semillas", "castellano", "freeleech", "tipo", "categoria", "poster", "url", "fecha", "serie")
+        return {"torrents": [{**{k: t[k] for k in campos}, "puesto": t["tamano"] in puestos,
+                              "tengo": [] if t["serie"] else sorted(set(mias.get(t["tmdb"], [])))} for t in lista]}
+
+    def bajar(self, id_: str, tamano: int) -> str:
+        return self.anadir(self.motor.tracker().bajar(id_), tamano)
+
+    def _destino(self, tamano: int) -> str:
+        """La carpeta de Descargas con más sitio, como la escribe Download Station."""
         carpetas = [c for c in self.motor.torrents._carpetas() if os.path.isdir(c)]
         if not carpetas:
             raise operaciones.ErrorOperacion("No hay ninguna tarea con carpeta de Descargas.")
         carpeta = max(carpetas, key=lambda c: shutil.disk_usage(c).free)
-        datos = self.motor.tracker().bajar(id_)
-        try:
-            total = resembrar.Ficha(datos).total
-        except resembrar.TorrentNoValido as e:
-            raise operaciones.ErrorOperacion(str(e)) from e
-        self.motor.mover._cabe(carpeta, max(tamano, total))
+        self.motor.mover._cabe(carpeta, tamano)
         destino = self.motor.torrents._destino_ds(carpeta)
         if not destino:
             raise operaciones.ErrorOperacion("No se puede saber cómo se llama Descargas en Download Station.")
-        self.motor.download_station().anadir(datos, destino)
+        return destino
+
+    def anadir(self, datos: bytes, tamano: int = 0) -> str:
+        """Pone a bajar un .torrent y devuelve su nombre."""
+        try:
+            ficha = resembrar.Ficha(datos)
+        except resembrar.TorrentNoValido as e:
+            raise operaciones.ErrorOperacion(str(e)) from e
+        ds = self.motor.download_station()
+        if any(t.titulo == ficha.nombre and t.tamano == ficha.total for t in ds.torrents(fresco=True)):
+            raise operaciones.ErrorOperacion(f"«{ficha.nombre}» ya está en Download Station.")
+        ds.anadir(datos, self._destino(max(tamano, ficha.total)))
+        return ficha.nombre
 
 
 def quitar_varias(motor, trabajos: list[tuple[str | None, str]], conocidos: dict | None, motivo: str) -> None:

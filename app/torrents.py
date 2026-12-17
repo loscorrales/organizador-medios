@@ -308,6 +308,7 @@ class Vigilante:
                 continue
             hechos += 1
             self.motor.compartiendo.previos.pop(t["titulo"], None)
+            self.motor.respaldo.olvidar(t["titulo"])
             log.info("Quitado de Download Station: %s", t["titulo"])
             for ruta, _ in rutas.get(id_, []):     # el acceso directo que no lleva a ningún sitio tampoco sirve ya
                 if os.path.islink(ruta) and not os.path.exists(ruta):
@@ -348,6 +349,7 @@ class Vigilante:
                 continue
             hechos += 1
             self.motor.compartiendo.previos.pop(x["titulo"], None)
+            self.motor.respaldo.olvidar(x["titulo"])
             log.info("Deja de compartirse: %s", x["titulo"])
             for ruta, _ in rutas.get(id_, []):
                 try:

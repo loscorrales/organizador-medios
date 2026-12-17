@@ -1,0 +1,15 @@
+{
+  "name": "Organizador de medios",
+  "short_name": "Organizador",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#2f6fed",
+  "icons": [
+    { "src": "/estaticos/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/estaticos/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/estaticos/icono-512m.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

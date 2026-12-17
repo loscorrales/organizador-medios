@@ -24,8 +24,10 @@ Download Station.
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex, y resumen los lunes |
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
+| **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
+| **Buscador** | Todo lo de un título junto: dónde está, en qué calidad, qué torrent lo comparte y cuánto le falta |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
-| **Copias** | Guarda cada semana ajustes, tareas e historial, y los restaura con un botón |
+| **Copias** | Guarda cada semana ajustes, tareas e historial, y una copia de cada `.torrent` |
 | **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio, también lo movido o corregido en Archivos |
 
 Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
@@ -72,6 +74,11 @@ Monta el disco o la carpeta compartida completa, no subcarpetas por separado.
 Cada montaje cuenta como un sistema de archivos distinto y entre ellos no se
 pueden crear enlaces duros.
 
+### En el móvil
+
+Abre la web y elige «Añadir a pantalla de inicio». En iPhone se abre a pantalla completa. En
+Android hace falta entrar por HTTPS para eso; por HTTP queda un acceso directo con su icono.
+
 ### Usuario
 
 `user` es el `PUID:PGID` propietario de los archivos. Se obtiene ejecutando
@@ -95,6 +102,9 @@ docker compose pull && docker compose up -d
 En Portainer: *Stack → Editor → Update the stack*, con *Re-pull image*. Los
 ajustes y el historial se conservan en el volumen `organizador-config`.
 
+Cuando hay una versión nueva, Inicio lo dice y enseña qué cambia. Se mira en GitHub una vez
+al día y se quita en **Ajustes → Avisos**.
+
 #### Elegir versión y volver atrás
 
 | Etiqueta | Qué instala |
@@ -115,6 +125,19 @@ Si usas Watchtower, una etiqueta fija evita que cambie de versión por su cuenta
 En **Ajustes → Copias de seguridad**. Se guarda una por semana en `/config/copias`
 y se conservan las 8 últimas. También puedes hacer una al momento, descargarla o
 restaurar un archivo en otra instalación.
+
+#### Tus .torrent
+
+Guarda una copia de cada `.torrent` de Download Station en `/config/torrents`, 25 cada
+10 minutos hasta tenerlos todos. Si se pierde la lista, en esa misma pantalla se eligen los
+que faltan y se vuelven a añadir: si sus archivos siguen en su carpeta, se usan; si no, se
+buscan en los discos. Download Station los verifica enteros, de tres en tres como mucho.
+
+Los que quitas desde la app dejan de guardarse; los que desaparecen por otra causa se
+conservan 90 días. Para llevarlos a otro NAS, descárgalos en un `.zip`. **Llevan tu clave
+del tracker.**
+
+#### Ajustes e historial
 
 Incluyen ajustes, tareas e historial, no las películas. Al restaurar se guarda
 antes lo que hay, y la contraseña de la web no cambia. **Contienen las claves de
@@ -476,6 +499,21 @@ las 4K a su carpeta, si está en el mismo disco.
 - **Cada película, al disco con más sitio** (desactivado). En las opciones de la tarea. Elige
   entre las carpetas de películas que ya usas, y las 4K, entre las de 4K. Si la película ya
   está en una, va a esa. Con enlaces duros solo valen las del disco de Descargas.
+
+### Buscar torrents
+
+En **Torrents**, o en la pestaña «En el tracker» del buscador. Necesita el
+[tracker](#tracker) configurado. Admite:
+
+| Escribes | Qué busca |
+|---|---|
+| `Dune`, `Dune 2160p`, `The Bear S03E02` | Por título, calidad, temporada y episodio |
+| Un enlace de IMDb o TMDB | Las versiones de ese título |
+| Un enlace de tu tracker | Esa ficha o esa página de versiones |
+
+Se puede filtrar por calidad, castellano y freeleech, y ordenar por semillas, fecha o
+tamaño. Indica lo que ya tienes y lo que ya está en Download Station. Al descargar va a la
+carpeta de Descargas con más sitio, siempre que quepa, y al terminar se ordena solo.
 
 ### Elegir la película desde Telegram
 

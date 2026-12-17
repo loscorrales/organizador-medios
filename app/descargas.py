@@ -230,7 +230,7 @@ class DownloadStation(ClienteJSON):
     def fuente(self, id_: str) -> bytes:
         """El .torrent original de una tarea, tal como lo guarda Download Station."""
         with self._turno:
-            self.torrents(fresco=True)
+            self.torrents()
             ruta = (self._rutas.get("SYNO.DownloadStation2.Task.Source") or {}).get("path")
             if not ruta:
                 raise ErrorFuente("Esta versión de Download Station no permite recuperar el .torrent.")
