@@ -1,5 +1,9 @@
 # Novedades
 
+## 2.16.0
+
+- Versiones: pon tu criterio una vez y deja marcado qué copia se queda en cada película
+
 ## 2.15.1
 
 - Buscar torrents es opcional: solo aparece, en Torrents, si configuras un tracker UNIT3D

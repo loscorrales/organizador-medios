@@ -290,13 +290,14 @@ class Peliculas:
             for c in v["copias"]:
                 c["destino"] = self.motor.mover.propuesta(c["ruta"], c["media"].get("resolucion") == "2160p", carpetas)
                 c["base"] = self.base(c["ruta"])
+            v["criterio"] = self._segun_criterio(v)
         sin_torrent.sort(key=lambda x: (not x["tracker"], x["titulo"]))
         mejorar.sort(key=lambda x: (not x["mejor"], x["titulo"]))
         dudosas.sort(key=lambda x: (x["no_se"], not x["confirmado"], not x["propuesta"], x["titulo"]))
         versiones.sort(key=lambda v: -sum(c["tamano"] for c in v["copias"][1:]))
         return {"hecho": self.hecho, "total": len(self.archivos), "nombres": dudosas, "versiones": versiones, "error": self.error,
                 "cuatrok": sorted(cuatrok, key=lambda x: (not x["es4k"], x["titulo"])), "sin_torrent": sin_torrent, "mejorar": mejorar,
-                "carpetas": [c["ruta"] for c in carpetas], "tracker": self.motor.tracker().configurado}
+                "criterio": self.motor.config.get("criterio_versiones"), "carpetas": [c["ruta"] for c in carpetas], "tracker": self.motor.tracker().configurado}
 
     @staticmethod
     def _separar(copias: list[dict]) -> list[list[dict]]:
@@ -316,6 +317,32 @@ class Peliculas:
         idiomas = m.get("idiomas_audio") or []
         resolucion = CALIDADES.index(m["resolucion"]) if m.get("resolucion") in CALIDADES else -1
         return not c["dudosa"], not idiomas or idioma in idiomas, resolucion, bool(m.get("hdr")), c["tamano"]
+
+    def _segun_criterio(self, v: dict) -> dict:
+        """Qué haría tu criterio con cada copia: {acciones: {ruta: acción}, duda}. Con una duda no propone nada."""
+        regla, copias = self.motor.config.get("criterio_versiones"), v["copias"]
+        idioma = str(self.motor.config.get("idioma") or "es").split("-")[0].upper()
+        duda = "Duran distinto." if v["duraciones"] else "Puede que alguna sea otra película." if any(c["dudosa"] for c in copias) \
+            else "No se sabe la calidad de alguna." if any(c["media"].get("resolucion") not in CALIDADES for c in copias) \
+            else "No se sabe el idioma de alguna." if regla["idioma"] and not all(c["media"].get("idiomas_audio") for c in copias) else ""
+        if duda:
+            return {"acciones": {}, "duda": duda}
+        buenas = [c for c in copias if idioma in c["media"]["idiomas_audio"]] if regla["idioma"] else []
+        buenas = buenas or copias
+
+        def nota(c: dict) -> tuple:
+            m = c["media"]
+            return (m["resolucion"] == regla["prefiero"], CALIDADES.index(m["resolucion"]), bool(m.get("hdr")),
+                    c["tamano"] if regla["tamano"] == "grande" else -c["tamano"])
+        es4k = [c for c in buenas if c["media"]["resolucion"] == "2160p"]
+        otras = [c for c in buenas if c["media"]["resolucion"] != "2160p"]
+        quedan = [max(g, key=nota) for g in ((es4k, otras) if regla["quedan"] == "dos" else (buenas,)) if g]
+        if regla["torrents"]:
+            quedan += [c for c in copias if c["torrent"] and c not in quedan]
+        # Si se guardan la 4K y otra, cada una a su carpeta; si no, la que queda no se mueve.
+        separar = regla["quedan"] == "dos" and len(quedan) > 1
+        return {"acciones": {c["ruta"]: "quitar" if c not in quedan else c["destino"] if separar and c["destino"] and c["destino"] != c["base"] else "dejar"
+                             for c in copias}, "duda": ""}
 
     def dejar(self, clave: str) -> None:
         if not clave.startswith(("n:", "v:", "r:", "c:", "d:", "s:", "i:", "o:", "t:", "e:")) or len(clave) > 300:
@@ -502,7 +529,7 @@ class Peliculas:
                 linea["texto"] = f"{gb} · pasa a Descargas y el torrent sigue compartiendo; aún no libera espacio" if enlaces else \
                     f"{gb} · sigue en Descargas para el torrent; aún no libera espacio" if st.st_nlink > 1 + len(otros) else f"{gb} · {fin.lower()}"
                 if conservar:
-                    linea["texto"] += f" · se queda la de {os.sep.join(os.path.dirname(conservar).split(os.sep)[2:])}"
+                    linea["texto"] += f" · se queda {os.sep.join(conservar.split(os.sep)[2:])}"
             except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
                 linea["problema"] = str(e.strerror if isinstance(e, OSError) else e)
             salida.append(linea)

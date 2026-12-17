@@ -34,6 +34,7 @@ AJUSTES_INICIALES = {
     "pausar_sin_sitio": True,    # pausa las últimas descargas si no van a caber en su disco
     "archivos_avanzado": False,  # en Archivos, además de lo de los torrents, repetidas, versiones, series…
     "papelera_dias": 7,          # lo quitado se puede recuperar durante estos días; 0 = se borra en el momento
+    "criterio_versiones": {"quedan": "una", "prefiero": "2160p", "tamano": "grande", "idioma": True, "torrents": False},
     "enlaces_en": "descargas",   # «descargas» o «compartiendo»: dónde se queda lo ya ordenado
     "aviso_semanal": True,       # resumen por Telegram los lunes
     "regla_analizar": False,     # analizar las películas nuevas cada noche

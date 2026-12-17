@@ -306,6 +306,10 @@ class App:
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
             elif clave in ("ds_dias_minimos", "espacio_minimo", "papelera_dias"):
                 cambios[clave] = self._entero(valor, 0, {"ds_dias_minimos": 365, "papelera_dias": 60}.get(clave, 50))
+            elif clave == "criterio_versiones":
+                v = valor if isinstance(valor, dict) else {}
+                cambios[clave] = {"quedan": "dos" if v.get("quedan") == "dos" else "una", "prefiero": "1080p" if v.get("prefiero") == "1080p" else "2160p",
+                                  "tamano": "pequena" if v.get("tamano") == "pequena" else "grande", "idioma": bool(v.get("idioma")), "torrents": bool(v.get("torrents"))}
             elif clave == "enlaces_en":
                 cambios[clave] = "compartiendo" if valor == "compartiendo" else "descargas"
             elif clave == "tracker_url":
