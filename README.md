@@ -246,8 +246,9 @@ El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
 ## Archivos
 
-Reúne la gestión de ficheros en cuatro grupos: torrents, liberar espacio, ordenar la
-biblioteca y completarla. Nada se borra sin confirmarlo y lo que se quita pasa por la
+De entrada muestra lo básico: los torrents (sin vincular, enlaces y dejar de compartir),
+limpiar Descargas y la papelera. Con **Modo avanzado** aparece el resto: liberar espacio,
+ordenar la biblioteca y completarla. Se recuerda en todos tus dispositivos. Nada se borra sin confirmarlo y lo que se quita pasa por la
 [papelera](#papelera).
 
 <img src="docs/archivos.png" alt="Archivos" width="300"> <img src="docs/versiones.png" alt="Versiones" width="300">
