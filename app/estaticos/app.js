@@ -1035,6 +1035,7 @@ async function archivosLimpiar(caja) {
     if (!caja.isConnected) return;
     const GRUPOS = [["copia", "Ya están en tu biblioteca", true], ["enlace", "Accesos directos que nadie usa", true], ["restos", "Restos (.nfo, .txt, imágenes)", true], ["unica", "Única copia: si los borras, los pierdes", false]];
     caja.innerHTML = `${resumenLimpieza(e.resultado, "limpiando")}<p class="suave nota-lista">Ningún torrent usa esto. Lo que hace falta para compartir no aparece aquí.${d.recientes ? ` ${d.recientes} reciente${d.recientes === 1 ? "" : "s"}: se ofrecerá${d.recientes === 1 ? "" : "n"} cuando pase${d.recientes === 1 ? "" : "n"} ${d.dias > 1 ? `${d.dias} días` : "un día"}.` : ""}</p>${barrasDisco(d.discos)}`
+      + (d.ocultables ? `<section><h3 class="grupo">Parecen vacías · ${d.ocultables}</h3><div class="tarjeta"><div class="torrent"><div><small>Solo tienen accesos directos y se están compartiendo: no las borres. Al ocultarlas dejan de verse y siguen compartiéndose. Las próximas se ocultan solas.</small></div><button class="boton primario pequeno" id="ocultar">Ocultar</button></div></div></section>` : "")
       + (d.vacias.length ? `<section><h3 class="grupo">Carpetas vacías · ${d.vacias.length}</h3><div class="tarjeta"><div class="torrent"><div><small>Sin archivos ni accesos directos.</small></div><button class="boton pequeno" id="vacias">Borrar vacías</button></div>
           ${d.vacias.slice(0, 100).map((r) => `<div class="torrent"><div><b>${esc(r.split("/").pop())}</b><small>${esc(r.split("/").slice(0, -1).join("/"))}</small></div></div>`).join("")}</div></section>` : "")
       + (sobran.length ? `<div class="fila"><button class="boton peligro" id="limpiar" disabled>Borrar</button></div>` + GRUPOS.map(([tipo, nombre, marcado]) => {
@@ -1042,7 +1043,12 @@ async function archivosLimpiar(caja) {
         return filas.length ? `<section><h3 class="grupo">${nombre} · ${filas.length}</h3><div class="tarjeta">
           <div class="torrent"><label class="marcar"><input type="checkbox" data-todos="${tipo}" ${marcado ? "checked" : ""}>Elegir todos</label></div>
           ${filas.map(([x, i]) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="${tipo}" ${marcado ? "checked" : ""}><span><b>${esc(x.nombre)}</b><small>${x.carpeta ? "Carpeta · " : ""}${tipo === "enlace" ? "no ocupa" : `${tamano(x.tamano)}${x.libera ? "" : " · no libera espacio, es un enlace duro"}`}</small></span></label></div>`).join("")}</div></section>` : "";
-      }).join("") : d.vacias.length ? "" : sinNada(d.recientes ? "No hay nada que limpiar por ahora." : "Descargas está limpia: todo lo que hay lo usa algún torrent."));
+      }).join("") : d.vacias.length || d.ocultables ? "" : sinNada(d.recientes ? "No hay nada que limpiar por ahora." : "Descargas está limpia: todo lo que hay lo usa algún torrent."));
+    if (d.ocultables) $("#ocultar", caja).onclick = async (ev) => {
+      ev.target.disabled = true;
+      try { const r = await api("POST", "/api/limpieza/ocultar", {}); aviso(r.hechas ? `${r.hechas} ocultas. Siguen compartiéndose.` : "Se ocultarán en unos minutos."); } catch (err) { aviso(err.message, true); }
+      archivosLimpiar(caja);
+    };
     if (d.vacias.length) $("#vacias", caja).onclick = async (ev) => {
       ev.target.disabled = true;
       try { const r = await api("POST", "/api/limpieza/vacias", {}); aviso(r.hechas === 1 ? "1 carpeta borrada." : `${r.hechas} carpetas borradas.`); } catch (err) { aviso(err.message, true); }
@@ -1773,7 +1779,7 @@ const PANELES = {
         .map(([x, n, d]) => `<label class="opcion ${a.enlaces_en === x ? "elegida" : ""}"><input type="radio" name="enlaces_en" value="${x}" ${a.enlaces_en === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
       <p class="suave">Download Station no puede cambiar de carpeta un torrent terminado: se quita y se vuelve a añadir, y lo verifica entero. También pasan los que ya tienes, de uno en uno. Si alguno no vuelve a compartir, se para y te avisa.</p>
       <div class="fila"><button type="button" class="boton pequeno" id="simular-c">Ver qué torrents pasarían</button></div><div id="simulado-c"></div>` },
-  reglas: { titulo: "Reglas y papelera", cuerpo: (a) => `${P.numero(a, "papelera_dias", "Días en la papelera", "Lo que quites se puede recuperar durante ese tiempo. 0 = se borra en el momento.", 60)}
+  reglas: { titulo: "Reglas y papelera", cuerpo: (a) => `${P.numero(a, "papelera_dias", "Días en la papelera", "Lo que quites se puede recuperar durante ese tiempo. 0 = se borra en el momento.", 60)}${P.casilla(a, "ocultar_carpetas", "Ocultar en Descargas las carpetas que parecen vacías", "Las de series ya movidas, que solo tienen accesos directos. Se siguen compartiendo.")}
       ${P.casilla(a, "regla_analizar", "Analizar las películas nuevas cada noche", "A las 4 de la madrugada.")}${P.casilla(a, "regla_4k", "Las 4K, siempre a su carpeta", "Cada noche, si la carpeta 4K está en el mismo disco.")}` },
   extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
       <div class="dos-col">${P.texto(a, "opensubtitles_usuario", "Usuario (opcional)")}${P.secreto(a, "opensubtitles_contrasena", "Contraseña (opcional)")}</div>

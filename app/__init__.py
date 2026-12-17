@@ -1,2 +1,2 @@
 """Organizador de medios: ordena descargas para Plex, en castellano."""
-__version__ = "2.20.1"
+__version__ = "2.21.0"
