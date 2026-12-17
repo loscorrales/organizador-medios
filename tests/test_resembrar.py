@@ -63,7 +63,7 @@ class NASNuevo:
 def listo(ds, monkeypatch):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     nuevo = NASNuevo(nas)
-    servicio = motor.download_station()
+    servicio = motor.gestor()
     servicio._descargar = nuevo
     custodias = []
     monkeypatch.setattr(motor.torrents, "custodiar", lambda *a: custodias.append(a))
@@ -135,7 +135,7 @@ def test_si_no_lo_acepta_lo_cuenta(listo):
 def test_custodia(ds, estados, final, pausas):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     nuevo = NASNuevo(nas)
-    motor.download_station()._descargar = nuevo
+    motor.gestor()._descargar = nuevo
     motor.novedades.enviar = lambda texto: None
     pendientes = iter(estados)
     original = nuevo.nas
@@ -264,7 +264,7 @@ def test_volver_a_cargar_uno_atascado(listo, monkeypatch):
             return {"success": True, "data": [{"id": "1", "error": 0}]}
         return original(url, cab, datos)
     nuevo.nas = red
-    monkeypatch.setattr(motor.download_station(), "fuente", lambda id_: t)
+    monkeypatch.setattr(motor.gestor(), "fuente", lambda id_: t)
     pendientes = lambda: [f for f in os.listdir(motor.config.carpeta) if f.startswith("pendiente-")]  # noqa: E731
     crear(descargas / "a.mkv", b"roto")
     with pytest.raises(ErrorOperacion, match="No se ha tocado nada"):

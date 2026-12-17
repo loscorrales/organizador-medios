@@ -150,7 +150,7 @@ def test_no_quita_lo_que_un_torrent_comparte_desde_ahi(cine):
 def test_tiempo_minimo_del_tracker(ds, monkeypatch):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     quitadas = []
-    motor.download_station().quitar = lambda id_: quitadas.append(id_)
+    motor.gestor().quitar = lambda id_: quitadas.append(id_)
     motor.config.actualizar({"ds_dias_minimos": 7})
     nas.tareas = [tarea_ds("1", "seeding", destino, ("a.mkv", 5)), tarea_ds("2", "seeding", destino, ("b.mkv", 5)),
                   con_tracker(tarea_ds("3", "seeding", destino, ("c.mkv", 5)), "InfoHash not found.")]

@@ -115,7 +115,7 @@ def test_deshacer_mover_y_renombrar(cine, dos_discos):  # noqa: F811
 @pytest.fixture
 def lleno(ds, monkeypatch):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
-    servicio, hechas, disco = motor.download_station(), [], {"libre": 100 * GB + RESERVA}
+    servicio, hechas, disco = motor.gestor(), [], {"libre": 100 * GB + RESERVA}
     estado = lambda ids, e: [t.update(status=e) for t in nas.tareas if t["id"] in ids]  # noqa: E731
     servicio.pausar = lambda ids: (hechas.append(("pausa", *ids)), estado(ids, "paused"))
     servicio.reanudar = lambda ids: (hechas.append(("sigue", *ids)), estado(ids, "downloading"))

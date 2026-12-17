@@ -49,7 +49,7 @@ def test_que_dice_el_tracker(estados, esperado):
 def test_eliminar_solo_lo_que_no_tiene_arreglo(ds):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     quitadas = []
-    motor.download_station().quitar = lambda id_: quitadas.append(id_)
+    motor.gestor().quitar = lambda id_: quitadas.append(id_)
     (descargas / "perdido.mkv").symlink_to("/no/existe.mkv")
     crear(descargas / "bien.mkv")
     crear(descargas / "muerto.mkv")
@@ -89,7 +89,7 @@ def test_rehace_el_enlace_si_mueves_la_pelicula(listo):  # noqa: F811
     (descargas / "d.mkv").symlink_to(a)
     crear(base / "Archivo" / "otra.mkv", os.urandom(len(largo)))       # mismo tamaño, otra película
     nas.tareas = [tarea_ds("1", "hash_checking", os.path.relpath(descargas, base), ("d.mkv", len(largo)))]
-    motor.download_station().fuente = lambda id_: torrent("d.mkv", (None, largo))
+    motor.gestor().fuente = lambda id_: torrent("d.mkv", (None, largo))
     assert motor.torrents.vigilar() == []
     movida = base / "Archivo" / "Cine" / "Dune.mkv"
     movida.parent.mkdir()

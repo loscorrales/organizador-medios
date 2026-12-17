@@ -116,6 +116,9 @@ def montaje_coincide(ruta: str, tabla: str = "/proc/self/mountinfo") -> bool | N
     return os.path.basename(raiz) == os.path.basename(punto)
 
 
+vigilante_de_enlaces = None       # (enlace, archivo) → si el gestor de torrents lo seguiría; lo pone el motor
+
+
 def sustituir_por_enlace(origen: str, destino: str, duro: bool) -> None:
     """Pone en `origen` un enlace a `destino` sin que falte el archivo en ningún momento."""
     temporal = os.path.join(os.path.dirname(origen), f".organizador-{uuid.uuid4().hex[:8]}")
@@ -123,6 +126,9 @@ def sustituir_por_enlace(origen: str, destino: str, duro: bool) -> None:
         os.link(destino, temporal)
     else:
         texto = texto_enlace(origen, destino)
+        if vigilante_de_enlaces and not vigilante_de_enlaces(os.path.abspath(origen), destino):
+            raise OSError(errno.EINVAL, "el gestor de torrents no ve la biblioteca y el acceso directo no le serviría; usa enlaces duros o "
+                                        "monta en su contenedor la misma carpeta")
         if os.path.isabs(texto) and montaje_coincide(destino) is False:
             raise OSError(errno.EINVAL, "el disco tiene otra ruta en el NAS y el acceso directo no le serviría a "
                                         "Download Station; en el stack, las dos rutas del volumen deben ser iguales")

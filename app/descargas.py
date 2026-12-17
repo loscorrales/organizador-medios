@@ -97,6 +97,8 @@ class Torrent:
 
 class DownloadStation(ClienteJSON):
     servicio = "Download Station"
+    absoluto = False                  # sus carpetas van sin el volumen: «Datos/Descargas»
+    da_torrent = True
     DURACION_LISTA = 20
 
     def __init__(self, url: str, usuario: str, contrasena: str, dispositivo: str = "", sin_verificar: bool = False,

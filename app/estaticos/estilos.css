@@ -131,7 +131,7 @@ p { margin: 0; }
 /* Formularios */
 label.campo { display: flex; flex-direction: column; gap: 6px; font-weight: 560; }
 label.campo .ayuda, .ayuda { font-weight: 400; color: var(--tenue); font-size: 13px; }
-input[type=text], input[type=password], input[type=number], input[type=time], input[type=search], select {
+input[type=text], input[type=password], input[type=number], input[type=time], input[type=search], textarea, select {
   font: inherit; color: var(--texto); background: var(--panel-2); border: 1px solid var(--borde);
   border-radius: 9px; padding: 9px 12px; width: 100%; min-width: 0;
 }
@@ -395,3 +395,4 @@ input::placeholder { font-weight: 400; opacity: .6; }
 .filtros-t select { width: auto; max-width: 100%; }
 label.ajuste { cursor: pointer; }
 .nav[hidden] { display: none; }
+textarea { resize: vertical; min-height: 76px; }
