@@ -16,8 +16,11 @@ from .configuracion import DESTINOS, Configuracion
 from .botones import Botones
 from .coleccion import Coleccion
 from .compartiendo import NOMBRE as COMPARTIENDO, Compartiendo
+from .aprendido import Aprendido
+from .arreglar import Arreglar
 from .casa import Casa
 from .deseos import Deseos
+from .enbloque import EnBloque
 from .ocultas import Ocultas
 from .ritmo import Ritmo
 from .copias import Copias
@@ -30,6 +33,7 @@ from .mover import Mover
 from .novedades import Novedades
 from .papelera import Papelera
 from .plex import Plex
+from .puente import Puente
 from .limpieza import Limpieza
 from .red import ErrorFuente
 from .peliculas import Peliculas
@@ -111,6 +115,8 @@ class Motor:
         self.mover = Mover(self)
         self.compartiendo = Compartiendo(self)
         self.ocultas = Ocultas(self)
+        self.reloj = time.time
+        self.aprendido, self.enbloque, self.arreglar = Aprendido(self), EnBloque(self), Arreglar(self)
         self.casa, self.deseos, self.ritmo = Casa(self), Deseos(self), Ritmo(self)
         self.coleccion = Coleccion(self)
         self.series = Series(self)
@@ -119,6 +125,7 @@ class Motor:
         self.respaldo = Respaldo(self)
         self.revincular = Revincular(self)
         self.version = Version(config)
+        self.puente = Puente(self)
         self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
     # ---- fuentes ---------------------------------------------------------
@@ -365,6 +372,7 @@ class Motor:
             return self._preparar_musica(tarea, item, forzar)
 
         info = analizar(nombre, carpeta_nombre, bool(tarea.get("solo_anime")))
+        leido = [info.titulo, info.anio]
         coincidencia, fuente, detalle = self._identificar(info, item, forzar)
         if coincidencia and coincidencia.anime and tarea.get("destino_anime"):
             info.anime = True
@@ -372,6 +380,8 @@ class Motor:
             info.resolucion = self.media(ruta).get("resolucion")
         item["analisis"] = info.a_dict()
 
+        if (forzar or {}).get("id") and coincidencia:
+            item["aprender"] = [leido, coincidencia.a_dict()]
         titulo, anio = info.titulo, info.anio
         if coincidencia:
             item["coincidencia"] = coincidencia.a_dict()
@@ -426,6 +436,12 @@ class Motor:
                                     d["titulo_original"], bool(d.get("anime"))), fuente, lambda: d
         if not info.titulo:
             return None, None, dict
+        sabido = self.aprendido.buscar(info.tipo, info.titulo, info.anio)
+        if sabido and not forzar:
+            c, fuente, detalle = self._identificar(info, item, {"tipo": sabido["tipo"], "id": sabido["id"], "fuente": sabido["fuente"]})
+            if c:
+                return c, fuente, detalle
+            item["motivo"] = ""               # esa fuente no contesta: como si no se supiera
         minima = int(self.config.get("confianza_minima", 75))
         mejor, mejor_fuente, motivo, configuradas = None, None, "", 0
         for fuente in self.fuentes_para(info):
@@ -673,6 +689,14 @@ class Motor:
             vistos.add(item["destino"])
 
     # ---- aplicar -----------------------------------------------------------
+    def _aprender(self, item: dict) -> None:
+        """Lo corregiste a mano y ya está en su sitio: la próxima vez no hará falta."""
+        try:
+            (titulo, anio), c = item["aprender"]
+            self.aprendido.aprender(str(c["tipo"]), str(titulo or ""), anio, c)
+        except (KeyError, TypeError, ValueError, OSError):
+            pass
+
     def _validar_item(self, tarea: dict, item: dict) -> None:
         origen, destino = item.get("origen"), item.get("destino")
         if not origen or not destino:
@@ -756,6 +780,7 @@ class Motor:
                 resumen["hechos"] += 1
                 resumen["hechos_titulos"].append(titulo)
                 self.movido = time.time()
+                self._aprender(item)
                 novedades.append(self._novedad(item, info, destino, modo_real, tamano, titulo))
                 if modo_real == "mover" and tarea.get("limpiar_restos", True):
                     carpetas_a_limpiar.add(os.path.dirname(item["origen"]))
@@ -827,7 +852,7 @@ class Motor:
         detalle["titulo"] = (c.get("artista_album") + " · " + c["album"] if c.get("artista_album") and c.get("album") else None) \
             if info.tipo == "musica" else detalle["titulo"]
         detalle["titulo"] = detalle["titulo"] or info.titulo or titulo
-        if c.get("id") and info.tipo != "musica" and self.config.get("telegram_token") and self.config.get("aviso_ficha", True):
+        if c.get("id") and info.tipo != "musica" and (self.config.get("telegram_token") and self.config.get("aviso_ficha", True) or self.puente.conectado):
             try:
                 detalle.update({k: v for k, v in self.fuente(c.get("fuente")).detalle(info.tipo, c["id"]).items() if v})
             except (ErrorFuente, ValueError) as e:
@@ -836,7 +861,7 @@ class Motor:
         return {"tipo": info.tipo, "nombre": titulo, "detalle": detalle, "temporada": info.temporada, "episodios": info.episodios,
                 "titulo_episodio": item.get("titulo_episodio"), "cancion": c.get("cancion"), "media": media,
                 "resolucion": info.resolucion, "origen_video": info.origen_video, "tamano": tamano, "modo": modo,
-                "destino": destino}
+                "origen": item.get("origen"), "destino": destino}
 
     def ejecutar(self, tarea: dict, disparo: str = "manual") -> dict:
         """Escanea y aplica lo que sea seguro (o todo lo identificado si la

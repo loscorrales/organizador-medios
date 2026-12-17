@@ -191,7 +191,7 @@ def test_buscar_y_bajar_del_tracker(cine):  # noqa: F811
 def test_resumen_semanal(cine):  # noqa: F811
     base, descargas, motor, nas, destino, minutos, analizar = cine
     enviados = []
-    motor.novedades.enviar = lambda texto, foto=None: enviados.append(texto)
+    motor.novedades.enviar = lambda texto, foto=None, **k: enviados.append(texto)
     lunes = time.mktime((2026, 12, 21, 9, 5, 0, 0, 0, -1))
     motor.config.actualizar({"telegram_token": "x", "telegram_chat": "1"})
     assert not motor.resumen.revisar(lunes - 86400) and not motor.resumen.revisar(lunes - 3600)
@@ -200,5 +200,5 @@ def test_resumen_semanal(cine):  # noqa: F811
     motor.resumen.apuntar_vaciado(5 * 1024 ** 3)
     assert motor.resumen.revisar(lunes) and not motor.resumen.revisar(lunes + 600)
     assert "Dune &lt;2&gt;" in enviados[0] and "Vaciados 5 GB" in enviados[0] and "Espacio libre" in enviados[0]
-    motor.config.actualizar({"aviso_semanal": False})
+    motor.config.actualizar({"avisos": {"semanal": "no"}})
     assert not motor.resumen.revisar(lunes + 7 * 86400)

@@ -395,6 +395,8 @@ class Peliculas:
             raise operaciones.ErrorOperacion(f"No se pudo renombrar: {e.strerror}.") from e
         self.motor.historial.anotar_cambio("renombrada", ruta, nueva, a["tamano"])
         log.info("Renombrada: %s → %s", ruta, nueva)
+        descarga = analizar(os.path.basename(a.get("descarga") or ruta))
+        self.motor.aprendido.aprender("pelicula", descarga.titulo, descarga.anio, {"id": d["id"], "fuente": "tmdb", "titulo": d["titulo"], "anio": d["anio"]})
         real = a["minutos"]
         self.archivos.pop(nueva, None)
         self.archivos[nueva] = {**a, "id": d["id"], "titulo": d["titulo"], "anio": d["anio"], "oficial": d["minutos"],
@@ -501,8 +503,8 @@ class Peliculas:
                                        f"{papelera} en la papelera" if papelera else "", f"{liberado / 1e9:.0f} GB libres" if liberado else "") if x) or "Guardado"
         rep.resultado = {"hechas": hechas, "liberado": liberado, "errores": errores[:20], "texto": texto}
         self._guardar()
-        if hechas and self.motor.config.get("aviso_torrents", True):
-            self.motor.novedades.enviar(html.escape(f"🧹 Versiones: {texto}"))
+        if hechas:
+            self.motor.novedades.enviar(html.escape(f"🧹 Versiones: {texto}"), tipo="limpieza")
 
     @staticmethod
     def _a_descargas(st: os.stat_result, enlaces: list[str]) -> None:

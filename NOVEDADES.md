@@ -1,5 +1,17 @@
 # Novedades
 
+## 2.24.0
+
+- **Eliges qué te avisa**: cada tipo, al momento, por la mañana en un solo mensaje o nunca. Y silencio de noche. Lo que se arregla solo ya no avisa
+- **Conexión con tu bot de descargas**, cada uno en su contenedor: te dice si ya lo tienes, si cabe y cuándo se puede ver, y quita la versión vieja con un botón
+- **Arréglalo todo**, en Inicio: hace lo seguro y te dice lo que tienes que decidir tú
+- **Nombres en bloque**: toda la biblioteca con tu formato, viendo antes cómo queda y con deshacer
+- Aprende de tus correcciones: lo que corriges una vez no lo vuelve a preguntar
+- Historial sencillo por días: qué entra, qué cambia y qué sale
+- El menú Archivos se puede ocultar, como los demás
+- Si el tracker borra un torrent, te dice si hay otro igual
+- Avisa si la subida lleva horas parada y hay gente pidiendo
+
 ## 2.23.0
 
 - El modo lite apaga de verdad lo que no usa, no solo lo esconde

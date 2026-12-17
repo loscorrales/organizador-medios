@@ -83,7 +83,7 @@ class Deseos:
         try:
             mensajes = self.mirar() + (self.mirar_temporadas() if self.motor.config.get("temporadas_packs") else [])
             if mensajes:
-                self.motor.novedades.enviar("⭐ <b>Lista de deseos</b>\n" + "\n".join(mensajes[:15]))
+                self.motor.novedades.enviar("⭐ <b>Lista de deseos</b>\n" + "\n".join(mensajes[:15]), tipo="deseos", breve="\n".join(mensajes[:15]))
         except Exception as e:  # noqa: BLE001 - se volverá a mirar dentro de unas horas
             log.warning("Lista de deseos: %s", e)
         finally:

@@ -8,11 +8,13 @@ import sqlite3
 import threading
 import time
 
+from .novedades import Arreglo, Borrado
 from .red import ErrorFuente
 
 log = logging.getLogger("planificador")
 VIGILAR_CADA = 600
 VISTAZO_CADA = 60
+MAX_LINEAS = 4
 TRAS_MOVER = 120
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
@@ -113,6 +115,8 @@ class Planificador(threading.Thread):
         """Entre tareas: torrents cada 10 minutos, avisos de Plex y limpieza diaria del historial."""
         ahora = ahora or time.time()
         self.motor.novedades.revisar_plex(ahora)
+        self.motor.novedades.revisar_manana(ahora)
+        self.motor.puente.revisar(ahora)
         if self.config.modulos()["lite"]:
             return self._lo_justo(ahora)
         try:
@@ -143,8 +147,9 @@ class Planificador(threading.Thread):
             mensajes = self.motor.torrents.vigilar() if usar["torrents"] else []
             for m in mensajes:
                 log.warning("%s", m)
-            if mensajes and self.config.get("aviso_torrents", True):
-                self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + "\n".join(html.escape(m) for m in mensajes[:10]))
+            self._avisar_torrents(mensajes)
+            if usar["torrents"] and (texto := self._seguro(lambda: self.motor.torrents.subida_parada(ahora))):
+                self.motor.novedades.enviar("⚠️ <b>Subida</b>\n" + html.escape(texto), tipo="subida", breve=html.escape(texto))
             try:
                 lleno = self.motor.espacio.frenar()
             except ErrorFuente as e:
@@ -152,7 +157,7 @@ class Planificador(threading.Thread):
                 lleno = []
             lleno += self.motor.espacio.revisar()
             if lleno:
-                self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
+                self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno), tipo="espacio", breve="\n".join(lleno))
             try:
                 if usar["torrents"]:
                     self.motor.ocultas.avanzar()
@@ -165,6 +170,23 @@ class Planificador(threading.Thread):
         self.motor.resumen.revisar(ahora)
         self.motor.version.revisar(ahora)
         self._cuidar(ahora)
+
+    @staticmethod
+    def _seguro(trabajo) -> str:
+        try:
+            return trabajo()
+        except ErrorFuente as e:
+            log.info("%s", e)
+            return ""
+
+    def _avisar_torrents(self, mensajes: list[str]) -> None:
+        """Un mensaje por tipo. Si son muchos, los primeros y cuántos más."""
+        for tipo, titulo, suyos in (("torrents", "⚠️ <b>Torrents</b>", [m for m in mensajes if not isinstance(m, (Arreglo, Borrado))]),
+                                    ("arreglos", "🔧 <b>Arreglado</b>", [m for m in mensajes if isinstance(m, Arreglo)]),
+                                    ("borrados", "🗑 <b>Borrados del tracker</b>", [m for m in mensajes if isinstance(m, Borrado)])):
+            if suyos:
+                lineas = [html.escape(m) for m in suyos[:MAX_LINEAS]] + ([f"y {len(suyos) - MAX_LINEAS} más. Míralos en Torrents."] if len(suyos) > MAX_LINEAS else [])
+                self.motor.novedades.enviar(titulo + "\n" + "\n".join(lineas), tipo=tipo, breve="\n".join(lineas))
 
     def _lo_justo(self, ahora: float) -> None:
         """Modo lite: ni torrents, ni discos, ni Telegram a la escucha, ni GitHub. Solo lo que no se puede dejar de hacer."""

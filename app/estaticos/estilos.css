@@ -448,3 +448,12 @@ h3.grupo { font-size: 12.5px; }
 .copia-casa { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0 2px 14px; }
 .copia-casa b { display: block; font-size: 14px; }
 .copia-casa small { display: block; color: var(--suave); font-size: 12.5px; overflow-wrap: anywhere; }
+.lista-avisos select { width: auto; flex: none; padding: 6px 8px; font-size: 13.5px; }
+.informe { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.relleno-fino { padding: 10px 14px; display: grid; gap: 8px; }
+.parte-dia { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.parte-dia .chip { flex: none; }
+.parte-dia span:last-child { overflow-wrap: anywhere; min-width: 0; }
+#buscar-h { margin-bottom: 12px; }
+.codigo-bot { font-size: 34px; font-weight: 700; letter-spacing: .14em; text-align: center; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.lista-avisos { flex: none; } .lista-avisos .ajuste { padding: 8px 12px; } .lista-avisos small { font-size: 12.5px; line-height: 1.35; }

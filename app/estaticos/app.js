@@ -229,8 +229,8 @@ function pintarAcceso(configurada) {
 
 /* ---------- marco ---------- */
 // Los interruptores generales. Hasta saber cuáles hay, se enseña todo menos lo opcional.
-const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, discos: true })[que] || false;
-const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: usa("lite"), biblioteca: !usa("archivos") }[b.dataset.vista] || false));
+const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, ficheros: true, discos: true })[que] || false;
+const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: !usa("ficheros"), biblioteca: !usa("archivos") }[b.dataset.vista] || false));
 
 function pintarMarco() {
   const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["biblioteca", "Biblioteca"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
@@ -274,6 +274,7 @@ async function vistaInicio() {
       ${r.espacio.length ? `<div class="aviso ambar">${icono("info")}<p>${r.espacio.map(esc).join("<br>")}</p></div>` : ""}
       ${franjaTorrents(r.torrents)}
       <div id="pendiente">${estado.pendiente || ""}</div>
+      ${usa("torrents") ? `<div id="arreglar"><button class="boton" id="arreglalo">${icono("ojo")}Arréglalo todo</button></div>` : ""}
       <div id="en-curso"></div>
       ${r.tareas.length ? (todo ? `<div class="rejilla dos">${r.tareas.map(tarjetaTarea).join("")}</div>` : `<div class="tarjeta">${r.tareas.map(filaTarea).join("")}</div>`) : ""}
       ${todo || !r.tareas.length ? `<div><button class="boton ${r.tareas.length ? "" : "primario"}" id="nueva">${icono("mas")}Nueva tarea</button></div>` : ""}
@@ -286,6 +287,7 @@ async function vistaInicio() {
   pintarEnCurso();
   if ($("#ver-torrents")) $("#ver-torrents").onclick = () => irA(r.torrents.sin_archivo ? "archivos" : "torrents");
   activarVista(v, vistaInicio);
+  if ($("#arreglalo")) $("#arreglalo").onclick = arreglarTodo;
   if ($("#nueva")) $("#nueva").onclick = () => editarTarea();
   if ($("#encender")) $("#encender").onclick = () => irA("ajustes");
   $("#ver-historial").onclick = () => irA("historial");
@@ -361,6 +363,23 @@ function franjaTorrents(d) {
   return `<div class="franja ${mal ? "mal" : ""}">${icono("hoja")}<div><b>${d.compartiendo} compartiendo${d.descargando ? ` · ${d.descargando} descargando` : ""}</b>
     <span>${mal ? `${mal} ${mal > 1 ? "necesitan" : "necesita"} atención` : "Todo en orden"}${d.visto ? ` · revisado ${esc(fecha(d.visto))}` : ""}</span></div>
     <button class="boton pequeno" id="ver-torrents">${mal ? "Revisar" : "Ver"}</button></div>`;
+}
+
+// Hace lo seguro y enseña lo que queda por decidir.
+async function arreglarTodo() {
+  const caja = $("#arreglar");
+  try { await api("POST", "/api/arreglar", {}); } catch (e) { return aviso(e.message, true); }
+  let d = { en_marcha: true, progreso: "" };
+  while (caja.isConnected && d.en_marcha) {
+    caja.innerHTML = `<div class="tarjeta relleno pila"><b>Arreglando… <span class="suave">${esc(d.progreso)}</span></b>${cargando}</div>`;
+    await espera(1500);
+    try { d = await api("GET", "/api/arreglar"); } catch (e) { caja.innerHTML = ""; return aviso(e.message, true); }
+  }
+  if (!caja.isConnected) return;
+  caja.innerHTML = `<div class="tarjeta relleno pila"><b>${d.hecho.length ? "Hecho" : "Todo estaba bien"}</b>${d.hecho.length ? `<ul class="informe">${d.hecho.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${d.fallos.length ? `<b class="ojo">No he podido</b><ul class="informe">${d.fallos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${d.decidir.length ? `<b>Necesito que decidas tú</b><div class="tarjeta ajustes">${d.decidir.map((x) => `<button class="ajuste fino" data-ir-a="${esc(x.ir)}"><span class="cuerpo-ajuste"><b>${esc(x.texto)}</b></span><span class="ir">${icono("flecha")}</span></button>`).join("")}</div>` : ""}</div>`;
+  $$("[data-ir-a]", caja).forEach((b) => (b.onclick = () => (b.dataset.irA.startsWith("ajuste") ? irA("ajustes") : abrirSeccion(b.dataset.irA))));
 }
 
 function filaTarea(t) {
@@ -773,14 +792,25 @@ async function vistaCambios() {
   }));
 }
 
+async function lineaDeTiempo() {
+  const v = $("#vista");
+  let l;
+  try { l = (await api("GET", "/api/dias")).dias; } catch { return; }
+  if (estado.vista !== "historial") return;
+  const dia = (d) => { const f = new Date(d + "T12:00:00"), n = Math.round((new Date(new Date().toDateString()) - new Date(f.toDateString())) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Ayer" : f.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }); };
+  const parte = (titulo, color, x) => (x.length ? `<div class="parte-dia"><span class="chip ${color}">${titulo} · ${x.length}</span><span>${esc(x.slice(0, 8).join(" · "))}${x.length > 8 ? ` y ${x.length - 8} más` : ""}</span></div>` : "");
+  v.innerHTML = `<div class="cabecera junta"><h1>Historial</h1>${selectorVista()}</div>${l.length ? `<div class="pila">${l.map((d) => `<section><h3 class="grupo">${dia(d.dia)}</h3><div class="tarjeta relleno-fino">${parte("Entra", "verde", d.entran)}${parte("Cambia", "azul", d.cambian)}${parte("Sale", "gris", d.salen)}${parte("Falla", "rojo", d.errores)}</div></section>`).join("")}</div>` : sinNada("Aún no ha pasado nada.")}`;
+  activarVista(v, () => vistaHistorial());
+}
+
 async function vistaHistorial(texto = "") {
+  if (!avanzada()) return lineaDeTiempo();
   const v = $("#vista");
   let datos;
   try { datos = await api("GET", "/api/historial?texto=" + encodeURIComponent(texto)); } catch { return; }
   if (estado.vista !== "historial") return;
-  v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Todo lo que se ha ordenado. Puedes deshacer cualquier movimiento.</p></div>
-      <div class="fila">
-      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>${pestanasHistorial("")}
+  v.innerHTML = `<div class="cabecera junta"><h1>Historial</h1>${selectorVista()}</div>
+      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}">${pestanasHistorial("")}
     <div class="tarjeta">${datos.operaciones.length ? `<div class="lista">${datos.operaciones.map(filaOperacion).join("")}</div>`
       : `<div class="vacio">${icono("historial")}<p>${texto ? "Nada coincide con la búsqueda." : "Aún no hay movimientos."}</p></div>`}</div>`;
   let espera;
@@ -788,6 +818,7 @@ async function vistaHistorial(texto = "") {
   caja.oninput = () => { clearTimeout(espera); espera = setTimeout(() => vistaHistorial(caja.value).then(() => { const n = $("#buscar-h"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
   activarDeshacer(v, () => vistaHistorial(texto));
   activarHistorial(v);
+  activarVista(v, () => vistaHistorial());
 }
 
 /* ---------- torrents ---------- */
@@ -885,6 +916,7 @@ const SECCIONES = {
   repartir: ["Repartir discos", "Pasa películas de los llenos a los que tienen sitio", (c) => archivosRepartir(c)],
   papelera: ["Papelera", "Recupera lo que quitaste o libera su espacio", (c) => archivosPapelera(c)],
   nombres: ["Nombres", "Películas que quizá son otra", (c) => archivosNombres(c)],
+  bloque: ["Nombres en bloque", "Toda la biblioteca con tu formato", (c) => archivosBloque(c)],
   cuatrok: ["4K", "Las que no están en su carpeta", (c) => archivos4K(c)],
   deseos: ["Lista de deseos", "Lo que quieres y aún no está", (c) => archivosDeseos(c)],
   mejorar: ["Mejorar calidad", "Las de 720p o menos, o sin tu idioma", (c) => archivosMejorar(c)],
@@ -978,7 +1010,7 @@ async function portadaArchivos(v, biblioteca = false) {
       const grupo = (titulo, ...ids) => `<section><h3 class="grupo">${titulo}</h3><div class="teselas">${ids.map(tesela).join("")}</div></section>`;
       caja.innerHTML = `${trabajo}${usa("archivos") && !r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>` : ""}
         ${biblioteca ? `${grupo("Completar", "series", "sagas", ...(usa("trackers") ? ["deseos"] : []))}${grupo("Mejorar", "idioma", "mejorar", "danados")}${grupo("Liberar espacio", "olvidadas")}` : `${usa("torrents") ? grupo("Torrents", "faltan", "enlaces", "soltar") : ""}${usa("discos") ? grupo("Descargas y discos", "limpiar", "papelera", "repartir") : grupo("Descargas", "limpiar", "papelera")}
-        ${usa("archivos") ? grupo("Organizar", "repetidas", "versiones", "nombres", "cuatrok") : ""}
+        ${usa("archivos") ? grupo("Organizar", "repetidas", "versiones", "nombres", "bloque", "cuatrok") : ""}
         ${usa("torrents") && usa("archivos") && usa("discos") ? "" : '<button class="boton fantasma" id="mas-apartados">Hay más apartados. Se encienden en Ajustes</button>'}`}`;
     }
     $$("[data-sec]", caja).forEach((b) => (b.onclick = () => vistaArchivos(b.dataset.sec)));
@@ -1129,7 +1161,7 @@ const irATracker = () => { irA("ajustes"); verTrackers(); };
 
 const FASES = { buscando: "Buscando repetidas", borrando: "Comparando y quitando copias", limpiando: "Limpiando Descargas", analizando: "Analizando tus películas",
   quitando: "Aplicando lo elegido", moviendo: "Moviendo películas", vinculando: "Vinculando torrents", cotejando: "Buscando en el tracker", compartiendo: "Añadiendo a Download Station", rastreando: "Preguntando al tracker", reparando: "Reparando enlaces",
-  sagas: "Mirando las sagas", revisando: "Comprobando los archivos", subtitulos: "Leyendo los subtítulos", olvidadas: "Preguntando a Plex", series: "Revisando tus series" };
+  sagas: "Mirando las sagas", revisando: "Comprobando los archivos", subtitulos: "Leyendo los subtítulos", nombrando: "Calculando los nombres", renombrando: "Cambiando los nombres", arreglando: "Arreglando lo que es seguro", olvidadas: "Preguntando a Plex", series: "Revisando tus series" };
 
 async function seguirLimpieza(caja, alTerminar) {
   // Muestra lo que está en marcha hasta que termina; el trabajo sigue aunque cierres la web.
@@ -1492,6 +1524,47 @@ async function archivosMejorar(caja) {
   });
 }
 
+async function archivosBloque(caja) {
+  await seguirLimpieza(caja, async (e) => {
+    let d;
+    try { d = await api("GET", "/api/bloque"); } catch (x) { if (caja.isConnected) caja.innerHTML = sinNada(esc(x.message)); return; }
+    if (!caja.isConnected) return;
+    const total = d.grupos.reduce((n, g) => n + g.cambios.length, 0), nombre = (r) => r.split("/").pop();
+    caja.innerHTML = `${resumenLimpieza(e.resultado, "nombrando", "renombrando")}
+      <div class="fila"><button class="boton ${d.mirado ? "" : "primario"}" id="mirar-b">${d.mirado ? "Volver a mirar" : "Ver cómo quedaría"}</button><button class="boton fantasma" id="formato-b">Cambiar el formato</button>${d.deshacer ? `<button class="boton" id="deshacer-b">${icono("deshacer")}Deshacer los ${d.deshacer} últimos</button>` : ""}</div>
+      ${!d.mirado ? '<p class="suave">Calcula el nombre de cada película y episodio con tu formato. Mirar no cambia nada.</p>' : total ? `<p class="suave nota-lista">${total} cambiarían. Los torrents siguen compartiendo.${d.saltados ? ` ${d.saltados} no se tocan porque no están identificados con seguridad.` : ""}</p>
+      <section id="bloque-lista"><div class="tarjeta"><div class="torrent fino"><label class="marcar"><input type="checkbox" id="todo-b" checked><span>Elegir todo</span></label></div>${d.grupos.map((g, i) => { const choca = g.cambios.filter((c) => c.choca).length; return `<details class="titulo-casa"><summary><input type="checkbox" data-g="${i}" ${choca < g.cambios.length ? "checked" : "disabled"} aria-label="${esc(g.nombre)}"> <b>${esc(g.nombre)}</b><small>${g.cambios.length}${choca ? ` · ${choca} se salta${choca === 1 ? "" : "n"}, ya existe${choca === 1 ? "" : "n"}` : ""}</small></summary>${g.cambios.slice(0, 60).map((c) => `<div class="copia-casa"><div><small>${esc(nombre(c.antes))}</small><b class="${c.choca ? "ojo" : "bien"}">${c.choca ? "Ya existe: " : "→ "}${esc(c.ahora)}</b></div></div>`).join("")}${g.cambios.length > 60 ? `<p class="suave copia-casa">y ${g.cambios.length - 60} más</p>` : ""}</details>`; }).join("")}</div></section>${barra("")}` : sinNada("Todo tiene ya tu formato.")}`;
+    $("#mirar-b", caja).onclick = async () => { try { await api("POST", "/api/bloque/mirar", {}); } catch (x) { return aviso(x.message, true); } archivosBloque(caja); };
+    $("#formato-b", caja).onclick = () => irA("nombres");
+    if ($("#deshacer-b", caja)) $("#deshacer-b", caja).onclick = async () => {
+      if (!(await confirmar(`¿Deshacer los ${d.deshacer} últimos?`, "Vuelven a llamarse como antes. Los torrents no se cortan.", "Deshacer"))) return;
+      try { await api("POST", "/api/bloque/deshacer", {}); } catch (x) { return aviso(x.message, true); } archivosBloque(caja);
+    };
+    const boton = $("#hacer", caja);
+    if (!boton) return;
+    const rutas = () => $$("[data-g]:checked", caja).flatMap((c) => d.grupos[+c.dataset.g].cambios.filter((x) => !x.choca).map((x) => x.ruta));
+    const contar = () => { const n = rutas().length; boton.disabled = !n; boton.textContent = `Renombrar ${n}`; boton.closest("[data-barra]").hidden = !n; };
+    $$("[data-g]", caja).forEach((c) => { c.onclick = (x) => x.stopPropagation(); c.onchange = contar; });
+    $("#todo-b", caja).onchange = (x) => { $$("[data-g]:not(:disabled)", caja).forEach((c) => (c.checked = x.target.checked)); contar(); };
+    contar();
+    boton.onclick = async () => {
+      const r = rutas();
+      if (!(await confirmar(`¿Renombrar ${r.length} archivos?`, "Se cambian de uno en uno y puedes parar cuando quieras. Después se pueden deshacer todos juntos.", "Renombrar"))) return;
+      try { await api("POST", "/api/bloque/aplicar", { rutas: r }); } catch (x) { return aviso(x.message, true); }
+      archivosBloque(caja);
+    };
+  });
+}
+
+// Lo que ha aprendido de tus correcciones, para poder quitarlo si se equivocó.
+async function pintarAprendido(caja) {
+  let l;
+  try { l = (await api("GET", "/api/aprendido")).casos; } catch { return; }
+  if (!caja.isConnected) return;
+  caja.innerHTML = l.length ? P.mas(`Lo que he aprendido de ti · ${l.length}`, `<div class="tarjeta">${l.slice(0, 200).map((x) => `<div class="torrent fino"><div><b>${esc(x.titulo)}${x.anio ? ` (${esc(x.anio)})` : ""}</b><small>Cuando pone «${esc(x.leido)}»</small></div><button class="boton fantasma pequeno" data-olvidar="${esc(x.clave)}" aria-label="Olvidar">✕</button></div>`).join("")}</div>`) : "";
+  $$("[data-olvidar]", caja).forEach((b) => (b.onclick = async () => { try { await api("POST", "/api/aprendido/olvidar", { clave: b.dataset.olvidar }); b.closest(".torrent").remove(); } catch (e) { aviso(e.message, true); } }));
+}
+
 async function archivosNombres(caja) {
   await pedirPeliculas(caja, (d, resultado) => {
     const claras = d.nombres.filter((n) => !n.no_se), dudas = d.nombres.filter((n) => n.no_se);
@@ -1502,7 +1575,8 @@ async function archivosNombres(caja) {
     caja.innerHTML = `${resumenLimpieza(resultado, "rastreando", "analizando")}<p class="suave nota-lista">No dura lo que debería, o se descargó con otro título. «No lo sé» la aparta para más tarde.</p>${botonAnalizar(d)}
       ${d.nombres.length ? (d.tracker ? `<div class="fila"><button class="boton" id="rastrear-todas">${icono("fuentes")}Preguntar al tracker por todas</button></div>` : pideTracker()) : ""}
       ${claras.length ? `<section><h3 class="grupo">${claras.length} por revisar</h3><div class="tarjeta">${claras.map(fila).join("")}</div></section>` : d.hecho && !dudas.length ? sinNada(`Las ${d.total} películas analizadas parecen bien identificadas.`) : ""}
-      ${dudas.length ? P.mas(`No lo sé · ${dudas.length}`, `<div class="tarjeta">${dudas.map(fila).join("")}</div>`) : ""}`;
+      ${dudas.length ? P.mas(`No lo sé · ${dudas.length}`, `<div class="tarjeta">${dudas.map(fila).join("")}</div>`) : ""}<div id="aprendido"></div>`;
+    pintarAprendido($("#aprendido", caja));
     const rastrear = async (rutas) => { try { await api("POST", "/api/peliculas/rastrear", { rutas }); } catch (e) { return aviso(e.message, true); } archivosNombres(caja); };
     $$("[data-corregir]", caja).forEach((b) => (b.onclick = () => corregirNombre(d.nombres[+b.dataset.corregir], caja)));
     $$("[data-rastrear]", caja).forEach((b) => (b.onclick = () => rastrear([d.nombres[+b.dataset.rastrear].ruta])));
@@ -1742,14 +1816,15 @@ async function vistaNombres() {
 }
 
 /* ---------- ajustes ---------- */
-const QUIEN_AVISA = { organizador: "El organizador, al ordenar", plex: "Plex, cuando ya se puede ver", nadie: "Nadie" };
+const resumenAvisos = (a) => { const n = (m) => a.tipos_aviso.filter((t) => t.modo === m).length; return `${n("ya")} al momento · ${n("manana")} por la mañana · ${n("no")} nunca`; };
 const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["iso", "disco", "Discos ISO", "Ordena también los .iso, en su propia carpeta"],
   ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
   ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"]];
 
 const MODULOS = [["ordenar", "usar_ordenar", "reloj", "Ordenar descargas", "Renombra y coloca lo que termina de bajar. Es lo principal"],
   ["torrents", "usar_torrents", "torrents", "Torrents", "Vigila Download Station y arregla los que dejan de compartir"],
-  ["archivos", "archivos_avanzado", "archivos", "Biblioteca", "Repetidas, versiones y nombres, y el menú Biblioteca: series, sagas, idioma…"],
+  ["ficheros", "usar_archivos", "archivos", "Archivos", "El menú para vincular, limpiar Descargas y la papelera"],
+  ["archivos", "archivos_avanzado", "biblioteca", "Biblioteca", "El menú de series, sagas e idioma, y en Archivos: repetidas, versiones y nombres"],
   ["discos", "usar_discos", "disco", "Discos", "Avisa si falta sitio, pausa lo que no cabe y reparte"],
   ["trackers", "usar_trackers", "fuentes", "Trackers", "Busca, descarga y vuelve a compartir. Solo UNIT3D"]];
 const NORMAS = "Cada tracker pone las suyas, y saltárselas puede costarte la cuenta. Comprueba:\n\n· Si permite usar su API y programas como este.\n· Cuánto tiempo hay que compartir cada torrent.\n· Si puedes volver a compartir archivos que ya tenías.\n· Si te obliga a usar siempre la misma IP. Las consultas salen desde tu NAS.";
@@ -1771,9 +1846,10 @@ async function vistaAjustes() {
     ${grupo("Conexiones", fila("gestor", "descargas", "Gestor de torrents", a.gestor ? a.gestores.find((g) => g.id === a.gestor).nombre : "qBittorrent, Transmission, Download Station…", con(a.gestor && (a.gestor !== "ds" || a.ds_contrasena_puesta)))
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
+      + fila("bot", "descargas", "Bot de descargas", a.bot_nombre || "Pide por Telegram y te dice si ya lo tienes y cuándo está", con(a.bot_nombre))
       + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
     ${todo || !a.tmdb_clave_puesta ? `<details class="plegable" ${a.tmdb_clave_puesta ? "" : "open"}><summary>Dónde se buscan los títulos</summary>${formularioFuentes(a)}</details>` : ""}
-    ${!todo ? grupo("Avisos", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])) : grupo("Preferencias", fila("avisos", "campana", "Avisos", QUIEN_AVISA[a.quien_avisa])
+    ${!todo ? grupo("Avisos", fila("avisos", "campana", "Avisos", resumenAvisos(a))) : grupo("Preferencias", fila("avisos", "campana", "Avisos", resumenAvisos(a))
       + fila("nombres", "nombres", "Nombres", "Cómo se llaman carpetas y archivos")
       + (!a.usar_torrents || a.modo_lite || !a.gestor_da_torrent ? "" : fila("enlaces", "enlace", "Dónde quedan los enlaces", a.enlaces_en === "compartiendo" ? "En Descargas/Compartiendo" : "En Descargas, como siempre", a.compartiendo_error ? '<span class="chip ambar">Parado</span>' : ""))
       + (a.modo_lite || a.gestor !== "ds" ? "" : fila("ritmo", "reloj", "Velocidad de subida", a.ritmo_activo ? (a.ritmo_error || `Según la hora${a.ritmo_ahora == null ? "" : `. Ahora, ${a.ritmo_ahora ? `${a.ritmo_ahora / 1000} MB/s` : "sin límite"}${a.ritmo_motivo ? `: ${a.ritmo_motivo}` : ""}`}`) : "Siempre la misma"))
@@ -1787,7 +1863,7 @@ async function vistaAjustes() {
   activarVista(v, vistaAjustes);
   if ($("#tema", v)) $("#tema", v).onchange = (e) => { try { localStorage.setItem("tema", e.target.value); } catch { /* solo esta vez */ } ponerTema(e.target.value); };
   if ($("#form-fuentes", v)) activarFuentes($("#form-fuentes", v));
-  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (["nombres", "registro"].includes(b.dataset.abrir) ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "gestor" ? verGestor() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
+  $$("[data-abrir]", v).forEach((b) => (b.onclick = () => (["nombres", "registro"].includes(b.dataset.abrir) ? irA(b.dataset.abrir) : b.dataset.abrir === "copias" ? verCopias() : b.dataset.abrir === "bot" ? verBot() : b.dataset.abrir === "gestor" ? verGestor() : b.dataset.abrir === "tracker" ? verTrackers() : abrirPanel(b.dataset.abrir, a))));
   $$("[data-modulo]", v).forEach((c) => (c.onchange = async () => {
     const trackers = c.dataset.modulo === "usar_trackers" && c.checked;
     if (trackers && !(await confirmar("Antes, lee las normas de tu tracker", NORMAS, "Las he leído, activar"))) { c.checked = false; return; }
@@ -1892,16 +1968,22 @@ const PANELES = {
       <p class="suave">Se abre la web de Plex, aceptas y listo. No hay que copiar ningún token.</p></div>
       ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.50:32400") + P.secreto(a, "plex_token", "Token"))}` },
   telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Solo para avisos puedes usar el mismo bot que otro programa.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "Ejemplo: 123456789", "Te lo dice @userinfobot.")}` },
-  avisos: { titulo: "Avisos", cuerpo: (a) => `<div class="opciones"><p class="suave">¿Quién te avisa por Telegram?</p>
-      ${[["organizador", "El organizador", "En cuanto ordena el archivo."], ["plex", "Plex", "Cuando ya está en tu biblioteca y se puede ver, con su carátula y sus datos."], ["nadie", "Nadie", "Sin avisos de novedades."]]
-        .map(([x, n, d]) => `<label class="opcion ${a.quien_avisa === x ? "elegida" : ""}"><input type="radio" name="quien_avisa" value="${x}" ${a.quien_avisa === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
+  avisos: { titulo: "Avisos", guardar: (d) => {
+    const avisos = {};
+    Object.keys(d).filter((k) => k.startsWith("av_")).forEach((k) => { avisos[k.slice(3)] = d[k]; delete d[k]; });
+    return api("PUT", "/api/ajustes", { ...d, avisos });
+  }, cuerpo: (a) => {
+    const oculto = { torrents: !usa("torrents"), arreglos: !usa("torrents"), subida: !usa("torrents"), borrados: !usa("torrents"), espacio: !usa("discos"), limpieza: !usa("archivos"), deseos: !usa("trackers"), semanal: usa("lite") };
+    return `<div class="tarjeta ajustes lista-avisos">${a.tipos_aviso.filter((t) => !oculto[t.id]).map((t) => `<label class="ajuste fino"><span class="cuerpo-ajuste"><b>${esc(t.nombre)}</b><small>${esc(t.detalle)}</small></span><select name="av_${t.id}" aria-label="${esc(t.nombre)}">${[["ya", "Al momento"], ["manana", "Por la mañana"], ["no", "Nunca"]].map(([x, n]) => `<option value="${x}" ${t.modo === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>`).join("")}</div>
+      <label class="campo">«Por la mañana» es a las<input type="time" name="avisos_hora" value="${esc(a.avisos_hora)}"><span class="ayuda">Todo en un solo mensaje.</span></label>
+      ${P.casilla(a, "avisos_silencio", "De noche, nada", "Lo que pase se junta con lo de la mañana.")}
+      <label class="campo">La noche empieza a las<input type="time" name="avisos_callar" value="${esc(a.avisos_callar)}"></label>
+      ${P.mas("Más opciones", `<label class="campo">Quién avisa de lo nuevo<select name="quien_avisa">${[["organizador", "El organizador, al ordenarlo"], ["plex", "Plex, cuando ya se puede ver"], ["nadie", "Nadie"]].map(([x, n]) => `<option value="${x}" ${a.quien_avisa === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
-      ${!a.usar_torrents || a.modo_lite ? "" : `${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}`}
-      ${P.casilla(a, "aviso_semanal", "Resumen de la semana", "Los lunes a las 9: lo nuevo, lo que falla, el espacio y la papelera.")}
-      ${!a.usar_discos || a.modo_lite ? "" : `${P.numero(a, "espacio_minimo", "Avisarme si a un disco le queda menos del … %", "También avisa si lo que se está bajando no va a caber. 0 = sin avisos.", 50)}
-      ${P.casilla(a, "pausar_sin_sitio", "Pausar descargas que no caben", "Pausa las últimas añadidas y las reanuda cuando hay sitio. Si reanudas una tú, no la vuelve a pausar.")}`}
-      ${P.casilla(a, "telegram_botones", "Elegir la película desde Telegram", "Si algo no se identifica bien, te llega con botones. Necesita un bot solo para el organizador: si otro programa usa el mismo, se apaga.")}
-      ${P.casilla(a, "avisar_version", "Decirme en Inicio si hay versión nueva", "Se mira en GitHub una vez al día. No actualiza nada.")}` },
+      ${!a.usar_discos || a.modo_lite ? "" : `${P.numero(a, "espacio_minimo", "Poco espacio es menos del … %", "0 = sin avisos.", 50)}${P.casilla(a, "pausar_sin_sitio", "Pausar descargas que no caben", "Pausa las últimas añadidas y las reanuda cuando hay sitio.")}`}
+      ${P.casilla(a, "telegram_botones", "Elegir desde Telegram", "Lo dudoso te llega con botones, y con /avisos cambias esta lista desde el chat. Necesita un bot solo para el organizador.")}
+      ${P.casilla(a, "avisar_version", "Decirme en Inicio si hay versión nueva")}`)}`;
+  } },
   enlaces: { titulo: "Dónde quedan los enlaces", cuerpo: (a) => `${a.compartiendo_error ? `<div class="aviso ambar">${icono("info")}<p style="flex:1">Parado: ${esc(a.compartiendo_error)}</p><button type="button" class="boton pequeno" id="reintentar-c">Reintentar</button></div>` : a.compartiendo_en_curso ? `<div class="aviso">${icono("info")}<p>Pasando «${esc(a.compartiendo_en_curso)}».</p></div>` : ""}
       <div class="opciones">${[["descargas", "En Descargas", "Como siempre: cada enlace se queda donde lo bajó Download Station."], ["compartiendo", "En Descargas/Compartiendo", "Lo ya ordenado (enlaces y copias) pasa a esa carpeta y en Descargas solo queda lo que baja."]]
         .map(([x, n, d]) => `<label class="opcion ${a.enlaces_en === x ? "elegida" : ""}"><input type="radio" name="enlaces_en" value="${x}" ${a.enlaces_en === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
@@ -1962,6 +2044,31 @@ function abrirPanel(id, a) {
   };
   if ($("#reintentar-c", m)) $("#reintentar-c", m).onclick = async () => { try { await api("POST", "/api/compartiendo/reintentar", {}); cerrarModal(); aviso("Se volverá a intentar."); vistaAjustes(); } catch (e) { aviso(e.message, true); } };
   if ($("#conectar-plex", m)) $("#conectar-plex", m).onclick = () => conectarPlex(m, form);
+}
+
+// Conectar el bot: se abre la puerta diez minutos, él pide permiso y aquí se compara el código.
+async function verBot() {
+  const m = abrirModal(`<header><h2>Bot de descargas</h2><button class="boton fantasma" data-cerrar aria-label="Cerrar">✕</button></header><div class="cuerpo pila" id="bot">${cargando}</div>`, "medio");
+  const caja = $("#bot", m);
+  const orden = async (cual, d = {}) => { try { return await api("POST", `/api/puente/${cual}`, d); } catch (e) { aviso(e.message, true); return null; } };
+  let antes = "";
+  const pintar = (d) => {
+    const ahora = JSON.stringify([d.conectado, d.abierto, d.pide]);
+    if (ahora === antes) return;
+    antes = ahora;
+    caja.innerHTML = d.conectado ? `<p>✅ <b>${esc(d.nombre)}</b> conectado.</p><p class="suave">Te dirá si ya lo tienes, si cabe y cuándo está listo. Solo puede hacer eso: no ve tus ajustes ni tus claves.</p><div><button class="boton" id="olvidar-b">Desconectar</button></div>`
+      : d.pide ? `<p><b>${esc(d.pide.nombre)}</b> quiere conectarse. El bot tiene que enseñarte este mismo código:</p><p class="codigo-bot">${esc(d.pide.codigo)}</p><div class="fila"><button class="boton primario" id="permitir-b">Es el mismo, permitir</button><button class="boton" data-cerrar>No</button></div>`
+        : d.abierto ? `<p>Escríbele esto a tu bot:</p><p><code>/conectar ${esc(location.origin)}</code></p><p class="suave">Esperando a que pida permiso… La puerta se cierra sola a los diez minutos.</p>`
+          : `<p class="suave">El bot sigue en su propio contenedor. Se conectan sin copiar ninguna clave: pulsa, escríbele una línea y acepta aquí.</p><div><button class="boton primario" id="abrir-b">Conectar</button></div>`;
+    $$("[data-cerrar]", caja).forEach((b) => (b.onclick = cerrarModal));
+    if ($("#abrir-b", caja)) $("#abrir-b", caja).onclick = async () => { const r = await orden("abrir"); if (r) pintar(r); };
+    if ($("#permitir-b", caja)) $("#permitir-b", caja).onclick = async () => { const r = await orden("permitir", { codigo: d.pide.codigo }); if (r) { pintar(r); vistaAjustes(); } };
+    if ($("#olvidar-b", caja)) $("#olvidar-b", caja).onclick = async () => { const r = await orden("olvidar"); if (r) { pintar(r); vistaAjustes(); } };
+  };
+  while (caja.isConnected) {
+    try { const d = await api("GET", "/api/puente"); if (caja.isConnected) pintar(d); } catch { /* se reintenta */ }
+    await espera(2000);
+  }
 }
 
 async function verGestor(elegido) {

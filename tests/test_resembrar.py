@@ -136,7 +136,7 @@ def test_custodia(ds, estados, final, pausas):  # noqa: F811
     base, descargas, motor, tarea, nas, destino = ds
     nuevo = NASNuevo(nas)
     motor.gestor()._descargar = nuevo
-    motor.novedades.enviar = lambda texto: None
+    motor.novedades.enviar = lambda texto, **k: None
     pendientes = iter(estados)
     original = nuevo.nas
 

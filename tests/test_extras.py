@@ -77,7 +77,7 @@ def test_lista_de_deseos(ds, monkeypatch):  # noqa: F811
     motor, enviados, bajados, hay = ds[2], [], [], []
     tracker = type("T", (), {"configurado": True, "buscar": lambda s, fresco=False, **f: [t for t in hay if t["serie"] == ("seasonNumber" in f)]})()
     monkeypatch.setattr(motor, "tracker", lambda: tracker)
-    monkeypatch.setattr(motor.novedades, "enviar", lambda t: enviados.append(t))
+    monkeypatch.setattr(motor.novedades, "enviar", lambda t, **k: enviados.append(t))
     monkeypatch.setattr(motor.coleccion, "bajar", lambda i, n: bajados.append(i))
     d = motor.deseos
     d.anadir({"tmdb": 7, "titulo": "Dune <3", "calidad": "2160p", "bajar": True})
