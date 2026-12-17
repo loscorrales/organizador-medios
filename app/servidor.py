@@ -69,6 +69,7 @@ class App:
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
         self._reserva = threading.Lock()
+        self._pendiente: tuple = (-1e9, [], None)
 
     # ---------------------------------------------------------------- tareas
     def _tarea(self, id_: str) -> dict:
@@ -176,6 +177,10 @@ class App:
         ("POST", r"/api/repetidos/(buscar|borrar|parar)", "repetidos_orden", True),
         ("GET", r"/api/archivos", "archivos_resumen", True),
         ("GET", r"/api/papelera", "papelera", True),
+        ("GET", r"/api/pendiente", "pendiente", True),
+        ("POST", r"/api/simular/(mover|versiones|quitar|episodios|compartiendo)", "simular", True),
+        ("GET", r"/api/cambios", "cambios", True),
+        ("POST", r"/api/cambios/(\d+)/deshacer", "cambio_deshacer", True),
         ("GET", r"/api/coleccion/(sagas|danados|idioma|olvidadas|soltar|series)", "coleccion", True),
         ("POST", r"/api/coleccion/(sagas|danados|idioma|olvidadas|series)", "coleccion_buscar", True),
         ("POST", r"/api/coleccion/(quitar|soltar|quitar-episodios)", "coleccion_quitar", True),
@@ -278,7 +283,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -487,6 +492,51 @@ class App:
                 "danados": len(m.coleccion.danados) if m.coleccion.revisados else None, "idioma": len(m.coleccion.sin_idioma()["sin"]) if e["hecho"] else None,
                 "olvidadas": sum(o["tamano"] for o in m.coleccion.olvidadas_ahora() or []), "papelera": sum(c["tamano"] for c in papelera), "papelera_n": len(papelera),
                 "papelera_dias": m.papelera.dias, "llenos": sum(d["libre"] * 100 < d["total"] * 10 for d in m.espacio.ultimo)}
+
+    def pendiente(self, ctx, cuerpo, q):
+        """Lo que más merece la pena mirar hoy, como mucho cuatro cosas."""
+        cuando, lista, trabajo = self._pendiente
+        if time.monotonic() - cuando < 120 and trabajo is self.motor.repetidos.resultado:     # al acabar cualquier trabajo se recalcula
+            return {"pendiente": lista}
+        m, a = self.motor, self.archivos_resumen(ctx, cuerpo, q)
+        gb, salida = avisos.tamano, []
+        poner = lambda si, texto, ir: salida.append({"texto": texto, "ir": ir}) if si else None  # noqa: E731
+        poner(m.compartiendo.error, "Compartiendo está parado: un torrent no volvió a compartir", "ajuste:enlaces")
+        poner(m.espacio.pausadas, f"{len(m.espacio.pausadas)} descarga{'' if len(m.espacio.pausadas) == 1 else 's'} en pausa porque no caben", "repartir")
+        poner(a["danados"], f"Revisa {a['danados']} archivo{'' if a['danados'] == 1 else 's'} dañado{'' if a['danados'] == 1 else 's'}", "danados")
+        poner(a["llenos"] and a["papelera"] > 10 ** 9, f"Vacía la papelera: {gb(a['papelera'])}", "papelera")
+        if not a["hecho"]:
+            poner(m.tmdb().configurado and not a["fase"], "Analiza tus películas para ver qué mejorar", "versiones")
+        else:
+            propuestas = sum(bool(n["propuesta"]) and not n["no_se"] for n in m.peliculas.estado()["nombres"])
+            grandes = sorted(((a["versiones"], "Versiones", "versiones"), (a["repetidas"] or 0, "Repetidas", "repetidas"), (a["olvidadas"], "Lo que nadie ve", "olvidadas")), reverse=True)
+            for bytes_, nombre, ir in grandes:
+                poner(bytes_ > 5 * 10 ** 9, f"{nombre}: {gb(bytes_)} que puedes liberar", ir)
+            poner(propuestas, f"Corrige {propuestas} nombre{'' if propuestas == 1 else 's'}", "nombres")
+            poner(a["cuatrok"], f"{a['cuatrok']} películas fuera de la carpeta que les toca", "cuatrok")
+        self._pendiente = (time.monotonic(), salida[:4], m.repetidos.resultado)
+        return {"pendiente": salida[:4]}
+
+    def simular(self, ctx, cuerpo, q, que):
+        """Lo mismo que se haría de verdad, pero sin tocar nada."""
+        m, lista = self.motor, cuerpo.get("elegidos") or []
+        if not isinstance(lista, list) or que not in ("quitar", "compartiendo") and not all(isinstance(x, dict) for x in lista):
+            raise ErrorHTTP(400, "Petición no válida.")
+        try:
+            lineas = m.mover.simular(lista) if que == "mover" else m.peliculas.simular(lista) if que == "versiones" else m.series.simular(lista) if que == "episodios" \
+                else m.compartiendo.simular() if que == "compartiendo" else m.coleccion.simular([str(x) for x in lista])
+            return {"lineas": lineas}
+        except (ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def cambios(self, ctx, cuerpo, q):
+        return {"cambios": [{**c, "se_puede": not c["deshecho_en"] and os.path.isfile(c["ahora"]) and not os.path.lexists(c["antes"])} for c in self.historial.cambios()]}
+
+    def cambio_deshacer(self, ctx, cuerpo, q, id_):
+        try:
+            return {"en_curso": self.motor.mover.deshacer(int(id_))}
+        except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+            raise ErrorHTTP(409, str(e.strerror if isinstance(e, OSError) else e)) from e
 
     def coleccion(self, ctx, cuerpo, q, que):
         c, m = self.motor.coleccion, self.motor

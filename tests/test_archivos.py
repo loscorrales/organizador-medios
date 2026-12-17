@@ -195,7 +195,12 @@ def test_repetidas(ds):  # noqa: F811
     motor.repetidos.borrar([{"id": dune["id"], "conservar": str(limpia)},
                             {"id": next(x["id"] for x in g if x is not dune), "conservar": str(halo)}])
     esperar(motor)
-    assert {k: v for k, v in motor.repetidos.resultado.items() if k != "fase"} == {"hechas": 2, "liberado": 2 * MITAD, "errores": []} and motor.repetidos.grupos == []
+    assert {k: v for k, v in motor.repetidos.resultado.items() if k != "fase"} == {
+        "hechas": 2, "liberado": 0, "errores": [], "texto": "2 quitadas · en la papelera"} and motor.repetidos.grupos == []
+    cosas = {c["origen"]: c for c in motor.papelera.lista()}              # cada una volvería al sitio de la que se quitó
+    assert set(cosas) == {str(punto), str(halo2)} and not list(P.glob("*.vieja"))
+    assert motor.papelera.restaurar(cosas[str(punto)]["id"]) == str(punto) and punto.read_bytes() == limpia.read_bytes()
+    punto.unlink()
     assert not punto.exists() and os.stat(limpia).st_ino == inodo == os.stat(descargas / "dune.torrent.mkv").st_ino
     assert not halo2.exists() and (descargas / "halo.torrent.mkv").samefile(halo)
     with pytest.raises(ErrorOperacion, match="Vuelve a buscar"):

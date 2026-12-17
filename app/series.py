@@ -157,7 +157,10 @@ class Series:
         idiomas = m.get("idiomas_audio") or []
         return not idiomas or idioma in idiomas, CALIDADES.index(m["resolucion"]) if m.get("resolucion") in CALIDADES else -1, bool(m.get("hdr")), c["tamano"]
 
-    def quitar(self, pedidos: list[dict]) -> int:
+    def simular(self, pedidos: list[dict]) -> list[dict]:
+        return self.motor.peliculas.simular_quitar(self._trabajos(pedidos), self.archivos)
+
+    def _trabajos(self, pedidos: list[dict]) -> list[tuple[str, str]]:
         """`pedidos`: [{id, conservar}]. De cada episodio se queda solo el elegido."""
         por_id, trabajos = {r["id"]: r for r in self.estado()["repetidos"]}, []
         for p in pedidos:
@@ -167,6 +170,10 @@ class Series:
             trabajos += [(p["conservar"], r) for r in rutas if r != p["conservar"]]
         if not trabajos:
             raise operaciones.ErrorOperacion("No has elegido nada.")
+        return trabajos
+
+    def quitar(self, pedidos: list[dict]) -> int:
+        trabajos = self._trabajos(pedidos)
 
         def trabajo():
             quitar_varias(self.motor, trabajos, self.archivos, "Series")

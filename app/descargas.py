@@ -61,6 +61,7 @@ class Torrent:
         self.subido = int((extra.get("transfer") or {}).get("size_uploaded") or 0)
         self.velocidad = int((extra.get("transfer") or {}).get("speed_download") or 0)
         self.compartido = int((extra.get("detail") or {}).get("seedelapsed") or 0)      # segundos
+        self.creado = int((extra.get("detail") or {}).get("create_time") or 0)
         self.carpeta = (extra.get("detail") or {}).get("destination") or ""
         self.archivos = [(str(a.get("filename") or ""), int(a.get("size") or 0), int(a.get("size_downloaded") or 0))
                          for a in extra.get("file") or [] if a.get("priority") != "skip" and a.get("filename")]

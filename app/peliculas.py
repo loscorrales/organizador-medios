@@ -23,6 +23,7 @@ from .repetidos import _peor_nombre
 log = logging.getLogger("peliculas")
 MINIMO = 50 * 1024 * 1024
 CALIDADES = ("480p", "576p", "720p", "1080p", "2160p")
+_TEMPORADA = re.compile(r"(?i)(?:^|\W)(?:(?:temporada|season)\W*\d{1,2}|\d{1,2}\W{0,2}(?:ª|a|º)?\W*temporada|s\d{1,2})(?:\W|$)")
 FORMATO = 2                          # cambia cuando cambian las reglas de identificación
 VALE_COTEJO = 14 * 86400              # no se vuelve a preguntar al tracker por lo mismo
 PAUSA_DS = 20
@@ -53,6 +54,13 @@ def _numeros(titulo: str) -> list[str]:
     return re.findall(r"\b(?:\d+|[ivx]{2,})\b", normalizar(titulo))
 
 
+def es_pelicula(ruta: str) -> bool:
+    """Por su nombre, y porque no está en la carpeta de una temporada."""
+    carpeta = os.path.basename(os.path.dirname(ruta))
+    a = analizar(os.path.basename(ruta), carpeta)
+    return a.tipo == "pelicula" and bool(a.titulo and a.anio) and not _TEMPORADA.search(carpeta)
+
+
 class Peliculas:
     def __init__(self, motor):
         self.motor = motor
@@ -62,7 +70,7 @@ class Peliculas:
         try:
             with open(self.ruta, encoding="utf-8") as f:
                 datos = json.load(f)
-            self.archivos, self.ignorar, self.hecho = dict(datos["archivos"]), set(datos["ignorar"]), bool(datos["hecho"])
+            self.archivos, self.ignorar, self.hecho = {r: a for r, a in datos["archivos"].items() if es_pelicula(r)}, set(datos["ignorar"]), bool(datos["hecho"])
             if datos.get("formato") != FORMATO:      # identificadas con reglas antiguas: se repite, sin volver a leer los vídeos
                 for a in self.archivos.values():
                     a.update(id=None, propuesta=None, motivo="")
@@ -92,8 +100,7 @@ class Peliculas:
                 for nombre in sorted(archivos):
                     ruta = os.path.join(raiz, nombre)
                     if os.path.splitext(nombre)[1].lower() in EXT_VIDEO and not os.path.islink(ruta) and self._peso(ruta) >= MINIMO:
-                        a = analizar(nombre, os.path.basename(raiz))
-                        if a.tipo == "pelicula" and a.titulo and a.anio:
+                        if es_pelicula(ruta):
                             salida.append(ruta)
         return salida
 
@@ -346,24 +353,17 @@ class Peliculas:
             raise operaciones.ErrorOperacion("Ya se llama así.")
         if not self.motor._lock.acquire(timeout=5):
             raise operaciones.ErrorOperacion("Hay una tarea moviendo archivos. Prueba en un momento.")
+        self.motor._lock.release()
+        if os.path.lexists(nueva):
+            raise operaciones.ErrorOperacion(f"Ya existe «{os.path.basename(nueva)}».")
         try:
-            if os.path.lexists(nueva):
-                raise operaciones.ErrorOperacion(f"Ya existe «{os.path.basename(nueva)}».")
-            subtitulos = [(s, operaciones.destino_acompanante(s, ruta, nueva)) for s in operaciones.acompanantes(ruta)]
-            enlaces = {r: self.motor.repetidos._enlaces_a(r) for r in (ruta, *(s for s, _ in subtitulos))}
-            os.makedirs(os.path.dirname(nueva), exist_ok=True)
-            self._cambiar(ruta, nueva, enlaces[ruta])
-            for s, t in subtitulos:
-                if not os.path.lexists(t):
-                    self._cambiar(s, t, enlaces[s])
-            operaciones.borrar_vacias(os.path.dirname(ruta), base)
+            self.motor.mover._trasladar(ruta, nueva, base)
         except OSError as e:
             raise operaciones.ErrorOperacion(f"No se pudo renombrar: {e.strerror}.") from e
-        finally:
-            self.motor._lock.release()
+        self.motor.historial.anotar_cambio("renombrada", ruta, nueva, a["tamano"])
         log.info("Renombrada: %s → %s", ruta, nueva)
         real = a["minutos"]
-        self.archivos.pop(ruta)
+        self.archivos.pop(nueva, None)
         self.archivos[nueva] = {**a, "id": d["id"], "titulo": d["titulo"], "anio": d["anio"], "oficial": d["minutos"],
                                 "saga": d.get("saga"), "propuesta": None, "motivo": ""}
         for c in ("confirmado", "tracker", "mejor", "cotejado"):
@@ -371,7 +371,6 @@ class Peliculas:
         if not a.get("confirmado") and encaja(real, d["minutos"]) is False:
             self.archivos[nueva]["motivo"] = f"Dura {real} min y la película, {d['minutos']}."
         self._guardar()
-        self._avisar_plex([ruta, nueva])
         return nueva
 
     def _cambiar(self, antes: str, ahora: str, enlaces: list[str]) -> None:
@@ -408,7 +407,16 @@ class Peliculas:
                 log.warning("%s", e)
 
     # ---- quitar versiones ------------------------------------------------
+    def simular(self, pedidos: list[dict]) -> list[dict]:
+        trabajos, mudanzas, _ = self._acciones(pedidos)
+        return self.simular_quitar(trabajos) + self.motor.mover.simular([{"ruta": r, "carpeta": c} for r, c in mudanzas], {s for _, s in trabajos})
+
     def quitar(self, pedidos: list[dict]) -> int:
+        trabajos, mudanzas, claves = self._acciones(pedidos)
+        self.motor.repetidos.lanzar("quitando", lambda: self._quitar(trabajos, mudanzas, claves))
+        return len(trabajos) + len(mudanzas)
+
+    def _acciones(self, pedidos: list[dict]) -> tuple[list, list, list]:
         """`pedidos`: [{id, acciones: {ruta: "dejar" | "quitar" | carpeta a la que llevarla}}]."""
         por_id, trabajos, mudanzas, claves = {v["id"]: v for v in self.estado()["versiones"]}, [], [], []
         for p in pedidos:
@@ -426,8 +434,7 @@ class Peliculas:
                 claves.append(str(p["id"]))          # quiere guardarlas todas: no se vuelve a preguntar
         if not trabajos and not mudanzas and not claves:
             raise operaciones.ErrorOperacion("No has elegido nada.")
-        self.motor.repetidos.lanzar("quitando", lambda: self._quitar(trabajos, mudanzas, claves))
-        return len(trabajos) + len(mudanzas)
+        return trabajos, mudanzas, claves
 
     def _quitar(self, trabajos: list[tuple[str, str]], mudanzas: list[tuple[str, str]] = (), claves: list[str] = ()) -> None:
         rep, hechas, liberado, errores, notas = self.motor.repetidos, 0, 0, [], 0
@@ -464,28 +471,57 @@ class Peliculas:
         if hechas and self.motor.config.get("aviso_torrents", True):
             self.motor.novedades.enviar(html.escape(f"🧹 Versiones: {texto}"))
 
-    def _quitar_una(self, conservar: str | None, sobra: str, conocidos: dict | None = None, motivo: str = "Versiones") -> int:
-        """Devuelve lo que libera ya: 0 si va a la papelera y -1 si un torrent la sigue usando desde Descargas.
+    @staticmethod
+    def _a_descargas(st: os.stat_result, enlaces: list[str]) -> None:
+        if any(os.stat(os.path.dirname(e)).st_dev != st.st_dev for e in enlaces):
+            raise operaciones.ErrorOperacion("la usa un torrent y está en otro disco que Descargas; no se ha tocado.")
 
-        `conservar`: la que queda en su lugar, si la hay. `conocidos`: {ruta: {tamano}} si no son películas."""
-        conocidos = self.archivos if conocidos is None else conocidos
+    def _plan_quitar(self, conservar: str | None, sobra: str, conocidos: dict) -> tuple[dict, list[str]]:
+        """Lo que se comprueba antes de quitar: (ficha, otros nombres del mismo archivo)."""
         a = self._conocida(sobra, conocidos)
         if conservar:
             self._conocida(conservar, conocidos)
             if os.path.samefile(conservar, sobra):
                 raise operaciones.ErrorOperacion("es el mismo archivo con dos nombres; no ocupa más.")
-        otros = [r for r in conocidos if r != sobra and os.path.isfile(r) and os.path.samefile(r, sobra)]    # más nombres suyos
+        otros = [r for r in conocidos if r != sobra and os.path.isfile(r) and os.path.samefile(r, sobra)]
         if self.compartida_ahi([sobra, *otros]):
             raise operaciones.ErrorOperacion("un torrent la comparte desde esa misma carpeta; no se ha tocado.")
+        return a, otros
+
+    def simular_quitar(self, trabajos: list[tuple[str | None, str]], conocidos: dict | None = None) -> list[dict]:
+        """Qué haría con cada una, sin tocar nada: [{nombre, texto, problema}]."""
+        conocidos, salida = self.archivos if conocidos is None else conocidos, []
+        fin = f"Va a la papelera {self.motor.papelera.dias} días" if self.motor.papelera.dias else "Se borra en el momento"
+        for conservar, sobra in trabajos:
+            linea = {"nombre": os.path.basename(sobra), "texto": "", "problema": ""}
+            try:
+                a, otros = self._plan_quitar(conservar, sobra, conocidos)
+                st, enlaces = os.stat(sobra), [e for r in (sobra, *otros) for e in self.motor.repetidos._enlaces_a(r)]
+                self._a_descargas(st, enlaces)
+                gb = f"{a['tamano'] / 1024 ** 3:.1f} GB".replace(".", ",")
+                linea["texto"] = f"{gb} · pasa a Descargas y el torrent sigue compartiendo; aún no libera espacio" if enlaces else \
+                    f"{gb} · sigue en Descargas para el torrent; aún no libera espacio" if st.st_nlink > 1 + len(otros) else f"{gb} · {fin.lower()}"
+                if conservar:
+                    linea["texto"] += f" · se queda la de {os.sep.join(os.path.dirname(conservar).split(os.sep)[2:])}"
+            except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+                linea["problema"] = str(e.strerror if isinstance(e, OSError) else e)
+            salida.append(linea)
+        return salida
+
+    def _quitar_una(self, conservar: str | None, sobra: str, conocidos: dict | None = None, motivo: str = "Versiones") -> int:
+        """Devuelve lo que libera ya: 0 si va a la papelera y -1 si un torrent la sigue usando desde Descargas.
+
+        `conservar`: la que queda en su lugar, si la hay. `conocidos`: {ruta: {tamano}} si no son películas."""
+        conocidos = self.archivos if conocidos is None else conocidos
+        a, otros = self._plan_quitar(conservar, sobra, conocidos)
         with self.motor._lock:
             en_uso, libre = os.stat(sobra).st_nlink > 1 + len(otros), 0
             st, enlaces = os.stat(sobra), [e for r in (sobra, *otros) for e in self.motor.repetidos._enlaces_a(r)]
             if st.st_size != a["tamano"]:
                 raise operaciones.ErrorOperacion("ha cambiado; no se ha tocado.")
+            self._a_descargas(st, enlaces)
             if enlaces:
                 # El torrent llega a ella por un acceso directo: pasa a ocupar su sitio en Descargas.
-                if any(os.stat(os.path.dirname(e)).st_dev != st.st_dev for e in enlaces):
-                    raise operaciones.ErrorOperacion("la usa un torrent y está en otro disco que Descargas; no se ha tocado.")
                 os.replace(sobra, enlaces[0])
                 for e in enlaces[1:]:
                     operaciones.sustituir_por_enlace(e, enlaces[0], duro=False)

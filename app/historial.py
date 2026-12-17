@@ -35,6 +35,15 @@ CREATE TABLE IF NOT EXISTS ejecuciones (
     disparo TEXT,                  -- programada | manual
     resumen TEXT
 );
+CREATE TABLE IF NOT EXISTS cambios (   -- lo que se mueve o renombra desde Archivos
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha REAL NOT NULL,
+    tipo TEXT NOT NULL,            -- movida | renombrada
+    antes TEXT NOT NULL,
+    ahora TEXT NOT NULL,
+    tamano INTEGER,
+    deshecho_en REAL
+);
 CREATE INDEX IF NOT EXISTS idx_ej_tarea ON ejecuciones(tarea_id, inicio);
 """
 
@@ -130,6 +139,18 @@ class Historial:
         self.registrar(tarea=None, origen=origen, destino=destino, modo=modo, tipo=None,
                        titulo=os.path.splitext(os.path.basename(destino))[0], tamano=tamano, estado="reparado",
                        mensaje="Enlace de Descargas reparado.")
+
+    def anotar_cambio(self, tipo: str, antes: str, ahora: str, tamano: int) -> None:
+        self._ejecutar("INSERT INTO cambios (fecha, tipo, antes, ahora, tamano) VALUES (?,?,?,?,?)", (time.time(), tipo, antes, ahora, tamano))
+
+    def cambios(self, limite: int = 100) -> list[dict]:
+        return self._filas("SELECT * FROM cambios ORDER BY id DESC LIMIT ?", (limite,))
+
+    def cambio(self, id_: int) -> dict | None:
+        return next(iter(self._filas("SELECT * FROM cambios WHERE id=?", (id_,))), None)
+
+    def cambio_deshecho(self, id_: int) -> None:
+        self._ejecutar("UPDATE cambios SET deshecho_en=? WHERE id=?", (time.time(), id_))
 
     def descargado_como(self) -> dict[str, str]:
         """{archivo de la biblioteca: ruta que tenía en Descargas}."""

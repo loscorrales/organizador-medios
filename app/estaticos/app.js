@@ -149,6 +149,25 @@ function confirmar(titulo, texto, boton = "Aceptar", peligro = false) {
   });
 }
 
+// Igual que confirmar, pero antes enseña qué pasaría con cada archivo. Devuelve si se sigue adelante.
+const lineasPrueba = (l) => `<div class="prueba-lista">${l.map((x) => `<div class="${x.problema ? "mal" : ""}"><b>${esc(x.nombre)}</b><small>${x.problema ? `No se puede: ${esc(x.problema)}` : esc(x.texto)}</small></div>`).join("")}</div>`;
+function probar(que, elegidos, titulo, nota, boton, peligro = false) {
+  return new Promise((resolver) => {
+    const m = abrirModal(`<header><div><h2>${esc(titulo)}</h2><p class="suave">Nada se ha tocado todavía.</p></div></header><div class="cuerpo pila" id="prueba">${cargando}<p class="suave">Comprobando cada archivo…</p></div>
+      <footer><button class="boton" data-no>Cancelar</button><button class="boton ${peligro ? "peligro" : "primario"}" data-si disabled>${esc(boton)}</button></footer>`, "medio");
+    const si = $("[data-si]", m), fin = (v) => { cerrarModal(); resolver(v); };
+    $("[data-no]", m).onclick = () => fin(false);
+    si.onclick = () => fin(true);
+    api("POST", `/api/simular/${que}`, { elegidos }).then(({ lineas }) => {
+      if (!m.isConnected) return;
+      const bien = lineas.filter((x) => !x.problema), mal = lineas.filter((x) => x.problema);
+      $("#prueba", m).innerHTML = `${mal.length ? `<div class="aviso ambar">${icono("info")}<p>${mal.length} no se ${mal.length === 1 ? "puede" : "pueden"} y se ${mal.length === 1 ? "queda" : "quedan"} como ${mal.length === 1 ? "está" : "están"}.</p></div>` : ""}${lineas.length ? lineasPrueba([...mal, ...bien]) : '<p class="suave">Se quedan todas como están y no se vuelve a preguntar.</p>'}${nota ? `<p class="suave">${esc(nota)}</p>` : ""}`;
+      si.disabled = lineas.length > 0 && !bien.length;
+      if (bien.length && mal.length) si.textContent = `${boton} ${bien.length}`;
+    }).catch((e) => { if (m.isConnected) $("#prueba", m).innerHTML = `<p class="suave">${esc(e.message)}</p>`; });
+  });
+}
+
 /* ---------- acceso ---------- */
 function pintarAcceso(configurada) {
   clearInterval(estado.sondeo);
@@ -210,6 +229,7 @@ async function vistaInicio() {
       ${r.avisos.map((a) => `<div class="aviso ambar">${icono("info")}<p>${esc(a)}</p></div>`).join("")}
       ${r.espacio.length ? `<div class="aviso ambar">${icono("info")}<p>${r.espacio.map(esc).join("<br>")}</p></div>` : ""}
       ${franjaTorrents(r.torrents)}
+      <div id="pendiente">${estado.pendiente || ""}</div>
       <div id="en-curso"></div>
       ${r.tareas.length ? `<div class="rejilla dos">${r.tareas.map(tarjetaTarea).join("")}</div>` : ""}
       <div class="tarjeta"><div class="fila entre" style="padding:16px 18px 6px"><h2>Últimos movimientos</h2>
@@ -226,6 +246,23 @@ async function vistaInicio() {
   $$("[data-previa]").forEach((b) => (b.onclick = () => vistaPrevia(r.tareas.find((t) => t.id === b.dataset.previa))));
   $$("[data-ejecutar]").forEach((b) => (b.onclick = () => ejecutar(r.tareas.find((t) => t.id === b.dataset.ejecutar))));
   activarDeshacer(v, vistaInicio);
+  pintarPendiente();
+}
+
+// Lo que merece la pena mirar hoy. Llega después: calcularlo puede tardar.
+async function pintarPendiente() {
+  const ir = () => $$("#pendiente [data-ir]").forEach((b) => (b.onclick = () => {
+    const [que, panel] = b.dataset.ir.split(":");
+    if (que !== "ajuste") { irA("archivos"); return vistaArchivos(que); }
+    irA("ajustes"); api("GET", "/api/ajustes").then((a) => abrirPanel(panel, a)).catch((e) => aviso(e.message, true));
+  }));
+  ir();
+  let l;
+  try { l = (await api("GET", "/api/pendiente")).pendiente; } catch { return; }
+  const html = l.length ? `<h3 class="grupo">Pendiente</h3><div class="tarjeta ajustes">${l.map((x) => `<button class="ajuste" data-ir="${esc(x.ir)}"><span class="cuerpo-ajuste"><b>${esc(x.texto)}</b></span><span class="ir">${icono("flecha")}</span></button>`).join("")}</div>` : "";
+  if (!$("#pendiente") || html === estado.pendiente) return;
+  estado.pendiente = $("#pendiente").innerHTML = html;
+  ir();
 }
 
 function franjaTorrents(d) {
@@ -340,6 +377,7 @@ function editarTarea(t) {
           <span class="fila" data-solo="diaria">a las <input type="time" name="hora" value="${esc(p.hora)}" style="width:auto">
             <span class="dias">${DIAS.map((d, i) => `<button type="button" data-dia="${i}" class="${(p.dias || []).includes(i) ? "si" : ""}">${d}</button>`).join("")}</span></span></div></div>
       <details class="seccion-form mas"><summary>Más opciones</summary><div class="pila">
+        ${interruptor("elegir_disco", "Cada película, al disco con más sitio", "Entre las carpetas de películas que ya usas. Las 4K, entre las de 4K.")}
         ${con("subtitulos", t.descargar_subtitulos) ? interruptor("descargar_subtitulos", "Descargar los subtítulos que falten") : ""}
         ${interruptor("solo_seguros", "Ordenar solo lo identificado con seguridad", "Lo dudoso espera a que lo revises.")}
         ${interruptor("actualizar_plex", "Actualizar Plex al terminar")}
@@ -394,7 +432,7 @@ function editarTarea(t) {
     const datos = {
       ...t, nombre: form.nombre.value.trim(), modo: form.modo.value, si_no_enlace: form.si_no_enlace.value, si_existe: form.si_existe.value,
       ...Object.fromEntries(["origen", ...DESTINOS.map(([id]) => id)].filter((id) => form[id]).map((id) => [id, form[id].value.trim()])),
-      ...Object.fromEntries(["activa", "solo_anime", "descargar_subtitulos", "limpiar_restos", "solo_seguros", "notificar", "actualizar_plex"]
+      ...Object.fromEntries(["activa", "solo_anime", "elegir_disco", "descargar_subtitulos", "limpiar_restos", "solo_seguros", "notificar", "actualizar_plex"]
         .filter((id) => form[id]).map((id) => [id, form[id].checked])),
       espera_minutos: +form.espera_minutos.value || 0, tamano_minimo_mb: +form.tamano_minimo_mb.value || 0,
       programacion: { tipo: form.tipo.value, hora: form.hora.value || "03:00", cada: Math.max(1, +form.cada.value || 15),
@@ -617,6 +655,28 @@ function activarDeshacer(raiz, recargar) {
   }));
 }
 
+const pestanasHistorial = (cual) => `<div class="previa-cab"><button class="filtro ${cual ? "" : "si"}" data-h="">Ordenado</button><button class="filtro ${cual ? "si" : ""}" data-h="cambios">Cambios en Archivos</button></div>`;
+const activarHistorial = (v) => $$("[data-h]", v).forEach((b) => (b.onclick = () => (b.dataset.h ? vistaCambios() : vistaHistorial())));
+
+async function vistaCambios() {
+  const v = $("#vista");
+  let l;
+  try { l = (await api("GET", "/api/cambios")).cambios; } catch (e) { return aviso(e.message, true); }
+  if (estado.vista !== "historial") return;
+  const nombre = (r) => esc(r.split("/").pop()), carpeta = (r) => corta(r.split("/").slice(0, -1).join("/"));
+  v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Películas que has movido o corregido desde Archivos. Lo que quitaste está en la papelera.</p></div></div>${pestanasHistorial("cambios")}
+    <div class="tarjeta">${l.length ? `<div class="lista">${l.map((c) => `<div class="elemento"><div class="icono-modo">${icono(c.tipo === "movida" ? "mover" : "nombres")}</div><div><div class="titulo">${nombre(c.ahora)}</div>
+      <div class="suave cambio">${c.tipo === "movida" ? `De ${carpeta(c.antes)} a ${carpeta(c.ahora)}` : `Antes: ${nombre(c.antes)}`}</div><div class="tenue">${esc(fecha(c.fecha))} · ${tamano(c.tamano)}</div></div>
+      <div class="fila">${c.deshecho_en ? '<span class="chip gris">Deshecho</span>' : c.se_puede ? `<button class="boton pequeno" data-cambio="${c.id}">${icono("deshacer")}Deshacer</button>` : '<span class="tenue">Ha cambiado de sitio después</span>'}</div></div>`).join("")}</div>` : `<div class="vacio">${icono("historial")}<p>Aún no has movido ni corregido ninguna.</p></div>`}</div>`;
+  activarHistorial(v);
+  $$("[data-cambio]", v).forEach((b) => (b.onclick = async () => {
+    const c = l.find((x) => x.id === +b.dataset.cambio);
+    if (!(await confirmar("¿Deshacer?", `${c.ahora.split("/").pop()}\n\nVuelve a donde estaba, con su nombre de antes. Los torrents siguen compartiendo. Si es otro disco, puede tardar.`, "Deshacer"))) return;
+    try { const r = await api("POST", `/api/cambios/${c.id}/deshacer`, {}); aviso(r.en_curso ? "Copiando al otro disco. Míralo en Archivos." : "Deshecho."); } catch (e) { aviso(e.message, true); }
+    vistaCambios();
+  }));
+}
+
 async function vistaHistorial(texto = "") {
   const v = $("#vista");
   let datos;
@@ -624,13 +684,14 @@ async function vistaHistorial(texto = "") {
   if (estado.vista !== "historial") return;
   v.innerHTML = `<div class="cabecera"><div><h1>Historial</h1><p class="suave">Todo lo que se ha ordenado. Puedes deshacer cualquier movimiento.</p></div>
       <div class="fila">
-      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>
+      <input type="search" class="busqueda" id="buscar-h" placeholder="Buscar título o ruta…" value="${esc(texto)}"></div></div>${pestanasHistorial("")}
     <div class="tarjeta">${datos.operaciones.length ? `<div class="lista">${datos.operaciones.map(filaOperacion).join("")}</div>`
       : `<div class="vacio">${icono("historial")}<p>${texto ? "Nada coincide con la búsqueda." : "Aún no hay movimientos."}</p></div>`}</div>`;
   let espera;
   const caja = $("#buscar-h");
   caja.oninput = () => { clearTimeout(espera); espera = setTimeout(() => vistaHistorial(caja.value).then(() => { const n = $("#buscar-h"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
   activarDeshacer(v, () => vistaHistorial(texto));
+  activarHistorial(v);
 }
 
 /* ---------- torrents ---------- */
@@ -957,7 +1018,7 @@ async function archivosRepetidas(caja) {
     const marcados = elegibles(caja, $("#borrar-rep", caja), (m) => (m.length ? `Quitar ${m.length} · ${tamano(libres(m))}` : "Quitar"));
     $("#borrar-rep", caja).onclick = async () => {
       const m = marcados();
-      if (!(await confirmar(`¿Quitar las copias de ${m.length === 1 ? "este vídeo" : `${m.length} vídeos`}?`, "Es definitivo. Cada copia se compara entera con la que se queda y, si no es idéntica, no se toca. Los torrents siguen compartiendo.", "Quitar", true))) return;
+      if (!(await confirmar(`¿Quitar las copias de ${m.length === 1 ? "este vídeo" : `${m.length} vídeos`}?`, `Cada copia se compara entera con la que se queda y, si no es idéntica, no se toca. Los torrents siguen compartiendo.\n\n${avisoPapelera}`, "Quitar", true))) return;
       try { await api("POST", "/api/repetidos/borrar", { grupos: m.map((i) => ({ id: d.grupos[i].id, conservar: d.grupos[i].copias[+$(`input[name=g${i}]:checked`, caja).value], carpeta: ((x) => (x === "dejar" ? "" : x))($(`[data-llevar="${i}"]`, caja).value) })) }); }
       catch (e) { aviso(e.message, true); }
       archivosRepetidas(caja);
@@ -1007,14 +1068,12 @@ async function archivosVersiones(caja) {
       marcar(i);
     }));
     $("#aplicar-v", caja).onclick = async () => {
-      const m = marcados(), todo = m.flatMap(accion), nombre = (c) => `${c.ruta.split("/").pop()} (${[c.media.resolucion, tamano(c.tamano)].filter(Boolean).join(", ")})`;
+      const m = marcados(), todo = m.flatMap(accion);
       if (m.some((i) => accion(i).every(([, a]) => a === "quitar"))) return aviso("De cada película tiene que quedar al menos una.", true);
       const fuera = todo.filter(([, a]) => a === "quitar"), van = todo.filter(([, a]) => a.startsWith("/")), usadas = fuera.filter(([c]) => c.torrent).length;
-      const texto = [fuera.length ? `Se quita${fuera.length === 1 ? "" : "n"}:\n${fuera.map(([c]) => `· ${nombre(c)}`).join("\n")}` : "", van.length ? `Cambia${van.length === 1 ? "" : "n"} de carpeta:\n${van.map(([c, a]) => `· ${nombre(c)} → ${a.split("/").slice(2).join("/")}`).join("\n")}` : "",
-        usadas ? `${usadas} ${usadas === 1 ? "la usa un torrent y pasa" : "las usa un torrent y pasan"} a Descargas para seguir compartiendo.` : "",
-        fuera.length ? avisoPapelera : "", !todo.some(([, a]) => a !== "dejar") ? "Se quedan todas como están y no se vuelve a preguntar." : ""].filter(Boolean).join("\n\n");
-      if (!(await confirmar(`¿Aplicar a ${m.length === 1 ? "esta película" : `${m.length} películas`}?`, texto, "Aplicar", fuera.length > 0))) return;
-      try { await api("POST", "/api/peliculas/quitar", { grupos: m.map((i) => ({ id: d.versiones[i].id, acciones: Object.fromEntries(accion(i).map(([c, a]) => [c.ruta, a])) })) }); } catch (err) { aviso(err.message, true); }
+      const grupos = m.map((i) => ({ id: d.versiones[i].id, acciones: Object.fromEntries(accion(i).map(([c, a]) => [c.ruta, a])) }));
+      if (!(await probar("versiones", grupos, `¿Aplicar a ${m.length === 1 ? "esta película" : `${m.length} películas`}?`, "", "Aplicar", todo.some(([, a]) => a === "quitar")))) return;
+      try { await api("POST", "/api/peliculas/quitar", { grupos }); } catch (err) { aviso(err.message, true); }
       archivosVersiones(caja);
     };
   });
@@ -1038,7 +1097,7 @@ async function archivos4K(caja) {
 
 async function moverElegidas(pedidos, alTerminar) {
   if (pedidos.some((p) => !p.carpeta.startsWith("/"))) return aviso("Elige una carpeta para cada una.", true);
-  if (!(await confirmar(`¿Mover ${pedidos.length === 1 ? "esta película" : `${pedidos.length} películas`}?`, `${tamano(pedidos.reduce((s, p) => s + p.tamano, 0))} en total.\nEn el mismo disco es inmediato. Entre discos se copia, se compara entera y solo entonces se quita la de antes: puede tardar horas.`, "Mover"))) return;
+  if (!(await probar("mover", pedidos, `¿Mover ${pedidos.length === 1 ? "esta película" : `${pedidos.length} películas`}?`, "Entre discos se copia, se compara entera y solo entonces se quita la de antes: puede tardar horas. Después puedes deshacerlo en Historial.", "Mover"))) return;
   try { await api("POST", "/api/mover", { pedidos }); } catch (e) { aviso(e.message, true); }
   alTerminar();
 }
@@ -1123,11 +1182,9 @@ const archivosDanados = (caja) => pedirColeccion(caja, "danados", (d, resumen, o
 function activarQuitar(caja, lista, otra) {
   const marcados = elegibles(caja, $("#quitar-c", caja), (m) => `Quitar ${m.length} · ${tamano(m.reduce((s, i) => s + lista[i].tamano, 0))}`);
   $("#quitar-c", caja).onclick = async () => {
-    const m = marcados().map((i) => lista[i]), usadas = m.filter((x) => x.torrent).length;
-    const texto = [m.slice(0, 15).map((x) => `· ${x.ruta.split("/").pop()}`).join("\n") + (m.length > 15 ? `\ny ${m.length - 15} más` : ""), avisoPapelera,
-      usadas ? `${usadas} ${usadas === 1 ? "la usa un torrent: pasa" : "las usa un torrent: pasan"} a Descargas para seguir compartiendo, y ese espacio no se libera todavía.` : ""].filter(Boolean).join("\n\n");
-    if (!(await confirmar(`¿Quitar ${m.length === 1 ? "esta película" : `${m.length} películas`} de tu biblioteca?`, texto, "Quitar", true))) return;
-    try { await api("POST", "/api/coleccion/quitar", { elegidos: m.map((x) => x.ruta) }); } catch (e) { aviso(e.message, true); }
+    const m = marcados().map((i) => lista[i]), rutas = m.map((x) => x.ruta);
+    if (!(await probar("quitar", rutas, `¿Quitar ${m.length === 1 ? "esta película" : `${m.length} películas`} de tu biblioteca?`, "", "Quitar", true))) return;
+    try { await api("POST", "/api/coleccion/quitar", { elegidos: rutas }); } catch (e) { aviso(e.message, true); }
     otra();
   };
 }
@@ -1178,9 +1235,9 @@ const archivosSeries = (caja) => pedirColeccion(caja, "series", (d, resumen, otr
   const zona = $("#rep-series", caja), queda = (i) => +$(`input[name=e${i}]:checked`, zona).value, fuera = (m) => m.flatMap((i) => d.repetidos[i].copias.filter((_, k) => k !== queda(i)));
   const marcados = elegibles(zona, $("#quitar-e", zona), (m) => `Quitar ${fuera(m).length} · ${tamano(fuera(m).reduce((s, c) => s + c.tamano, 0))}`);
   $("#quitar-e", zona).onclick = async () => {
-    const m = marcados(), van = fuera(m);
-    if (!(await confirmar(`¿Quitar ${van.length === 1 ? "este episodio" : `${van.length} episodios`}?`, `${van.slice(0, 15).map((c) => `· ${c.ruta.split("/").pop()} (${tamano(c.tamano)})`).join("\n")}${van.length > 15 ? `\ny ${van.length - 15} más` : ""}\n\n${avisoPapelera}`, "Quitar", true))) return;
-    try { await api("POST", "/api/coleccion/quitar-episodios", { elegidos: m.map((i) => ({ id: d.repetidos[i].id, conservar: d.repetidos[i].copias[queda(i)].ruta })) }); } catch (e) { aviso(e.message, true); }
+    const m = marcados(), van = fuera(m), elegidos = m.map((i) => ({ id: d.repetidos[i].id, conservar: d.repetidos[i].copias[queda(i)].ruta }));
+    if (!(await probar("episodios", elegidos, `¿Quitar ${van.length === 1 ? "este episodio" : `${van.length} episodios`}?`, "", "Quitar", true))) return;
+    try { await api("POST", "/api/coleccion/quitar-episodios", { elegidos }); } catch (e) { aviso(e.message, true); }
     otra();
   };
 });
@@ -1577,13 +1634,16 @@ const PANELES = {
       ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
       ${P.casilla(a, "aviso_torrents", "Avisarme si un torrent deja de compartir", "Siempre lo envía el organizador.")}
       ${P.casilla(a, "aviso_semanal", "Resumen de la semana", "Los lunes a las 9: lo nuevo, lo que falla, el espacio y la papelera.")}
-      ${P.numero(a, "espacio_minimo", "Avisarme si a un disco le queda menos del … %", "También avisa si lo que se está bajando no va a caber. 0 = sin avisos.", 50)}` },
+      ${P.numero(a, "espacio_minimo", "Avisarme si a un disco le queda menos del … %", "También avisa si lo que se está bajando no va a caber. 0 = sin avisos.", 50)}
+      ${P.casilla(a, "pausar_sin_sitio", "Pausar descargas que no caben", "Pausa las últimas añadidas y las reanuda cuando hay sitio. Si reanudas una tú, no la vuelve a pausar.")}
+      ${P.casilla(a, "telegram_botones", "Elegir la película desde Telegram", "Si algo no se identifica bien, te llega con botones. Necesita un bot solo para el organizador: si otro programa usa el mismo, se apaga.")}` },
   tracker: { titulo: "Tracker", probar: "tracker", cuerpo: (a) => `<p class="suave">Para trackers privados con UNIT3D. La clave de API está en tu perfil del tracker, en Ajustes. Solo se usa para buscar y descargar .torrent, y las consultas salen desde tu NAS.</p>
       ${P.texto(a, "tracker_url", "Dirección", "Ejemplo: https://mi-tracker.org")}${P.secreto(a, "tracker_token", "Clave de API")}<p class="suave">Comprueba en las normas de tu tracker que permite usar la API.</p>` },
   enlaces: { titulo: "Dónde quedan los enlaces", cuerpo: (a) => `${a.compartiendo_error ? `<div class="aviso ambar">${icono("info")}<p style="flex:1">Parado: ${esc(a.compartiendo_error)}</p><button type="button" class="boton pequeno" id="reintentar-c">Reintentar</button></div>` : a.compartiendo_en_curso ? `<div class="aviso">${icono("info")}<p>Pasando «${esc(a.compartiendo_en_curso)}».</p></div>` : ""}
       <div class="opciones">${[["descargas", "En Descargas", "Como siempre: cada enlace se queda donde lo bajó Download Station."], ["compartiendo", "En Descargas/Compartiendo", "Lo ya ordenado (enlaces y copias) pasa a esa carpeta y en Descargas solo queda lo que baja."]]
         .map(([x, n, d]) => `<label class="opcion ${a.enlaces_en === x ? "elegida" : ""}"><input type="radio" name="enlaces_en" value="${x}" ${a.enlaces_en === x ? "checked" : ""}><div><b>${n}</b><span>${d}</span></div></label>`).join("")}</div>
-      <p class="suave">Download Station no puede cambiar de carpeta un torrent terminado: se quita y se vuelve a añadir, y lo verifica entero. También pasan los que ya tienes, de uno en uno. Si alguno no vuelve a compartir, se para y te avisa.</p>` },
+      <p class="suave">Download Station no puede cambiar de carpeta un torrent terminado: se quita y se vuelve a añadir, y lo verifica entero. También pasan los que ya tienes, de uno en uno. Si alguno no vuelve a compartir, se para y te avisa.</p>
+      <div class="fila"><button type="button" class="boton pequeno" id="simular-c">Ver qué torrents pasarían</button></div><div id="simulado-c"></div>` },
   reglas: { titulo: "Reglas y papelera", cuerpo: (a) => `${P.numero(a, "papelera_dias", "Días en la papelera", "Lo que quites se puede recuperar durante ese tiempo. 0 = se borra en el momento.", 60)}
       ${P.casilla(a, "regla_analizar", "Analizar las películas nuevas cada noche", "A las 4 de la madrugada.")}${P.casilla(a, "regla_4k", "Las 4K, siempre a su carpeta", "Cada noche, si la carpeta 4K está en el mismo disco.")}` },
   extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
@@ -1625,6 +1685,11 @@ function abrirPanel(id, a) {
     catch (e) { aviso(e.message, true); }
     b.disabled = false;
   }));
+  if ($("#simular-c", m)) $("#simular-c", m).onclick = async () => {
+    const caja = $("#simulado-c", m); caja.innerHTML = cargando;
+    try { const { lineas } = await api("POST", "/api/simular/compartiendo", {}); caja.innerHTML = lineas.length ? `<p class="suave">${lineas.length} en total. Nada se ha tocado.</p>${lineasPrueba(lineas)}` : '<p class="suave">Ahora mismo no pasaría ninguno.</p>'; }
+    catch (e) { caja.innerHTML = `<p class="suave">${esc(e.message)}</p>`; }
+  };
   if ($("#reintentar-c", m)) $("#reintentar-c", m).onclick = async () => { try { await api("POST", "/api/compartiendo/reintentar", {}); cerrarModal(); aviso("Se volverá a intentar."); vistaAjustes(); } catch (e) { aviso(e.message, true); } };
   if ($("#conectar-plex", m)) $("#conectar-plex", m).onclick = () => conectarPlex(m, form);
 }

@@ -25,6 +25,7 @@ def main() -> None:
     app = App(config, historial, motor, registro)
     planificador = Planificador(config, historial, motor)
     planificador.start()
+    motor.botones.start()
 
     puerto = int(os.environ.get("PUERTO", "8765"))
     servidor = crear_servidor(app, "0.0.0.0", puerto)
@@ -45,6 +46,7 @@ def main() -> None:
         # Se termina el archivo que esté a medias; los siguientes quedan para otra vez.
         motor.parando.set()
         planificador.parar()
+        motor.botones.parar()
         motor._lock.acquire(timeout=8)
         servidor.server_close()
 

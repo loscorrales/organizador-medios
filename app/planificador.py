@@ -118,7 +118,12 @@ class Planificador(threading.Thread):
                 log.warning("%s", m)
             if mensajes and self.config.get("aviso_torrents", True):
                 self.motor.novedades.enviar("⚠️ <b>Torrents</b>\n" + "\n".join(html.escape(m) for m in mensajes[:10]))
-            lleno = self.motor.espacio.revisar()
+            try:
+                lleno = self.motor.espacio.frenar()
+            except ErrorFuente as e:
+                log.warning("%s", e)
+                lleno = []
+            lleno += self.motor.espacio.revisar()
             if lleno:
                 self.motor.novedades.enviar("💾 <b>Espacio en disco</b>\n" + "\n".join(lleno))
             try:

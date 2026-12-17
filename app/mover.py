@@ -69,14 +69,17 @@ class Mover:
         if hechas and self.motor.config.get("aviso_torrents", True):
             self.motor.novedades.enviar(html.escape(f"📦 {hechas} películas cambiadas de carpeta"))
 
-    def _cabe(self, carpeta: str, tamano: int) -> None:
+    def _cabe(self, carpeta: str, tamano: int, reservado: int = 0) -> None:
         """Cuenta también lo que Download Station aún tiene que bajar a ese disco."""
         discos = [d for d in self.motor.espacio.discos() if any((carpeta + os.sep).startswith(r.rstrip(os.sep) + os.sep) for r in d["rutas"])]
         pendiente = max((d["bajando"] for d in discos), default=0)
-        if shutil.disk_usage(carpeta).free - pendiente < tamano + operaciones.RESERVA:
+        if shutil.disk_usage(carpeta).free - pendiente - reservado < tamano + operaciones.RESERVA:
             raise operaciones.ErrorOperacion("no cabe en ese disco" + (", contando lo que se está bajando." if pendiente else "."))
 
-    def una(self, ruta: str, carpeta: str) -> str:
+    def _plan(self, ruta: str, carpeta: str, reservado: dict | None = None, libres: set | frozenset = frozenset()) -> dict:
+        """Todo lo que se comprueba antes de mover, sin tocar nada. Es lo mismo que enseña la prueba.
+
+        `reservado`: {disco: bytes} de lo que iría antes; `libres`: rutas que para entonces ya no estarán."""
         from .motor import dentro_de_raices
         p = self.motor.peliculas
         a = p._conocida(ruta)
@@ -85,16 +88,56 @@ class Mover:
         base = p.base(ruta)
         if os.path.realpath(base) == os.path.realpath(carpeta):
             raise operaciones.ErrorOperacion("ya está en esa carpeta.")
-        nueva = os.path.join(carpeta, os.path.relpath(ruta, base))
-        if p.compartida_ahi([ruta]):
+        return self._plan_ruta(ruta, os.path.join(carpeta, os.path.relpath(ruta, base)), carpeta, a["tamano"], reservado, libres)
+
+    def _plan_ruta(self, ruta: str, nueva: str, carpeta: str, tamano: int, reservado: dict | None = None, libres: set | frozenset = frozenset()) -> dict:
+        if self.motor.peliculas.compartida_ahi([ruta]):
             raise operaciones.ErrorOperacion("un torrent la comparte desde esa misma carpeta; no se ha tocado.")
+        if os.path.lexists(nueva) and nueva not in libres:
+            raise operaciones.ErrorOperacion("en esa carpeta ya hay una con el mismo nombre.")
+        st, disco = os.stat(ruta), os.stat(carpeta).st_dev
+        enlaces, duros = self.motor.repetidos._enlaces_a(ruta), [r for r in self._en_descargas(st) if r != ruta]
+        if disco != st.st_dev:
+            if st.st_nlink > 1 + len(duros):
+                raise operaciones.ErrorOperacion("tiene otro nombre (enlace duro) fuera de Descargas: moverla no liberaría espacio.")
+            self._cabe(carpeta, tamano, (reservado or {}).get(disco, 0))
+            if reservado is not None:
+                reservado[disco] = reservado.get(disco, 0) + tamano
+        return {"nueva": nueva, "mismo": disco == st.st_dev, "torrent": bool(enlaces or duros), "tamano": tamano}
+
+    def simular(self, pedidos: list[dict], libres: set | frozenset = frozenset()) -> list[dict]:
+        """Qué haría con cada una: [{nombre, texto, problema}]."""
+        salida, reservado = [], {}
+        for x in pedidos:
+            ruta, carpeta = str(x.get("ruta") or ""), os.path.abspath(str(x.get("carpeta") or "/"))
+            linea = {"nombre": os.path.basename(ruta), "texto": "", "problema": ""}
+            try:
+                plan = self._plan(ruta, carpeta, reservado, libres)
+                como = "cambio inmediato" if plan["mismo"] else f"copia de {plan['tamano'] / 1024 ** 3:.0f} GB a otro disco"
+                linea["texto"] = f"Va a {os.sep.join(carpeta.split(os.sep)[2:])} · {como}" + (" · el torrent sigue compartiendo" if plan["torrent"] else "")
+            except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+                linea["problema"] = str(e.strerror if isinstance(e, OSError) else e)
+            salida.append(linea)
+        return salida
+
+    def una(self, ruta: str, carpeta: str) -> str:
+        plan = self._plan(ruta, carpeta)
+        nueva = self._trasladar(ruta, plan["nueva"], carpeta)
+        self.motor.historial.anotar_cambio("movida", ruta, nueva, plan["tamano"])
+        log.info("Movida: %s → %s", ruta, nueva)
+        return nueva
+
+    def _trasladar(self, ruta: str, nueva: str, carpeta: str) -> str:
+        """Cambia la ruta de una película y sus subtítulos, dentro de su disco o a otro."""
+        p = self.motor.peliculas
+        base, tamano = p.base(ruta), os.path.getsize(ruta)
         with self.motor._lock:
             if os.path.lexists(nueva):
                 raise operaciones.ErrorOperacion("en esa carpeta ya hay una con el mismo nombre.")
-            subtitulos = [(s, os.path.join(os.path.dirname(nueva), os.path.basename(s))) for s in operaciones.acompanantes(ruta)]
+            subtitulos = [(s, operaciones.destino_acompanante(s, ruta, nueva)) for s in operaciones.acompanantes(ruta)]
             mismo = os.stat(carpeta).st_dev == os.stat(ruta).st_dev
             if not mismo:
-                self._cabe(carpeta, a["tamano"])
+                self._cabe(carpeta, tamano)
             creada = not os.path.isdir(os.path.dirname(nueva))
             os.makedirs(os.path.dirname(nueva), exist_ok=True)
             try:
@@ -108,11 +151,51 @@ class Mover:
                     operaciones.borrar_vacias(os.path.dirname(nueva), carpeta)
                 raise
             operaciones.borrar_vacias(os.path.dirname(ruta), base)
-        p.archivos[nueva] = p.archivos.pop(ruta)
-        p.archivos[nueva]["fecha"] = os.stat(nueva).st_mtime_ns
+        if ruta in p.archivos:
+            p.archivos[nueva] = p.archivos.pop(ruta)
+            p.archivos[nueva]["fecha"] = os.stat(nueva).st_mtime_ns
         p._avisar_plex([ruta, nueva])
-        log.info("Movida: %s → %s", ruta, nueva)
         return nueva
+
+    # ---- deshacer --------------------------------------------------------
+    def deshacer(self, id_: int) -> bool:
+        """Devuelve una película a donde estaba. True si hay que esperar, porque es otro disco."""
+        from .motor import dentro_de_raices
+        c = self.motor.historial.cambio(id_)
+        if not c or c["deshecho_en"]:
+            raise operaciones.ErrorOperacion("Ese cambio ya no se puede deshacer.")
+        antes, ahora = c["antes"], c["ahora"]
+        if not os.path.isfile(ahora) or os.path.islink(ahora):
+            raise operaciones.ErrorOperacion("Ya no está donde se dejó. Si la moviste después, deshaz primero ese cambio.")
+        if not dentro_de_raices(os.path.realpath(ahora)) or not dentro_de_raices(antes):
+            raise operaciones.ErrorOperacion("Esa carpeta está fuera de las permitidas.")
+        carpeta = os.path.dirname(antes)
+        while not os.path.isdir(carpeta):
+            carpeta = os.path.dirname(carpeta)
+        plan = self._plan_ruta(ahora, antes, carpeta, os.path.getsize(ahora))
+
+        def hacer():
+            self._trasladar(ahora, antes, carpeta)
+            p = self.motor.peliculas
+            if c["tipo"] == "renombrada" and antes in p.archivos:
+                p.archivos[antes].update(id=None, propuesta=None, motivo="")      # vuelve a ser lo que decía su nombre
+            p._guardar()
+            self.motor.historial.cambio_deshecho(id_)
+            log.info("Deshecho: %s → %s", ahora, antes)
+        if plan["mismo"]:
+            hacer()
+            return False
+
+        def de_fondo():
+            rep = self.motor.repetidos
+            rep.resultado, rep.progreso, errores = None, os.path.basename(antes), []
+            try:
+                hacer()
+            except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
+                errores.append(f"{os.path.basename(ahora)}: {e.strerror if isinstance(e, OSError) else e}")
+            rep.resultado = {"hechas": int(not errores), "liberado": 0, "errores": errores, "texto": "No se pudo deshacer" if errores else "Deshecho"}
+        self.motor.repetidos.lanzar("moviendo", de_fondo)
+        return True
 
     def _otro_disco(self, antes: str, ahora: str) -> None:
         """Copia, compara entera, cambia lo que usan los torrents y, solo entonces, quita la de antes."""
@@ -159,8 +242,7 @@ class Mover:
         discos, carpetas, p = self.motor.espacio.discos(), self.carpetas(), self.motor.peliculas
         for d in discos:
             d["pct"] = 100 * d["libre"] / d["total"]
-        de = lambda ruta: max((d for d in discos if any((ruta + os.sep).startswith(r.rstrip(os.sep) + os.sep) for r in d["rutas"])),  # noqa: E731
-                              key=lambda d: max(len(r) for r in d["rutas"]), default=None)
+        de = lambda ruta: self.motor.espacio.de(ruta, discos)  # noqa: E731
         libres = [d for d in discos if d["pct"] > OBJETIVO + 2]
         propuestas = []
         sitio = {id(d): d["libre"] - d["bajando"] - d["total"] * OBJETIVO / 100 for d in libres}

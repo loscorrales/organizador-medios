@@ -51,8 +51,8 @@ class Papelera:
                 return actual
             actual = padre
 
-    def tirar(self, ruta: str, motivo: str = "") -> int:
-        """Quita `ruta` de su sitio. Devuelve los bytes que ya se han liberado (0 si está en la papelera)."""
+    def tirar(self, ruta: str, motivo: str = "", origen: str = "") -> int:
+        """Quita `ruta` de su sitio (`origen`: a dónde volvería, si no es ahí). Devuelve los bytes que ya se han liberado (0 si está en la papelera)."""
         carpeta = os.path.isdir(ruta) and not os.path.islink(ruta)
         tamano = sum(os.lstat(os.path.join(r, n)).st_size for r, _, a in os.walk(ruta) for n in a) if carpeta else os.lstat(ruta).st_size
         if os.path.islink(ruta):
@@ -62,11 +62,11 @@ class Papelera:
             shutil.rmtree(ruta) if carpeta else os.remove(ruta)
             return tamano
         id_ = uuid.uuid4().hex[:12]
-        sitio = os.path.join(self._raiz(ruta), CARPETA, id_, os.path.basename(ruta))
+        sitio = os.path.join(self._raiz(ruta), CARPETA, id_, os.path.basename(origen or ruta))
         os.makedirs(os.path.dirname(sitio), mode=0o700)
         with self._lock:
             # Se apunta antes de mover: si se corta la luz, se sabe dónde está.
-            self.cosas.append({"id": id_, "origen": ruta, "sitio": sitio, "fecha": time.time(), "tamano": tamano, "motivo": motivo})
+            self.cosas.append({"id": id_, "origen": origen or ruta, "sitio": sitio, "fecha": time.time(), "tamano": tamano, "motivo": motivo})
             self._guardar()
             try:
                 os.rename(ruta, sitio)
@@ -75,7 +75,7 @@ class Papelera:
                 self._guardar()
                 os.rmdir(os.path.dirname(sitio))
                 raise
-        log.info("A la papelera: %s", ruta)
+        log.info("A la papelera: %s", origen or ruta)
         return 0
 
     def lista(self) -> list[dict]:

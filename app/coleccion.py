@@ -196,6 +196,9 @@ class Coleccion:
         return sorted(({**o, "clave": f"o:{o['tamano']}", "torrent": bool(p._usan(o["ruta"], usos))} for o in self.olvidadas
                        if o["ruta"] in p.archivos and os.path.isfile(o["ruta"]) and f"o:{o['tamano']}" not in p.ignorar), key=lambda o: -o["tamano"])
 
+    def simular(self, rutas: list[str]) -> list[dict]:
+        return self.motor.peliculas.simular_quitar([(None, r) for r in dict.fromkeys(rutas)])
+
     def quitar(self, rutas: list[str]) -> int:
         """Quita películas enteras (a la papelera). Las que usa un torrent se quedan en Descargas."""
         lista = [r for r in dict.fromkeys(rutas) if r in self.motor.peliculas.archivos]

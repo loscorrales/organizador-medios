@@ -26,7 +26,7 @@ Download Station.
 | **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
 | **Copias** | Guarda cada semana ajustes, tareas e historial, y los restaura con un botón |
-| **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio |
+| **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio, también lo movido o corregido en Archivos |
 
 Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
 
@@ -314,8 +314,9 @@ Arriba aparece el espacio libre de cada disco y lo que falta por bajar.
 
 Encuentra vídeos idénticos en todos los discos. Eliges cuál se queda y las demás
 se comparan **enteras**, de principio a fin, antes de quitarlas. Los enlaces duros
-no cuentan como repetidos. La que queda se puede llevar a otra carpeta. Los torrents que usaban la copia eliminada pasan a usar
-la que queda. El trabajo sigue aunque cierres la web.
+no cuentan como repetidos. La que queda se puede llevar a otra carpeta. Los torrents que
+usaban la copia quitada pasan a usar la que queda. Lo quitado va a la papelera. El trabajo
+sigue aunque cierres la web.
 
 ### Versiones
 
@@ -329,7 +330,7 @@ lleva la 4K a tu carpeta 4K y la otra a la normal. Si duran distinto, lo avisa: 
 ser otro montaje.
 
 Solo se juntan archivos con el mismo título y año; si el nombre es distinto, deben
-además durar lo mismo. Antes de aplicar se enseña el nombre de cada archivo.
+además durar lo mismo.
 
 Al quitar una versión:
 
@@ -340,6 +341,15 @@ Al quitar una versión:
 | Acceso directo, mismo disco | El archivo pasa a Descargas y sigue compartiendo |
 | Acceso directo, otro disco | No se toca |
 
+### Antes de aplicar y después
+
+Al mover o quitar, primero se comprueba cada archivo y se enseña qué pasaría con él: si es
+un cambio inmediato o una copia entre discos, si lo usa un torrent, si cabe o por qué no se
+puede. **Nada se toca hasta que confirmas.** En Repetidas, la comparación se hace al quitar.
+
+Lo movido o renombrado se deshace en **Historial → Cambios en Archivos**; lo quitado se
+recupera en la papelera.
+
 ### Repartir discos
 
 Propone qué películas pasar de los discos con menos del 10 % libre a los que tienen
@@ -348,11 +358,10 @@ Descargas y solo entonces se quita la de antes.
 
 ### Papelera
 
-Lo que quitas de Versiones, y lo que en Limpiar es copia única, se puede recuperar
+Lo que quitas en Archivos, y lo que en Limpiar es copia única, se puede recuperar
 durante 7 días. Se queda en su mismo disco, en una carpeta oculta, y **ocupa espacio
 hasta que se vacía**. Los días se cambian en **Ajustes → Reglas y papelera**; con 0 se
-borra en el momento. Las repetidas no pasan por ella: antes de borrarlas se comprueba
-que queda otra idéntica.
+borra en el momento.
 
 ### 4K y Mejorar calidad
 
@@ -456,6 +465,25 @@ tu clave, ni se guarda ni se enseña.
 
 En **Ajustes → Reglas y papelera**, de madrugada: analizar las películas nuevas y llevar
 las 4K a su carpeta, si está en el mismo disco.
+
+### Espacio en disco
+
+- **Pausar lo que no cabe** (activado). Cada 10 minutos, si lo que baja no va a caber en su
+  disco, pausa las últimas descargas añadidas y las reanuda cuando hay sitio. Solo toca las
+  que pausó la app, y si reanudas una tú, no la vuelve a pausar. Nunca pausa un torrent que
+  ya comparte. Se cambia en **Ajustes → Avisos**.
+- **Cada película, al disco con más sitio** (desactivado). En las opciones de la tarea. Elige
+  entre las carpetas de películas que ya usas, y las 4K, entre las de 4K. Si la película ya
+  está en una, va a esa. Con enlaces duros solo valen las del disco de Descargas.
+
+### Elegir la película desde Telegram
+
+En **Ajustes → Avisos**, desactivado por defecto. Cuando algo no se identifica bien, llega un
+mensaje con las posibles películas como botones; al pulsar una, se ordena. Solo responde al
+chat configurado.
+
+Telegram no permite que dos programas escuchen al mismo bot. Crea uno solo para el
+organizador; si detecta que otro lo usa, los botones se apagan y te avisa.
 
 ### Conexión con Download Station
 

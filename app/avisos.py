@@ -26,24 +26,27 @@ def _con_imagen(datos: dict, imagen: bytes) -> tuple[bytes, str]:
     return b"".join(partes), f"multipart/form-data; boundary={marca}"
 
 
-def _llamar(token: str, metodo: str, datos: dict, imagen: bytes | None = None) -> None:
+def _llamar(token: str, metodo: str, datos: dict, imagen: bytes | None = None, espera: int = 30):
     cuerpo, tipo = _con_imagen(datos, imagen) if imagen else \
         (urllib.parse.urlencode(datos).encode(), "application/x-www-form-urlencoded")
     try:
         peticion = urllib.request.Request(f"https://api.telegram.org/bot{urllib.parse.quote(token, safe=':')}/{metodo}", cuerpo,
                                           {"Content-Type": tipo})
-        with urllib.request.urlopen(peticion, timeout=30) as r:
+        with urllib.request.urlopen(peticion, timeout=espera) as r:
             respuesta = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         try:
             detalle = json.loads(e.read().decode()).get("description", "")
         except Exception:  # noqa: BLE001
             detalle = ""
-        raise ErrorAviso(f"Telegram rechazó el mensaje ({e.code}) {detalle}".strip()) from None
+        error = ErrorAviso(f"Telegram rechazó el mensaje ({e.code}) {detalle}".strip())
+        error.codigo = e.code
+        raise error from None
     except (urllib.error.URLError, OSError, ValueError):
         raise ErrorAviso("No se pudo conectar con Telegram. Revisa el token del bot.") from None
     if not respuesta.get("ok"):
         raise ErrorAviso("Telegram rechazó el mensaje.")
+    return respuesta.get("result")
 
 
 def telegram(token: str, chat: str, texto: str, foto: str | bytes | None = None) -> None:

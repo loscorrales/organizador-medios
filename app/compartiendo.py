@@ -85,6 +85,19 @@ class Compartiendo:
                 salida.append(t)
         return salida
 
+    def simular(self) -> list[dict]:
+        """Qué torrents pasarían a la carpeta, sin tocar nada."""
+        ds, salida = self.motor.download_station(), []
+        for t in self.pendientes():
+            linea = {"nombre": t.titulo, "texto": f"Pasa a {NOMBRE} · Download Station lo verifica entero ({t.tamano / 1024 ** 3:.0f} GB)", "problema": ""}
+            try:
+                if resembrar.Ficha(ds.fuente(t.id)).nombre != t.titulo:
+                    linea["problema"] = "no se reconoce cómo está guardado; se quedaría donde está."
+            except (ErrorFuente, resembrar.TorrentNoValido) as e:
+                linea["problema"] = str(e)
+            salida.append(linea)
+        return salida
+
     def avanzar(self) -> None:
         """Pasa el siguiente, si el anterior ya comparte y Download Station no está verificando nada."""
         if not self.activo or self.error or self.en_curso or self.motor.en_curso:
