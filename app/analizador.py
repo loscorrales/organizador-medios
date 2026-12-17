@@ -6,13 +6,30 @@ Entiende los formatos habituales de los trackers, tanto internacionales
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field, asdict
 
 EXT_VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts",
              ".mpg", ".mpeg", ".webm"}
+EXT_ISO = ".iso"
 EXT_AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wma", ".wav", ".aiff", ".aif", ".ape", ".wv"}
 EXT_SUBTITULOS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"}
+# Tráilers y extras: por su carpeta o por cómo acaba su nombre, como los reconoce Plex. Un «S01E02» manda más.
+_CARPETA_EXTRA = re.compile(r"^(extras?|featurettes?|trailers?|tr[áa]ilers?|behind the scenes|deleted scenes|interviews|bonus|shorts|samples?|muestras?)$", re.I)
+_NOMBRE_EXTRA = re.compile(r"[-._ \[(](trailer|tr[áa]iler|teaser|featurette|behind[ ._]?the[ ._]?scenes|making[ ._]?of|deleted[ ._]?scenes?|interview|sample)[\])]?[-._ ]?\d{0,2}$", re.I)
+_EPISODIO = re.compile(r"s\d{1,2}[ ._]?e\d{1,3}|\b\d{1,2}x\d{2,3}\b", re.I)
+
+
+def es_extra(ruta: str, origen: str) -> bool:
+    """¿Es un tráiler, una entrevista o una muestra, y no la película?"""
+    nombre, ext = os.path.splitext(os.path.basename(ruta))
+    if _EPISODIO.search(nombre):
+        return False
+    carpeta = os.path.dirname(ruta)
+    return bool(_NOMBRE_EXTRA.search(nombre)) or os.path.abspath(carpeta) != os.path.abspath(origen) and bool(_CARPETA_EXTRA.match(os.path.basename(carpeta)))
+
+
 EXT_INCOMPLETOS = {".part", ".!qb", ".!ut", ".crdownload", ".tmp", ".partial"}
 
 _ETIQUETAS = (

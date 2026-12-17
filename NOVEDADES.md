@@ -1,5 +1,17 @@
 # Novedades
 
+## 2.22.0
+
+- Mucho más rápida: Torrents, Archivos y Limpiar Descargas enseñan al momento lo último que saben y se actualizan por detrás
+- Sencillo o Avanzado, a elegir en cada pantalla, y todo más compacto. El Registro pasa a Ajustes
+- Dos menús: **Archivos** para organizar (nombres, repetidas, versiones, limpieza) y **Biblioteca** para series, sagas, idioma y calidad
+- Si un torrent se para al terminar, se ve en un minuto y no en diez
+- Rehacer un acceso directo es inmediato si el archivo lo movió la app y no se ha tocado
+- Ordena también los `.iso`, en su propia carpeta (Ajustes → Avanzado → Extras)
+- No confunde tráilers, entrevistas y muestras con películas
+- Avisa si Download Station está puesto para dejar de compartir, o con la subida casi cerrada
+- Guarda copia también de los `.torrent` grandes
+
 ## 2.21.1
 
 - Al vincular varios torrents a la vez, espera a que acabe la tarea programada en lugar de saltárselos

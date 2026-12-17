@@ -114,6 +114,16 @@ class Historial:
             salida.setdefault(("destinos", op["origen"]), []).append(op["destino"])
         return salida
 
+    def intacto(self, origen: str, destino: str, tamano: int) -> bool:
+        """¿Lo puso ahí esta aplicación y no se ha tocado desde entonces? Entonces no hace falta volver a leerlo."""
+        fila = self._filas("SELECT fecha FROM operaciones WHERE origen=? AND destino=? AND tamano=? AND estado IN ('hecho','reparado') ORDER BY id DESC LIMIT 1",
+                           (origen, destino, tamano))
+        try:
+            st = os.stat(destino)
+        except OSError:
+            return False
+        return bool(fila) and st.st_size == tamano and st.st_mtime <= fila[0]["fecha"]
+
     def limpiar(self, dias: int = 60) -> None:
         """Las ejecuciones sin novedades se acumulan: se guardan las recientes y la última de cada tarea."""
         self._ejecutar("DELETE FROM ejecuciones WHERE inicio < ? AND id NOT IN"

@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
-from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_VIDEO, Analisis, analizar
+from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_ISO, EXT_VIDEO, Analisis, analizar, es_extra
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
 from .botones import Botones
@@ -313,13 +313,16 @@ class Motor:
                 if nombre.startswith("."):
                     continue
                 es_audio = ext in EXT_AUDIO and bool(tarea.get("destino_musica"))
-                if (ext not in EXT_VIDEO and not es_audio) or os.path.islink(ruta):
+                es_iso = ext == EXT_ISO and bool(tarea.get("destino_iso"))
+                if (ext not in EXT_VIDEO and not es_audio and not es_iso) or os.path.islink(ruta):
                     continue
                 try:
                     st = os.stat(ruta)
                 except OSError:
                     continue
                 if not es_audio and st.st_size < minimo:
+                    continue
+                if not es_audio and es_extra(ruta, origen):
                     continue
                 if not es_audio and ("sample" in nombre.lower() or "muestra" in nombre.lower()) and st.st_size < 300 * 1024 * 1024:
                     continue
@@ -372,7 +375,8 @@ class Motor:
         if not titulo:
             item.update(estado="error", motivo="No se ha podido sacar un título del nombre del archivo.")
             return item
-        base = self._base_destino(tarea, info)
+        iso = os.path.splitext(nombre)[1].lower() == EXT_ISO
+        base = tarea.get("destino_iso") if iso else self._base_destino(tarea, info)
         if not base:
             que = "series" if info.tipo == "serie" else "películas"
             item.update(estado="sin_destino", motivo=f"Esta tarea no tiene carpeta para {que}.")
@@ -386,7 +390,7 @@ class Motor:
             item["titulo_episodio"] = episodio.get("titulo")
             datos = self._datos_nombre(ruta, info, titulo, anio, coincidencia, fuente, detalle, episodio)
             partes, ext = formato.aplicar(datos), os.path.splitext(nombre)[1]
-            if info.tipo == "pelicula" and self._elige_disco(tarea):
+            if info.tipo == "pelicula" and not iso and self._elige_disco(tarea):
                 base = self._mejor_disco(tarea, base, lambda b: nombres.ruta(b, partes, ext), tamano)
             item["destino"] = nombres.ruta(base, partes, ext)
         except formatos.ErrorFormato as e:

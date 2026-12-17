@@ -17,13 +17,15 @@ interfaz web en castellano, tareas programadas e integración con tu gestor de t
 | **Nombres** | Plantillas con sintaxis similar a la de FileBot y vista previa |
 | **Seeding** | Enlaces duros o simbólicos, con verificación posterior a cada operación |
 | **Gestor de torrents** | [Elige el tuyo](#gestor-de-torrents). No procesa torrents incompletos, vigila su estado, reanuda los que fallan y rescata los que han perdido su archivo |
-| **Archivos** | [Gestión de ficheros](#archivos): recupera lo que falta, libera espacio, separa las 4K, reparte los discos y corrige películas mal identificadas. Con papelera |
+| **Archivos** | [Organizar](#archivos-y-biblioteca): recupera lo que falta, libera espacio, separa las 4K, reparte los discos y corrige películas mal identificadas. Con papelera |
+| **Biblioteca** | Episodios y sagas que te faltan, idioma, calidad, archivos dañados y lo que nadie ve |
 | **Colección** | Episodios y películas de sagas que faltan, archivos dañados, títulos sin castellano y lo que nadie ve |
 | **Tracker** | Busca en un tracker UNIT3D el `.torrent` de lo que ya tienes, o una versión mejor |
 | **Resiembra** | [Vuelve a compartir](#volver-a-compartir-con-un-torrent) algo antiguo a partir de su `.torrent`, aunque esté renombrado |
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando el título ya está disponible en Plex, y resumen los lunes |
-| **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles) y 4K en carpeta propia |
+| **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles), 4K y discos `.iso` en carpeta propia |
+| **Sencillo o Avanzado** | Se elige en cada pantalla: lo justo, o todo a la vista |
 | **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
 | **Copias** | Guarda cada semana ajustes, tareas e historial, y una copia de cada `.torrent` |
@@ -212,7 +214,8 @@ usa la respuesta del tracker: **Confirmado** significa que el tracker lo acepta.
 
 ### Qué se arregla solo
 
-Cada 10 minutos, y a los dos minutos de mover algo, con aviso por Telegram:
+Cada 10 minutos, a los dos minutos de mover algo y, en Download Station, en cuanto un
+torrent se para (se mira cada minuto), con aviso por Telegram:
 
 | Situación | Qué hace |
 |---|---|
@@ -290,7 +293,11 @@ mientras se verifica: la vigilancia no continúa tras un reinicio.
 
 El `.torrent` contiene tu clave del tracker: no se guarda ni se registra.
 
-## Archivos
+## Archivos y Biblioteca
+
+**Archivos** sirve para organizar: vincular, limpiar, repetidas, versiones y nombres.
+**Biblioteca**, para conocer y completar lo que tienes: series, sagas, idioma, calidad,
+dañados y lo que nadie ve. Sale al encender Biblioteca en Ajustes.
 
 Enseña lo que tengas encendido en los [interruptores generales](#interruptores-generales).
 Limpiar Descargas y la papelera están siempre. Nada se borra sin confirmarlo y lo que se quita
@@ -675,7 +682,7 @@ habituales de FileBot, pero no expresiones Groovy.
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
 | Plex no acepta el token | **Ajustes → Plex → Conectar** |
 
-El registro está en el menú **Registro** y en `docker logs organizador-medios`.
+El registro está en **Ajustes → Avanzado → Registro** y en `docker logs organizador-medios`.
 
 ## Desarrollo
 
