@@ -323,6 +323,7 @@ class Motor:
         espera = int(tarea.get("espera_minutos") or 0) * 60
         ahora = time.time()
         listos, esperando = [], []
+        ignorados = set(self.config.get("descargas_ignoradas") or [])
         torrents, _ = self.indice_torrents()
         for raiz, dirs, archivos in os.walk(origen):
             dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "@eaDir" and not (raiz == origen and d == COMPARTIENDO))
@@ -349,7 +350,7 @@ class Motor:
                     continue
                 if not es_audio and ("sample" in nombre.lower() or "muestra" in nombre.lower()) and st.st_size < 300 * 1024 * 1024:
                     continue
-                if self.historial.ya_procesado(ruta, st.st_size):
+                if self.historial.ya_procesado(ruta, st.st_size) or f"{ruta}|{st.st_size}" in ignorados:
                     continue
                 if (ahora - st.st_mtime) < espera or hay_incompletos \
                         or (torrents and torrents.descargando(ruta, st.st_size)):
@@ -738,6 +739,61 @@ class Motor:
             self.aprendido.aprender(str(c["tipo"]), str(titulo or ""), anio, c)
         except (KeyError, TypeError, ValueError, OSError):
             pass
+
+    # ---- qué hacer con lo que ya existe o no está claro -------------------------------
+    @staticmethod
+    def edicion(nombre: str, destino: str) -> str:
+        """«… [V. Cine] [UHDRemux 2160p] …» → «Película (2003) {edition-V. Cine}.mkv»: Plex las junta como versiones."""
+        tecnico = re.compile(r"\d{3,4}p|remux|web|blu|hdr|dv|atmos|dts|x26|hevc|avc|proper|repack|\bes\b|subs|\d\.\d|custom|full", re.I)
+        etiqueta = next((x.strip() for x in re.findall(r"\[([^\]]{2,25})\]", nombre) if not tecnico.search(x)), "")
+        if not etiqueta:
+            res = re.search(r"\b(2160p|1080p|720p)\b", nombre)
+            etiqueta = res[1] if res else "Otra versión"
+        etiqueta = re.sub(r"[{}/\\:]", "", etiqueta)
+        raiz, ext = os.path.splitext(destino)
+        return nombres.ruta_libre(f"{raiz} {{edition-{etiqueta}}}{ext}")
+
+    def decidir(self, tarea: dict, origen: str, accion: str) -> dict:
+        """Para la vista previa: «ocultar», «las_dos», «sustituir», «eliminar» o «nombre_original»."""
+        if not dentro(origen, tarea["origen"]) or not os.path.isfile(origen) or os.path.islink(origen):
+            raise operaciones.ErrorOperacion("Ese archivo ya no está en Descargas.")
+        tamano = os.path.getsize(origen)
+        if accion == "ocultar":
+            self.config.actualizar({"descargas_ignoradas": [*(self.config.get("descargas_ignoradas") or []), f"{origen}|{tamano}"][-3000:]})
+            return {"quitado": True, "texto": "No volverá a salir."}
+        item = self.preparar(tarea, origen, tamano)
+        if accion == "eliminar":
+            torrents, error = self.indice_torrents()
+            if error or torrents is None and self.gestor().configurado:
+                raise operaciones.ErrorOperacion("No se puede saber si un torrent lo usa: el gestor no contesta. No se ha tocado.")
+            if torrents and torrents.de(origen, tamano):
+                raise operaciones.ErrorOperacion("Lo está compartiendo un torrent. Quítalo antes en Torrents → Dejar de compartir.")
+            self.papelera.tirar(origen, "Desde «Qué haría»")
+            return {"quitado": True, "texto": f"A la papelera ({self.papelera.dias} días)." if self.papelera.dias else "Borrado."}
+        if accion == "nombre_original":
+            if not item.get("destino"):
+                raise operaciones.ErrorOperacion(item.get("motivo") or "Esta tarea no tiene carpeta para esto.")
+            tipo = (item.get("analisis") or {}).get("tipo")
+            base = tarea.get("destino_iso") if origen.lower().endswith(EXT_ISO) else tarea.get("destino_libros") if tipo == "libro" \
+                else self._base_destino(tarea, Analisis(**item["analisis"]))
+            item["destino"] = nombres.ruta_libre(os.path.join(base, item["nombre"]))
+            item.update(estado="listo", motivo="Con su nombre de siempre.")
+            return item
+        if accion in ("las_dos", "sustituir"):
+            if item["estado"] != "existe" or item.get("enlazado"):
+                raise operaciones.ErrorOperacion("Ya no choca con otro archivo. Vuelve a mirar.")
+            viejo = item["destino"]
+            item["destino"] = self.edicion(item["nombre"], viejo)
+            item.update(estado="listo", motivo="Se guarda como otra versión: Plex las enseña juntas.")
+            if accion == "las_dos":
+                return item
+            hecho = self.aplicar(tarea, [item], "manual")
+            if not hecho["hechos"]:
+                raise operaciones.ErrorOperacion("; ".join(hecho.get("errores_detalle") or []) or "No se ha podido ordenar.")
+            libre = self.peliculas._quitar_una(item["destino"], viejo, {viejo: {"tamano": os.path.getsize(viejo)}, item["destino"]: {"tamano": tamano}}, "Sustituida")
+            self.peliculas.archivos.pop(viejo, None)
+            return {"quitado": True, "texto": "Sustituida. La anterior sigue compartiendo en Descargas." if libre < 0 else "Sustituida. La anterior está en la papelera."}
+        raise operaciones.ErrorOperacion("Acción no válida.")
 
     def _validar_item(self, tarea: dict, item: dict) -> None:
         origen, destino = item.get("origen"), item.get("destino")

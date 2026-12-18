@@ -236,6 +236,7 @@ class App:
         ("POST", r"/api/tareas/([\w-]+)/vista-previa", "vista_previa", True),
         ("POST", r"/api/tareas/([\w-]+)/recalcular", "recalcular", True),
         ("POST", r"/api/tareas/([\w-]+)/aplicar", "aplicar", True),
+        ("POST", r"/api/tareas/([\w-]+)/decidir", "decidir", True),
         ("POST", r"/api/tareas/([\w-]+)/ejecutar", "ejecutar", True),
         ("GET", r"/api/buscar", "buscar", True),
         ("GET", r"/api/torrents", "torrents", True),
@@ -987,6 +988,15 @@ class App:
             return self.motor.preparar(tarea, origen, os.path.getsize(origen), forzar=cuerpo.get("forzar") or {})
         except (TypeError, ValueError) as e:
             raise ErrorHTTP(400, "Revisa los números que has escrito.") from e
+
+    def decidir(self, ctx, cuerpo, q, id_):
+        tarea = self._tarea(id_)
+        try:
+            r = self.motor.decidir(tarea, str(cuerpo.get("origen") or ""), str(cuerpo.get("accion") or ""))
+        except (operaciones.ErrorOperacion, ErrorTarea) as e:
+            raise ErrorHTTP(409, str(e)) from e
+        self.olvidar_vistas()
+        return r
 
     def aplicar(self, ctx, cuerpo, q, id_):
         tarea = self._tarea(id_)

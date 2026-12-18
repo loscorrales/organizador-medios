@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.26.1
+
+- En «Qué haría», lo que ya existe se puede decidir ahí mismo: **guardar las dos** (Plex las enseña como versiones), **sustituir la de la biblioteca**, **eliminar** o **no volver a mostrar**
+- Lo dudoso, además de corregirlo, se puede mover **con su nombre** o **ignorar**
+- Eliminar va a la papelera y nunca toca un archivo que esté compartiendo un torrent
+
 ## 2.26.0
 
 - **Libros electrónicos**: epub, mobi, azw3 y fb2 (y los pdf con nombre de libro) se ordenan como «Autor/Título.epub», listos para Calibre-Web, Kavita o Komga. Se activa en Ajustes → Extras
