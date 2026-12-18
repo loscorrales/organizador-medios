@@ -18,3 +18,10 @@ def _listas_siempre_frescas(monkeypatch):
     from app.gestores import Gestor
     monkeypatch.setattr(DownloadStation, "FRESCO", 0)
     monkeypatch.setattr(Gestor, "FRESCO", 0)
+
+
+@pytest.fixture(autouse=True)
+def _libros_sin_internet(monkeypatch):
+    """Las pruebas no salen a Open Library ni a Google Books."""
+    from app import libros
+    monkeypatch.setattr(libros.Fuentes, "completar", lambda self, b, isbn="": b)

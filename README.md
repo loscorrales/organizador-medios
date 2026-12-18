@@ -617,12 +617,28 @@ El autor y el título se leen de los metadatos del propio epub. Si no están, se
 nombre («Santiago, Mikel - Título [id] (r1.2)»). Los archivos `EPL_…` sin extensión se
 reconocen por dentro y quedan con `.epub`. Si no se sabe el autor, se pregunta antes de mover.
 
+Lo que el epub no dice (autor, año, editorial, tildes) se completa con Open Library y Google
+Books, que no piden clave, y con ISBNdb si pones tu clave en **Ajustes → Fuentes**. Si el epub
+trae ISBN, se busca por él. Nunca cambia un libro por otro: solo acepta un resultado con el
+mismo título y autor. Goodreads, The StoryGraph, LibraryThing y WorldCat no dan acceso a
+particulares.
+
+El nombre se elige en **Ajustes → Nombres → Libros**, con `{autor}`, `{n}` (título), `{serie}`,
+`{numero}`, `{y}`, `{editorial}` e `{isbn}`.
+
 ### Lo que ya existe
 
 En **Ver qué haría**, si un archivo choca con otro de la biblioteca puedes guardar las dos
 (la nueva se llama `Película (año) {edition-V. Cine}.mkv` y Plex las enseña como versiones),
 sustituir la anterior (va a la papelera; si un torrent la usa, sigue compartiendo), eliminar
 la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
+
+### Discos
+
+Opcional: actívalo en **Ajustes → Qué quieres usar → Discos en el menú**. Enseña el espacio de
+cada disco y en cuántos días se llena. En un Synology, con Download Station conectado con una
+cuenta administradora, también la temperatura, el estado SMART de cada disco y el de cada
+volumen.
 
 ### Reglas de limpieza
 

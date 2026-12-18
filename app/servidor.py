@@ -16,7 +16,7 @@ import uuid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, avisos, familia, formatos, mediainfo, novedades, operaciones, planificador
+from . import __version__, acceso, libros, avisos, familia, formatos, mediainfo, novedades, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -307,6 +307,7 @@ class App:
         ("DELETE", r"/api/reglas/(\w+)", "borrar_regla", True),
         ("POST", r"/api/reglas/(\w+)/(mirar|aplicar)", "regla_orden", True),
         ("GET", r"/api/salud", "salud", True),
+        ("GET", r"/api/discos", "discos_estado", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
         ("POST", r"/api/historial/(\d+)/subtitulos", "subtitulos", True),
@@ -389,13 +390,13 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia", "usar_archivos", "avisos_silencio", "cruzado", "cruzado_auto"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia", "usar_archivos", "avisos_silencio", "cruzado", "cruzado_auto", "libros_internet", "usar_registro"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
                     raise ErrorHTTP(400, "Esa fuente no sirve para ese tipo de archivo.")
                 cambios[clave] = valor
-            elif clave in ("formato_pelicula", "formato_serie", "formato_anime", "formato_musica"):
+            elif clave in ("formato_pelicula", "formato_serie", "formato_anime", "formato_musica", "formato_libro"):
                 tipo = clave.removeprefix("formato_")
                 try:
                     formatos.probar(tipo, str(valor or ""))
@@ -528,6 +529,8 @@ class App:
                                                  valor("opensubtitles_contrasena")).probar()}
             if servicio == "tvmaze":
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
+            if servicio == "libros":
+                return {"mensaje": libros.Fuentes(valor("isbndb_clave")).probar()}
             if servicio == "musicbrainz":
                 return {"mensaje": self.motor.musicbrainz().probar()}
             if servicio == "telegram":
@@ -1085,6 +1088,23 @@ class App:
             return {"quitadas": n}
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(409, str(e)) from e
+
+    def discos_estado(self, ctx, cuerpo, q):
+        """Espacio de cada disco y, en un Synology, su temperatura y su estado. Lo del NAS se guarda cinco minutos."""
+        m = self.motor
+        discos = [{k: v for k, v in d.items() if k != "rutas"} for d in m.espacio.discos()]
+        ds, nas = m.gestor(), None
+        if isinstance(ds, DownloadStation) and ds.configurado:
+            guardado = getattr(self, "_nas", (0, None))
+            if time.time() - guardado[0] < 300 and q.get("fresco") != "1":
+                nas = guardado[1]
+            else:
+                try:
+                    nas = ds.salud_nas()
+                except ErrorFuente as e:
+                    nas = {"error": str(e)}
+                self._nas = (time.time(), nas)
+        return {"discos": discos, "nas": nas, "problemas": m.salud.problemas}
 
     def salud(self, ctx, cuerpo, q):
         import resource

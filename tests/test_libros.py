@@ -61,3 +61,25 @@ def test_sin_carpeta_de_libros_no_se_tocan(entorno):  # noqa: F811
     base, descargas, motor, tarea = entorno
     epub(descargas / "Santiago, Mikel - El hijo olvidado.epub", "El hijo olvidado", "Mikel Santiago")
     assert motor.vista_previa(tarea)["items"] == []
+
+
+def test_fuentes_completan_sin_cambiar_de_libro():
+    import importlib
+    fresco = importlib.reload(libros)                   # sin el atajo de las pruebas
+
+    def web(url, cab, datos=None):
+        if "openlibrary" in url and "Mentiroso" in url:
+            return {"docs": [{"title": "Otro libro", "author_name": ["X"]}, {"title": "El mentiroso", "author_name": ["Mikel Santiago"], "first_publish_year": 2020, "publisher": ["Ediciones B"]}]}
+        if "openlibrary" in url:
+            return {"docs": [{"title": "Nada que ver", "author_name": ["Otro"]}]}
+        if "isbndb" in url:
+            assert cab["Authorization"] == "clave"
+            return {"book": {"title": "La isla de las últimas voces", "authors": ["Mikel Santiago"], "date_published": "2018", "publisher": "Ediciones B"}}
+        return {"items": []}
+    f = fresco.Fuentes("clave", descargar=web)
+    b = f.completar(fresco.Libro("Mikel Santiago", "El Mentiroso", confianza=80, fuente="nombre"))
+    assert (b.titulo, b.anio, b.editorial, b.confianza) == ("El mentiroso", 2020, "Ediciones B", 95)
+    raro = f.completar(fresco.Libro("Fulano", "Libro inventado", confianza=80, fuente="nombre"))
+    assert raro.anio is None and raro.titulo == "Libro inventado"
+    por_isbn = f.completar(fresco.Libro("", "", confianza=0), "9788401021589")
+    assert por_isbn.titulo == "La isla de las últimas voces" and por_isbn.autor == "Mikel Santiago"

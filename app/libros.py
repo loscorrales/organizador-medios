@@ -6,6 +6,7 @@ empiezan por «EPL_» suelen ser epub: se reconocen por dentro."""
 from __future__ import annotations
 
 import posixpath
+import urllib.parse
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -24,6 +25,8 @@ class Libro:
     anio: int | None = None
     serie: str = ""
     numero: str = ""
+    editorial: str = ""
+    isbn: str = ""
     confianza: int = 0
     fuente: str = ""
 
@@ -81,8 +84,8 @@ def _del_nombre(nombre: str) -> Libro:
     if " - " in base:
         autor, titulo = base.split(" - ", 1)
         if autor and titulo and len(autor) <= 80:
-            return Libro(_autor(autor), _limpiar(titulo), int(anio[1]) if anio else None, serie, numero, 80, "nombre")
-    return Libro("", base, int(anio[1]) if anio else None, serie, numero, 40 if base else 0, "nombre")
+            return Libro(_autor(autor), _limpiar(titulo), int(anio[1]) if anio else None, serie, numero, confianza=80, fuente="nombre")
+    return Libro("", base, int(anio[1]) if anio else None, serie, numero, confianza=40 if base else 0, fuente="nombre")
 
 
 def _del_epub(ruta: str) -> Libro:
@@ -116,7 +119,7 @@ def _del_epub(ruta: str) -> Libro:
                     pass
     if not titulo:
         return Libro()
-    return Libro(autor, titulo, int(anio[1]) if anio else None, serie, numero, 100 if autor else 60, "epub")
+    return Libro(autor, titulo, int(anio[1]) if anio else None, serie, numero, confianza=100 if autor else 60, fuente="epub")
 
 
 def identificar(ruta: str, nombre: str, ext: str) -> Libro:
@@ -132,3 +135,103 @@ def identificar(ruta: str, nombre: str, ext: str) -> Libro:
     if dentro.titulo:
         return dentro
     return fuera
+
+
+# ---- buscar en internet lo que falte ----------------------------------------------------
+def isbn_de(ruta: str) -> str:
+    """El ISBN que traen los metadatos del epub, si lo traen."""
+    try:
+        with zipfile.ZipFile(ruta) as z:
+            contenedor = ET.fromstring(z.read("META-INF/container.xml")[:MAX_OPF])
+            opf = next((e.get("full-path") for e in contenedor.iter() if e.tag.endswith("rootfile") and e.get("full-path")), None)
+            raiz = ET.fromstring(z.read(posixpath.normpath(opf))[:MAX_OPF]) if opf else None
+    except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, ValueError, RuntimeError, TypeError):
+        return ""
+    for e in raiz.iter(DC + "identifier") if raiz is not None else ():
+        numero = re.sub(r"[^0-9Xx]", "", e.text or "")
+        if re.fullmatch(r"97[89]\d{10}|\d{9}[\dXx]", numero):
+            return numero.upper()
+    return ""
+
+
+def _parecido(a: str, b: str) -> bool:
+    simple = lambda t: re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(c)))  # noqa: E731
+    x, y = simple(a), simple(b)
+    return bool(x and y) and (x == y or (len(x) > 6 and (x in y or y in x)))
+
+
+def _parte_de_autor(buscado: str, hallado: str) -> bool:
+    return not buscado or any(_parecido(p, hallado) or _parecido(p, hallado.split()[-1] if hallado.split() else "") for p in buscado.split() if len(p) > 3)
+
+
+class Fuentes:
+    """Open Library y Google Books, sin clave; ISBNdb, con la tuya. Solo completan: nunca cambian un libro por otro."""
+
+    def __init__(self, isbndb: str = "", descargar=None):
+        from .red import ClienteJSON
+
+        class Cliente(ClienteJSON):
+            servicio = "Las fuentes de libros"
+            pausa = 0.5
+        self.web = Cliente(descargar)
+        self.isbndb = (isbndb or "").strip()
+
+    def _openlibrary(self, b: Libro, isbn: str) -> list[dict]:
+        if isbn:
+            r = self.web.pedir_json("https://openlibrary.org/search.json", {"isbn": isbn, "limit": 3, "fields": "title,author_name,first_publish_year,publisher,language"})
+        else:
+            r = self.web.pedir_json("https://openlibrary.org/search.json", {"title": b.titulo, "author": b.autor, "limit": 5,
+                                                                             "fields": "title,author_name,first_publish_year,publisher,language"})
+        return [{"titulo": d.get("title") or "", "autor": (d.get("author_name") or [""])[0], "anio": d.get("first_publish_year"),
+                 "editorial": (d.get("publisher") or [""])[0], "fuente": "Open Library"} for d in (r or {}).get("docs") or [] if isinstance(d, dict)]
+
+    def _google(self, b: Libro, isbn: str) -> list[dict]:
+        q = f"isbn:{isbn}" if isbn else f'intitle:"{b.titulo}"' + (f' inauthor:"{b.autor}"' if b.autor else "")
+        r = self.web.pedir_json("https://www.googleapis.com/books/v1/volumes", {"q": q, "maxResults": 5, "printType": "books"})
+        salida = []
+        for x in (r or {}).get("items") or []:
+            v = x.get("volumeInfo") if isinstance(x, dict) else None
+            if isinstance(v, dict):
+                fecha = re.match(r"(\d{4})", str(v.get("publishedDate") or ""))
+                salida.append({"titulo": v.get("title") or "", "autor": (v.get("authors") or [""])[0], "anio": int(fecha[1]) if fecha else None,
+                               "editorial": v.get("publisher") or "", "fuente": "Google Books"})
+        return salida
+
+    def _isbndb(self, b: Libro, isbn: str) -> list[dict]:
+        if not self.isbndb:
+            return []
+        cab = {"Authorization": self.isbndb}
+        if isbn:
+            r = self.web.pedir_json(f"https://api2.isbndb.com/book/{isbn}", cabeceras=cab)
+            libros = [r.get("book")] if isinstance(r, dict) and isinstance(r.get("book"), dict) else []
+        else:
+            r = self.web.pedir_json("https://api2.isbndb.com/books/" + urllib.parse.quote(f"{b.titulo} {b.autor}".strip()), {"pageSize": 5}, cabeceras=cab)
+            libros = [x for x in (r or {}).get("books") or [] if isinstance(x, dict)]
+        return [{"titulo": x.get("title") or "", "autor": (x.get("authors") or [""])[0], "anio": int(m[1]) if (m := re.match(r"(\d{4})", str(x.get("date_published") or ""))) else None,
+                 "editorial": x.get("publisher") or "", "fuente": "ISBNdb"} for x in libros]
+
+    def completar(self, b: Libro, isbn: str = "") -> Libro:
+        """Busca el libro y rellena lo que falta. Si se sabe autor y título, solo acepta uno que coincida."""
+        from .red import ErrorFuente
+        for buscar in (self._isbndb, self._openlibrary, self._google):
+            try:
+                hallados = buscar(b, isbn)
+            except ErrorFuente:
+                continue
+            for h in hallados:
+                if not h["titulo"] or not (isbn or _parecido(h["titulo"].split(":")[0], b.titulo.split(":")[0])):
+                    continue
+                if not isbn and not _parte_de_autor(b.autor, h["autor"]):
+                    continue
+                b.titulo = h["titulo"] if _parecido(h["titulo"], b.titulo) or isbn or not b.titulo else b.titulo
+                b.autor = b.autor if b.autor and b.fuente == "epub" else (h["autor"] or b.autor)
+                b.anio = b.anio or h["anio"]
+                b.editorial = b.editorial or h["editorial"]
+                b.confianza = max(b.confianza, 95 if b.autor else b.confianza)
+                b.fuente = f"{b.fuente} + {h['fuente']}" if b.fuente else h["fuente"]
+                return b
+        return b
+
+    def probar(self) -> str:
+        self._openlibrary(Libro(titulo="El Quijote", autor="Cervantes"), "")
+        return "Open Library responde" + (" y la clave de ISBNdb funciona." if self.isbndb and self._isbndb(Libro(titulo="Don Quijote"), "9788420412146") is not None else ".")

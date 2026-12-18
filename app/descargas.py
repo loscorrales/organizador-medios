@@ -148,7 +148,8 @@ class DownloadStation(ClienteJSON):
         if not self._rutas:
             r = self._llamar("query.cgi", api="SYNO.API.Info", version=1, method="query",
                              query="SYNO.API.Auth,SYNO.DownloadStation.Task,SYNO.DownloadStation2.Task,"
-                                   "SYNO.DownloadStation2.Task.Source,SYNO.FileStation.List,SYNO.DownloadStation2.Settings.BT,SYNO.DownloadStation.Info")
+                                   "SYNO.DownloadStation2.Task.Source,SYNO.FileStation.List,SYNO.DownloadStation2.Settings.BT,SYNO.DownloadStation.Info,"
+                                   "SYNO.Storage.CGI.Storage,SYNO.Core.System")
             self._rutas = r.get("data") or {}
         ruta = (self._rutas.get(api) or {}).get("path")
         if not ruta:
@@ -214,6 +215,24 @@ class DownloadStation(ClienteJSON):
             ruta = (self._rutas.get(api) or {}).get("path")
             r = self._llamar(ruta, api=api, version=version, method=metodo, _sid=self._sid, **params) if ruta else {}
             return (r.get("data") or {"hecho": True}) if r.get("success") else {}
+
+    def salud_nas(self) -> dict:
+        """Discos y volúmenes del Synology: temperatura, estado y SMART. Hace falta una cuenta administradora."""
+        d = self._ajuste("SYNO.Storage.CGI.Storage", 1, "load_info")
+        if not d or d == {"hecho": True}:
+            return {"error": "DSM no da el estado de los discos con esta cuenta: hace falta que sea administradora."}
+        bien = lambda e: str(e or "").lower() in ("normal", "healthy", "")  # noqa: E731
+        discos = [{"nombre": x.get("longName") or x.get("name") or x.get("id") or "", "modelo": " ".join(filter(None, [x.get("vendor", "").strip(), x.get("model", "").strip()])),
+                   "temp": x.get("temp") if isinstance(x.get("temp"), (int, float)) and x.get("temp") > 0 else None,
+                   "estado": str(x.get("status") or ""), "smart": str(x.get("smart_status") or ""), "bien": bien(x.get("status")) and bien(x.get("smart_status")),
+                   "tamano": int(x.get("size_total") or 0), "horas": x.get("power_on_hours") if isinstance(x.get("power_on_hours"), int) else None}
+                  for x in d.get("disks") or [] if isinstance(x, dict)]
+        volumenes = [{"nombre": x.get("display_name") or x.get("vol_path") or x.get("id") or "", "estado": str(x.get("status") or ""), "bien": bien(x.get("status")),
+                      "raid": str(x.get("device_type") or "").upper()} for x in d.get("volumes") or [] if isinstance(x, dict)]
+        sistema = self._ajuste("SYNO.Core.System", 1, "info")
+        temp = sistema.get("sys_temp") if isinstance(sistema.get("sys_temp"), (int, float)) else None
+        return {"discos": discos, "volumenes": volumenes, "temp_sistema": temp, "modelo": sistema.get("model") or "",
+                "encendido": sistema.get("up_time") or ""}
 
     def ajustes_bt(self) -> dict:
         return self._ajuste("SYNO.DownloadStation2.Settings.BT", 1, "get")

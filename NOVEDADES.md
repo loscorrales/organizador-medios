@@ -1,5 +1,12 @@
 # Novedades
 
+## 2.27.0
+
+- **Libros**: Open Library y Google Books (sin clave) completan autor, año, editorial y tildes; ISBNdb, opcional con tu clave. Si el epub trae ISBN, se busca exacto
+- **Formato de los libros** en Nombres: «Autor / Título», «Autor / Serie / 04 - Título», como Calibre o sin carpetas, o el tuyo con `{autor}`, `{n}`, `{serie}`, `{numero}`, `{y}`, `{editorial}` e `{isbn}`
+- **Menú Discos** (opcional): espacio, cuándo se llena cada uno y, en un Synology, temperatura, estado SMART y volúmenes
+- **Registro en el menú** (opcional), y la versión a la vista en el menú y en Ajustes
+
 ## 2.26.1
 
 - En «Qué haría», lo que ya existe se puede decidir ahí mismo: **guardar las dos** (Plex las enseña como versiones), **sustituir la de la biblioteca**, **eliminar** o **no volver a mostrar**

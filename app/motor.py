@@ -614,6 +614,9 @@ class Motor:
 
     def _preparar_libro(self, tarea: dict, item: dict, ext: str, forzar: dict | None) -> dict:
         b = libros.identificar(item["origen"], item["nombre"], ext)
+        b.isbn = libros.isbn_de(item["origen"]) if ext == ".epub" else ""
+        if not forzar and self.config.get("libros_internet", True) and (b.confianza < 100 or not b.anio or b.isbn):
+            b = self.fuentes_libros().completar(b, b.isbn)
         if forzar:
             for campo in ("autor", "titulo", "serie"):
                 if campo in forzar:
@@ -624,9 +627,23 @@ class Motor:
         if not b.titulo:
             item.update(estado="error", motivo="No se ha podido sacar el título del libro.")
             return item
-        partes = [b.autor or "Autor desconocido", f"{b.titulo}"]
+        datos = {"autor": b.autor or "Autor desconocido", "n": b.titulo, "serie": b.serie or None, "numero": int(float(b.numero)) if b.numero and float(b.numero).is_integer() else b.numero or None,
+                 "y": b.anio, "editorial": b.editorial or None, "isbn": b.isbn or None, "fn": os.path.splitext(item["nombre"])[0], "ext": ext[1:]}
+        try:
+            partes = formatos.Formato(self.config.get("formato_libro") or formatos.PREDETERMINADOS["libro"]).aplicar(datos)
+        except formatos.ErrorFormato as e:
+            item.update(estado="error", motivo=f"Formato de nombre: {e}")
+            return item
         item["destino"] = nombres.ruta(tarea["destino_libros"], partes, ext)
         return self._decidir(tarea, item, b.confianza, "" if b.autor else "No se sabe quién lo escribió. Compruébalo.")
+
+    def fuentes_libros(self) -> libros.Fuentes:
+        clave = self.config.get("isbndb_clave", "")
+        guardado = self._servicios.get("libros")
+        if not guardado or guardado[0] != clave:
+            guardado = (clave, libros.Fuentes(clave))
+            self._servicios["libros"] = guardado
+        return guardado[1]
 
     def _decidir(self, tarea: dict, item: dict, confianza: int | None, duda: str = "") -> dict:
         """Estado final: listo, revisar o ya existe."""
