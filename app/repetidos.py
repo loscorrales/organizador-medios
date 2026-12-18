@@ -12,7 +12,7 @@ import os
 import re
 import threading
 
-from . import operaciones
+from . import recorrido, operaciones
 from .analizador import EXT_VIDEO
 from .red import ErrorFuente
 
@@ -88,23 +88,14 @@ class Repetidos:
         origenes = {os.path.abspath(t["origen"]) for t in self.motor.config.tareas() if t.get("origen")}
         por_tamano: dict[int, dict[tuple, str]] = {}
         for base in raices_permitidas():
-            for raiz, dirs, archivos in os.walk(base):
-                if self._parar.is_set():
-                    return
-                self.progreso = os.path.basename(raiz)
-                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#")) and os.path.join(raiz, d) not in origenes]
-                for nombre in archivos:
-                    if os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | {".iso"}:
-                        continue
-                    ruta = os.path.join(raiz, nombre)
-                    try:
-                        st = os.lstat(ruta)
-                    except OSError:
-                        continue
-                    if st.st_size >= MINIMO and not os.path.islink(ruta):
-                        copias, clave = por_tamano.setdefault(st.st_size, {}), (st.st_dev, st.st_ino)
-                        if clave not in copias or _peor_nombre(ruta) < _peor_nombre(copias[clave]):
-                            copias[clave] = ruta
+            self.progreso = os.path.basename(base)
+            for ruta, tamano, dev, ino in recorrido.archivos(base, EXT_VIDEO | {".iso"}, saltar=lambda c: c in origenes, parar=self._parar.is_set):
+                if tamano >= MINIMO:
+                    copias, clave = por_tamano.setdefault(tamano, {}), (dev, ino)
+                    if clave not in copias or _peor_nombre(ruta) < _peor_nombre(copias[clave]):
+                        copias[clave] = ruta
+            if self._parar.is_set():
+                return
         grupos = []
         for tamano, copias in por_tamano.items():
             if len(copias) < 2:

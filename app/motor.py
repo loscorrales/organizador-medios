@@ -34,6 +34,9 @@ from .novedades import Novedades
 from .papelera import Papelera
 from .plex import Plex
 from .puente import Puente
+from .salud import Salud
+from .cruzado import Cruzado
+from .reglas import Reglas
 from .limpieza import Limpieza
 from .red import ErrorFuente
 from .peliculas import Peliculas
@@ -126,6 +129,9 @@ class Motor:
         self.revincular = Revincular(self)
         self.version = Version(config)
         self.puente = Puente(self)
+        self.salud = Salud(self)
+        self.cruzado = Cruzado(self)
+        self.reglas = Reglas(self)
         self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
     # ---- fuentes ---------------------------------------------------------
@@ -892,8 +898,17 @@ class Motor:
     # ---- seguir compartiendo ---------------------------------------------
     def revisar_enlaces(self, solo_historial: bool = False) -> list[dict]:
         origenes = [] if solo_historial else [t["origen"] for t in self.config.tareas() if os.path.isdir(t["origen"]) and dentro_de_raices(t["origen"])]
-        return enlaces.revisar(list(dict.fromkeys(origenes)), self.historial.con_enlace(), raices_permitidas(),
-                               dentro_de_raices)
+        olvidados = set(self.config.get("enlaces_olvidados") or [])
+        return [p for p in enlaces.revisar(list(dict.fromkeys(origenes)), self.historial.con_enlace(), raices_permitidas(), dentro_de_raices)
+                if not (p["origen"] in olvidados and p["estado"] == "falta")]
+
+    def olvidar_enlaces(self, origenes: list[str]) -> int:
+        """«Lo borré yo»: lo que ya no está ni en Descargas ni en la biblioteca deja de salir como problema."""
+        sin_remedio = {p["origen"] for p in self.revisar_enlaces(solo_historial=True) if p["estado"] == "falta" and not p["destino"]}
+        nuevos = [o for o in origenes if o in sin_remedio]
+        if nuevos:
+            self.config.actualizar({"enlaces_olvidados": [*(self.config.get("enlaces_olvidados") or []), *nuevos][-5000:]})
+        return len(nuevos)
 
     def reparar_enlaces(self, origenes: list[str], forma: str = "auto", progreso=lambda texto: None) -> dict:
         """Repara solo lo pedido, y solo si sigue siendo un problema. `forma`: como en `torrents.FORMAS`."""

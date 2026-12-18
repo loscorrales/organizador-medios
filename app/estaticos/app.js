@@ -302,8 +302,11 @@ async function vistaInicio() {
 async function pintarPendiente() {
   const ir = () => $$("#pendiente [data-ir]").forEach((b) => (b.onclick = () => {
     const [que, panel] = b.dataset.ir.split(":");
+    if (que === "ajustes") return irA("ajustes");
     if (que !== "ajuste") return abrirSeccion(que);
-    irA("ajustes"); api("GET", "/api/ajustes").then((a) => abrirPanel(panel, a)).catch((e) => aviso(e.message, true));
+    irA("ajustes");
+    if (panel === "gestor") return verGestor();
+    api("GET", "/api/ajustes").then((a) => abrirPanel(panel, a)).catch((e) => aviso(e.message, true));
   }));
   ir();
   let l;
@@ -920,10 +923,12 @@ const SECCIONES = {
   cuatrok: ["4K", "Las que no están en su carpeta", (c) => archivos4K(c)],
   deseos: ["Lista de deseos", "Lo que quieres y aún no está", (c) => archivosDeseos(c)],
   mejorar: ["Mejorar calidad", "Las de 720p o menos, o sin tu idioma", (c) => archivosMejorar(c)],
+  reglas: ["Reglas de limpieza", "Quita lo que tú decidas", (c) => archivosReglas(c)],
+  cruzado: ["Cross-seed", "Lo mismo, también en tus otros trackers", (c) => archivosCruzado(c)],
 };
 
 // Archivos: organizar lo que hay. Biblioteca: conocerla y completarla.
-const DE_BIBLIOTECA = ["series", "sagas", "deseos", "idioma", "mejorar", "danados", "olvidadas"];
+const DE_BIBLIOTECA = ["series", "sagas", "deseos", "idioma", "mejorar", "danados", "olvidadas", "reglas"];
 const vistaBiblioteca = () => portadaArchivos($("#vista"), true);
 function abrirSeccion(id) {
   irA(DE_BIBLIOTECA.includes(id) ? "biblioteca" : "archivos");
@@ -1009,7 +1014,7 @@ async function portadaArchivos(v, biblioteca = false) {
       const tesela = (id) => `<button class="tesela" data-sec="${id}" title="${SECCIONES[id][1]}"><b>${SECCIONES[id][0]}</b>${chip[id] || ""}</button>`;
       const grupo = (titulo, ...ids) => `<section><h3 class="grupo">${titulo}</h3><div class="teselas">${ids.map(tesela).join("")}</div></section>`;
       caja.innerHTML = `${trabajo}${usa("archivos") && !r.hecho ? `<div class="aviso">${icono("info")}<p style="flex:1">Analiza tus películas para ver versiones, nombres dudosos y las 4K.</p><button class="boton pequeno" data-sec="versiones">Ir</button></div>` : ""}
-        ${biblioteca ? `${grupo("Completar", "series", "sagas", ...(usa("trackers") ? ["deseos"] : []))}${grupo("Mejorar", "idioma", "mejorar", "danados")}${grupo("Liberar espacio", "olvidadas")}` : `${usa("torrents") ? grupo("Torrents", "faltan", "enlaces", "soltar") : ""}${usa("discos") ? grupo("Descargas y discos", "limpiar", "papelera", "repartir") : grupo("Descargas", "limpiar", "papelera")}
+        ${biblioteca ? `${grupo("Completar", "series", "sagas", ...(usa("trackers") ? ["deseos"] : []))}${grupo("Mejorar", "idioma", "mejorar", "danados")}${grupo("Liberar espacio", "olvidadas", "reglas")}` : `${usa("torrents") ? grupo("Torrents", "faltan", "enlaces", "soltar", ...(usa("trackers") ? ["cruzado"] : [])) : ""}${usa("discos") ? grupo("Descargas y discos", "limpiar", "papelera", "repartir") : grupo("Descargas", "limpiar", "papelera")}
         ${usa("archivos") ? grupo("Organizar", "repetidas", "versiones", "nombres", "bloque", "cuatrok") : ""}
         ${usa("torrents") && usa("archivos") && usa("discos") ? "" : '<button class="boton fantasma" id="mas-apartados">Hay más apartados. Se encienden en Ajustes</button>'}`}`;
     }
@@ -1159,7 +1164,7 @@ async function archivosSinTorrent(caja) {
 const pideTracker = () => (usa("trackers") ? `<div class="aviso">${icono("info")}<p style="flex:1">Añade un tracker para buscar ahí.</p><button class="boton pequeno" data-ir-tracker>Añadir</button></div>` : "");
 const irATracker = () => { irA("ajustes"); verTrackers(); };
 
-const FASES = { buscando: "Buscando repetidas", borrando: "Comparando y quitando copias", limpiando: "Limpiando Descargas", analizando: "Analizando tus películas",
+const FASES = { cruzando: "Buscando en tus otros trackers", buscando: "Buscando repetidas", borrando: "Comparando y quitando copias", limpiando: "Limpiando Descargas", analizando: "Analizando tus películas",
   quitando: "Aplicando lo elegido", moviendo: "Moviendo películas", vinculando: "Vinculando torrents", cotejando: "Buscando en el tracker", compartiendo: "Añadiendo a Download Station", rastreando: "Preguntando al tracker", reparando: "Reparando enlaces",
   sagas: "Mirando las sagas", revisando: "Comprobando los archivos", subtitulos: "Leyendo los subtítulos", nombrando: "Calculando los nombres", renombrando: "Cambiando los nombres", arreglando: "Arreglando lo que es seguro", olvidadas: "Preguntando a Plex", series: "Revisando tus series" };
 
@@ -1706,6 +1711,79 @@ function volverACompartir(carpetas) {
   };
 }
 
+// Cross-seed: con dos trackers o más.
+async function archivosCruzado(caja) {
+  await seguirLimpieza(caja, async (e) => {
+    let d;
+    try { d = await api("GET", "/api/cruzado"); } catch (x) { if (caja.isConnected) caja.innerHTML = sinNada(esc(x.message)); return; }
+    if (!caja.isConnected) return;
+    if (!d.posible) { caja.innerHTML = sinNada(`Hacen falta dos trackers o más en Ajustes → Trackers. Ahora tienes ${d.trackers}.`); return; }
+    const l = d.encontrados;
+    caja.innerHTML = `${resumenLimpieza(e.resultado, "cruzando")}
+      <p class="suave">Si algo que compartes está también en otro de tus trackers, idéntico byte a byte, se añade usando los mismos archivos: compartes en los dos sin ocupar más. Antes se comprueban sus huellas.</p>
+      <div class="tarjeta relleno pila">${P.casilla({ cruzado: d.activo }, "cruzado", "Buscar cada noche")}${P.casilla({ cruzado_auto: d.auto }, "cruzado_auto", "Y añadir solo lo que encuentre")}</div>
+      <div class="fila"><button class="boton ${l.length ? "" : "primario"}" id="buscar-c">${icono("fuentes")}Buscar ahora</button></div>
+      ${l.length ? `<div class="tarjeta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="c" checked>Elegir todos · ${l.length}</label></div>${l.map((x, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="c" checked><span><b>${esc(x.nombre)}</b><small>${esc(x.tracker)} · ${tamano(x.tamano)} · ${x.semillas} semilla${x.semillas === 1 ? "" : "s"} · ya lo compartes como «${esc(x.torrent)}»</small></span></label></div>`).join("")}</div>${barra('<button class="boton fantasma" id="descartar-c">No me interesan</button>', "anadir-c")}` : sinNada("Nada nuevo por ahora.")}`;
+    $$("input[name^=cruzado]", caja).forEach((c) => (c.onchange = async () => {
+      try { await api("PUT", "/api/ajustes", { [c.name]: c.checked }); } catch (x) { aviso(x.message, true); }
+    }));
+    $("#buscar-c", caja).onclick = async () => { try { await api("POST", "/api/cruzado/buscar", {}); } catch (x) { return aviso(x.message, true); } archivosCruzado(caja); };
+    if (!l.length) return;
+    const marcados = elegibles(caja, $("#anadir-c", caja), (m) => `Compartir también ${m.length}`);
+    $("#anadir-c", caja).onclick = async () => { try { await api("POST", "/api/cruzado/anadir", { ids: marcados().map((i) => l[i].id) }); } catch (x) { return aviso(x.message, true); } archivosCruzado(caja); };
+    $("#descartar-c", caja).onclick = async () => { try { await api("POST", "/api/cruzado/descartar", { ids: marcados().map((i) => l[i].id) }); } catch (x) { return aviso(x.message, true); } archivosCruzado(caja); };
+  });
+}
+
+// Reglas de limpieza a tu gusto: cada una, sus condiciones y qué hacer.
+async function archivosReglas(caja) {
+  await seguirLimpieza(caja, async (e) => {
+    let d;
+    try { d = await api("GET", "/api/reglas"); } catch (x) { if (caja.isConnected) caja.innerHTML = sinNada(esc(x.message)); return; }
+    if (!caja.isConnected) return;
+    const tarjeta = (r) => { const c = d.candidatos[r.id]; return `<div class="tarjeta relleno pila" data-regla="${esc(r.id)}">
+      <div class="fila entre"><b>${esc(r.nombre)}</b><span class="chip ${r.accion === "papelera" ? "ambar" : "gris"}">${r.accion === "papelera" ? "Cada noche, sola" : "Te lo propone"}</span></div>
+      <small class="suave">Si ${esc(r.texto)}.</small>
+      <div class="fila"><button class="boton" data-mirar>Ver qué quitaría</button><button class="boton fantasma" data-editar>Cambiar</button><button class="boton fantasma" data-borrar aria-label="Borrar">✕</button></div>
+      ${c ? (c.length ? `<div class="tarjeta">${c.slice(0, 100).map((x, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="${esc(r.id)}" checked><span><b>${esc(x.titulo)}${x.anio ? ` (${x.anio})` : ""}</b><small>${x.calidad ? `${esc(x.calidad)} · ` : ""}${tamano(x.tamano)}</small></span></label></div>`).join("")}</div>
+        <button class="boton primario" data-aplicar>A la papelera: ${c.length} · ${tamano(c.reduce((n, x) => n + x.tamano, 0))}</button>` : '<p class="suave">Ahora no coge ninguna.</p>') : ""}</div>`; };
+    caja.innerHTML = `${resumenLimpieza(e.resultado, "quitando")}<p class="suave">Van a la papelera, y si un torrent usa el archivo, sigue compartiendo en Descargas. Nada se borra sin que lo veas, salvo las reglas que pongas «cada noche».</p>
+      <div class="pila">${d.reglas.map(tarjeta).join("") || sinNada("Aún no tienes reglas.")}</div><div class="fila"><button class="boton primario" id="nueva-r">Nueva regla</button></div><div id="editor-r"></div>`;
+    const editar = (r = { nombre: "", sin_ver_dias: "", anadida_dias: "", mas_de_gb: "", calidad_max: "", hay_mejor: false, accion: "proponer", activa: true }) => {
+      $("#editor-r", caja).innerHTML = `<form class="tarjeta relleno pila" id="form-r"><label class="campo">Nombre<input type="text" name="nombre" value="${esc(r.nombre)}" placeholder="Ej.: Grandes sin ver" required></label>
+        <p class="suave">Coge las películas que cumplen todo lo que rellenes:</p>
+        ${d.plex ? `<label class="campo">Nadie la ha visto en Plex desde hace … días<input name="sin_ver_dias" type="number" min="1" value="${r.sin_ver_dias || ""}"></label>` : '<p class="suave">Con Plex conectado puedes usar «sin ver».</p>'}
+        <label class="campo">Llegó hace más de … días<input name="anadida_dias" type="number" min="1" value="${r.anadida_dias || ""}"></label>
+        <label class="campo">Ocupa más de … GB<input name="mas_de_gb" type="number" min="1" step="any" value="${r.mas_de_gb || ""}"></label>
+        <label class="campo">Calidad<select name="calidad_max">${[["", "Cualquiera"], ["720p", "720p o peor"], ["1080p", "1080p o peor"]].map(([x, n]) => `<option value="${x}" ${x === r.calidad_max ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        ${P.casilla(r, "hay_mejor", "Solo si tienes otra versión mejor")}
+        <label class="campo">Qué hacer<select name="accion"><option value="proponer">Proponérmelo</option><option value="papelera" ${r.accion === "papelera" ? "selected" : ""}>Cada noche, a la papelera sin preguntar</option></select></label>
+        <div class="fila"><button class="boton primario">Guardar</button><button type="button" class="boton" id="cancelar-r">Cancelar</button></div></form>`;
+      $("#cancelar-r", caja).onclick = () => ($("#editor-r", caja).innerHTML = "");
+      $("#form-r", caja).onsubmit = async (ev) => {
+        ev.preventDefault();
+        const f = Object.fromEntries(new FormData(ev.target));
+        try { await api("POST", "/api/reglas", { ...r, ...f, hay_mejor: !!f.hay_mejor }); } catch (x) { return aviso(x.message, true); }
+        archivosReglas(caja);
+      };
+      $("#form-r", caja).scrollIntoView({ block: "center" });
+    };
+    $("#nueva-r", caja).onclick = () => editar();
+    $$("[data-regla]", caja).forEach((t) => {
+      const r = d.reglas.find((x) => x.id === t.dataset.regla), c = d.candidatos[r.id];
+      $("[data-editar]", t).onclick = () => editar(r);
+      $("[data-borrar]", t).onclick = async () => { if (await confirmar(`¿Borrar «${r.nombre}»?`, "Solo la regla: no se quita nada.", "Borrar")) { await api("DELETE", `/api/reglas/${r.id}`).catch((x) => aviso(x.message, true)); archivosReglas(caja); } };
+      $("[data-mirar]", t).onclick = async (ev) => { ev.target.disabled = true; ev.target.textContent = "Mirando…"; try { await api("POST", `/api/reglas/${r.id}/mirar`, {}); } catch (x) { aviso(x.message, true); } archivosReglas(caja); };
+      if ($("[data-aplicar]", t)) $("[data-aplicar]", t).onclick = async () => {
+        const rutas = $$("[data-i]:checked", t).map((x) => c[+x.dataset.i].ruta);
+        if (!rutas.length || !(await confirmar(`¿${rutas.length} a la papelera?`, "Se pueden recuperar durante los días de la papelera. Si un torrent usa alguna, sigue compartiendo.", "A la papelera"))) return;
+        try { await api("POST", `/api/reglas/${r.id}/aplicar`, { rutas }); } catch (x) { return aviso(x.message, true); }
+        archivosReglas(caja);
+      };
+    });
+  });
+}
+
 async function archivosEnlaces(caja) {
   await seguirLimpieza(caja, async (e) => {
     caja.innerHTML = cargando;
@@ -1714,15 +1792,22 @@ async function archivosEnlaces(caja) {
     if (!caja.isConnected) return;
     const l = d.problemas, malos = l.map((p, i) => [p, i]).filter(([p]) => p.estado !== "acceso_directo"), bien = l.map((p, i) => [p, i]).filter(([p]) => p.estado === "acceso_directo");
     const sePuede = (p) => p.torrent || p.accion, perdidos = malos.filter(([p]) => !p.torrent).length;
+    const sinArreglo = malos.map(([p]) => p).filter((p) => p.estado === "falta" && !p.destino && !p.torrent);
     const fila = ([p, i]) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="e" ${sePuede(p) && p.estado === "roto" ? "checked" : ""} ${sePuede(p) ? "" : "disabled"}><span><b>${esc(p.origen.split("/").pop())}</b>
       <small>${p.destino ? `Su archivo: ${corta(p.destino)}` : esc(p.motivo)}</small>${p.torrent ? `<small><span class="chip verde">Torrent encontrado</span> ${p.torrent.tracker ? `${esc(p.torrent.tracker)} · ` : ""}${p.torrent.semillas} semilla${p.torrent.semillas === 1 ? "" : "s"}</small>` : ""}</span></label></div>`;
     caja.innerHTML = `${resumenLimpieza(e.resultado, "cotejando", "reparando")}
       ${malos.length ? `<p class="suave nota-lista">Rotos o que ya no están en Descargas. «Reparar» los une otra vez con su archivo y, si se ha encontrado su torrent, lo vuelve a compartir.</p>
         ${d.tracker && perdidos ? `<div class="fila"><button class="boton" id="detectar">${icono("fuentes")}Buscar su torrent en tus trackers</button></div>` : ""}
-        <div class="tarjeta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="e">Elegir todos · ${malos.length}</label></div>${malos.map(fila).join("")}</div>` : sinNada("Todo en orden: ningún enlace roto.")}
+        <div class="tarjeta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="e">Elegir todos · ${malos.length}</label></div>${malos.map(fila).join("")}</div>
+        ${sinArreglo.length ? `<div class="fila"><button class="boton fantasma" id="olvidar-e">Los ${sinArreglo.length} que ya no están: los borré yo</button></div>` : ""}` : sinNada("Todo en orden: ningún enlace roto.")}
       ${bien.length ? P.mas(`${bien.length} accesos directos que funcionan`, `<p class="suave">Si quieres, cámbialos a enlace duro o a copia.</p><div class="tarjeta">${bien.map(fila).join("")}</div>`) : ""}
       ${l.length ? barra(`<select data-forma aria-label="Cómo vincularlo">${FORMAS.map(([id, n]) => `<option value="${id}" ${id === formaHabitual() ? "selected" : ""}>${n}</option>`).join("")}</select>`, "reparar") : ""}`;
     if ($("#detectar", caja)) $("#detectar", caja).onclick = async () => { try { await api("POST", "/api/enlaces/detectar", {}); } catch (err) { return aviso(err.message, true); } archivosEnlaces(caja); };
+    if ($("#olvidar-e", caja)) $("#olvidar-e", caja).onclick = async () => {
+      if (!(await confirmar(`¿Olvidar ${sinArreglo.length}?`, "No están ni en Descargas ni en la biblioteca. Dejarán de salir aquí; no se borra nada.", "Olvidar"))) return;
+      try { await api("POST", "/api/enlaces/olvidar", { origenes: sinArreglo.map((p) => p.origen) }); } catch (err) { return aviso(err.message, true); }
+      archivosEnlaces(caja);
+    };
     if (!l.length) return;
     const marcados = elegibles(caja, $("#reparar", caja), (m) => `Reparar ${m.length}`);
     $("#reparar", caja).onclick = async () => {
@@ -2204,7 +2289,7 @@ async function vistaRegistro() {
   if (estado.vista !== "registro") return;
   v.innerHTML = `<div class="cabecera"><div><h1>Registro</h1><p class="suave">Lo último que ha pasado por dentro, por si algo falla.</p></div>
       <button class="boton" id="recargar">Actualizar</button></div>
-    <div class="tarjeta registro">${d.lineas.length ? d.lineas.slice().reverse().map((l) => `<div class="${esc(l.nivel)}">${esc(new Date(l.fecha * 1000).toLocaleString("es-ES"))} · ${esc(l.texto)}</div>`).join("") : '<p class="tenue">Vacío.</p>'}</div>`;
+    <div class="tarjeta registro">${d.lineas.length ? d.lineas.slice().reverse().map((l) => `<div class="${esc(l.nivel)}">${esc(new Date(l.fecha * 1000).toLocaleString("es-ES"))} · ${esc(l.texto)}${l.veces > 1 ? ` <b>×${l.veces}</b>` : ""}</div>`).join("") : '<p class="tenue">Vacío.</p>'}</div>`;
   $("#recargar").onclick = vistaRegistro;
 }
 

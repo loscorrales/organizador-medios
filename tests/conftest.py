@@ -9,3 +9,12 @@ def sin_github(monkeypatch):
     def falla(*a, **k):
         raise ErrorFuente("sin red")
     monkeypatch.setattr("app.version.pedir", falla)
+
+
+@pytest.fixture(autouse=True)
+def _listas_siempre_frescas(monkeypatch):
+    """En las pruebas el gestor falso cambia al instante: «fresco» tiene que ser fresco de verdad."""
+    from app.descargas import DownloadStation
+    from app.gestores import Gestor
+    monkeypatch.setattr(DownloadStation, "FRESCO", 0)
+    monkeypatch.setattr(Gestor, "FRESCO", 0)

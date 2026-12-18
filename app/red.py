@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import logging
 import json
 import threading
 import time
@@ -13,6 +14,30 @@ from . import __version__
 
 AGENTE = f"OrganizadorMedios v{__version__} (https://github.com/loscorrales/organizador-medios)"
 MAX_RESPUESTA = 60 * 1024 * 1024
+
+
+class Corte:
+    """Si un servicio no contesta, no se le vuelve a esperar en cada consulta: falla al momento durante un rato.
+
+    Así un Download Station colgado no tiene parada la app medio minuto por cada pregunta."""
+    ESPERA = 90
+
+    def __init__(self, servicio: str):
+        self.servicio, self.hasta, self.caido = servicio, 0.0, False
+
+    def antes(self) -> None:
+        if time.monotonic() < self.hasta:
+            raise ErrorFuente(f"{self.servicio} no responde. Se vuelve a probar en un momento.")
+
+    def resultado(self, error: Exception | None) -> None:
+        if error is None:
+            if self.caido:
+                logging.getLogger("red").info("%s vuelve a responder.", self.servicio)
+            self.caido, self.hasta = False, 0.0
+        elif str(error).startswith(("No se pudo conectar", f"{self.servicio} no responde")):
+            if not self.caido:
+                logging.getLogger("red").warning("%s no responde. Lo pruebo cada %s segundos sin parar lo demás.", self.servicio, self.ESPERA)
+            self.caido, self.hasta = True, time.monotonic() + self.ESPERA
 
 
 class ErrorFuente(Exception):

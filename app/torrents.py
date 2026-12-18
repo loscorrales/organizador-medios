@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import enlaces, ocultas, operaciones, resembrar
+from . import recorrido, enlaces, ocultas, operaciones, resembrar
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO, analizar
 from .comparar import normalizar
 from .descargas import Indice, Torrent
@@ -25,7 +25,7 @@ log = logging.getLogger("torrents")
 COMPARTIENDO = "Compartiendo"
 MINIMO_SEGURO = 20 * 1024 * 1024     # por debajo, el tamaño no basta para identificar un archivo
 MAX_REINTENTOS = 3
-INDICE_VALE = 3 * 3600               # segundos que se aprovecha el recorrido de todos los discos
+INDICE_VALE = 1800                   # segundos que se aprovecha el recorrido de todos los discos (repetirlo cuesta poco)
 SIN_SUBIR = 6 * 3600
 TOPE_REHACER = 120                   # segundos por vuelta
 MAX_RECARGAS = 2                     # por torrent: si vuelve a atascarse, lo decide una persona
@@ -141,27 +141,18 @@ class Vigilante:
             vistos: dict[tuple[int, int], str] = {}
             descargas = tuple(os.path.abspath(c) + os.sep for c in self._carpetas())
             for base in raices_permitidas():
-                for raiz, dirs, archivos in os.walk(base):
-                    dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
-                    for nombre in archivos:
-                        if os.path.splitext(nombre)[1].lower() not in EXT_VIDEO | EXT_AUDIO | {".iso"}:
-                            continue
-                        ruta = os.path.join(raiz, nombre)
-                        try:
-                            st = os.lstat(ruta)
-                        except OSError:
-                            continue
-                        if st.st_size < MINIMO_SEGURO or os.path.islink(ruta):
-                            continue
-                        # Con enlaces duros es un solo archivo: se prefiere su nombre de la biblioteca.
-                        otro, lista = vistos.get((st.st_dev, st.st_ino)), indice.setdefault(st.st_size, [])
-                        if not otro:
-                            lista.append(ruta)
-                        elif otro.startswith(descargas) and not ruta.startswith(descargas):
-                            lista[lista.index(otro)] = ruta
-                        else:
-                            continue
-                        vistos[(st.st_dev, st.st_ino)] = ruta
+                for ruta, tamano, dev, ino in recorrido.archivos(base, EXT_VIDEO | EXT_AUDIO | {".iso"}, siempre=descargas):
+                    if tamano < MINIMO_SEGURO:
+                        continue
+                    # Con enlaces duros es un solo archivo: se prefiere su nombre de la biblioteca.
+                    otro, lista = vistos.get((dev, ino)), indice.setdefault(tamano, [])
+                    if not otro:
+                        lista.append(ruta)
+                    elif otro.startswith(descargas) and not ruta.startswith(descargas):
+                        lista[lista.index(otro)] = ruta
+                    else:
+                        continue
+                    vistos[(dev, ino)] = ruta
             self._discos = (time.monotonic(), indice)
         return {n: r for n in buscados if (r := [x for x in self._discos[1].get(n, []) if self._bien(x, n)])}
 
@@ -466,7 +457,7 @@ class Vigilante:
         return None
 
     def resembrar(self, datos: bytes, carpeta: str, aplicar: bool = False, buscar_en: str = "",
-                  forma: str = "auto", esperar: bool = False) -> dict:
+                  forma: str = "auto", esperar: bool = False, cruzado: bool = False) -> dict:
         """Busca en el NAS los archivos de un .torrent; con `aplicar`, los vincula y lo añade a Download Station.
 
         `buscar_en`: un archivo o una carpeta elegidos a mano. También se comprueban con las huellas."""
@@ -480,7 +471,7 @@ class Vigilante:
         carpeta = self.motor.compartiendo.carpeta(carpeta)
         ds = self.motor.gestor()
         tamanos = sorted(n for _, n, r in ficha.archivos if not r)
-        for t in ds.torrents(fresco=True):
+        for t in [] if cruzado else ds.torrents(fresco=True):      # en cross-seed, el otro es justo el que se aprovecha
             if t.titulo == ficha.nombre or sorted(a[1] for a in t.archivos) == tamanos and t.tamano == ficha.total:
                 raise operaciones.ErrorOperacion("Ese torrent ya está en Download Station. Búscalo en la lista: si le falta "
                                                  "el archivo, vincúlalo en Archivos → Sin vincular; si está parado, «Reanudar».")

@@ -56,14 +56,58 @@ def nombrar(datos, nombre: str):
 
 
 class RegistroEnMemoria(logging.Handler):
-    """Guarda las últimas líneas del registro para verlas en la web."""
+    """Las últimas líneas del registro, para verlas en la web. Con `ruta` se guardan también en disco y sobreviven a
+    los reinicios. Un mismo aviso repetido en diez minutos no se vuelve a escribir: se cuenta."""
+    TOPE = 2 * 1024 * 1024
+    REPETIDO = 600
 
-    def __init__(self, maximo: int = 400):
+    def __init__(self, maximo: int = 1000, ruta: str = ""):
         super().__init__()
         self.lineas: collections.deque = collections.deque(maxlen=maximo)
+        self.ruta, self._ultimo = ruta, {}
+        for nombre in (ruta + ".1", ruta) if ruta else ():
+            try:
+                with open(nombre, encoding="utf-8") as f:
+                    self.lineas.extend(x for x in map(self._leer, f) if x)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _leer(linea: str):
+        try:
+            x = json.loads(linea)
+            return x if isinstance(x, dict) and {"fecha", "nivel", "texto"} <= x.keys() else None
+        except ValueError:
+            return None
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.lineas.append({"fecha": record.created, "nivel": record.levelname, "texto": record.getMessage()})
+        try:
+            texto = record.getMessage()
+            visto = self._ultimo.get(texto)
+            if visto and record.created - visto["fecha"] < self.REPETIDO:
+                visto["veces"] = visto.get("veces", 1) + 1
+                return
+            linea = {"fecha": record.created, "nivel": record.levelname, "texto": texto[:2000]}
+            if len(self._ultimo) > 300:
+                self._ultimo.clear()
+            self._ultimo[texto] = linea
+            self.lineas.append(linea)
+            if self.ruta:
+                self._escribir(linea)
+        except Exception:  # noqa: BLE001 - el registro nunca debe tumbar a quien escribe
+            self.handleError(record)
+
+    def _escribir(self, linea: dict) -> None:
+        try:
+            if os.path.getsize(self.ruta) > self.TOPE:
+                os.replace(self.ruta, self.ruta + ".1")
+        except OSError:
+            pass
+        try:
+            with open(self.ruta, "a", encoding="utf-8") as f:
+                f.write(json.dumps(linea, ensure_ascii=False) + "\n")
+        except OSError:
+            self.ruta = ""                              # disco lleno o sin permiso: sigue solo en memoria
 
 
 class ErrorHTTP(Exception):
@@ -254,6 +298,14 @@ class App:
         ("POST", r"/api/gestor", "guardar_gestor", True),
         ("DELETE", r"/api/trackers/(\w+)", "borrar_tracker", True),
         ("POST", r"/api/enlaces/reparar", "reparar_enlaces", True),
+        ("POST", r"/api/enlaces/olvidar", "olvidar_enlaces", True),
+        ("GET", r"/api/cruzado", "cruzado", True),
+        ("POST", r"/api/cruzado/(buscar|anadir|descartar)", "cruzado_orden", True),
+        ("GET", r"/api/reglas", "reglas", True),
+        ("POST", r"/api/reglas", "guardar_regla", True),
+        ("DELETE", r"/api/reglas/(\w+)", "borrar_regla", True),
+        ("POST", r"/api/reglas/(\w+)/(mirar|aplicar)", "regla_orden", True),
+        ("GET", r"/api/salud", "salud", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
         ("POST", r"/api/historial/(\d+)/subtitulos", "subtitulos", True),
@@ -336,7 +388,7 @@ class App:
             elif clave == "extras":
                 cambios[clave] = [e for e in EXTRAS if isinstance(valor, list) and e in valor]
             elif clave in ("probar_otras_fuentes", "subtitulos_solo_exactos", "leer_mediainfo", "ds_sin_verificar", "ds_recargar_solo",
-                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia", "usar_archivos", "avisos_silencio"):
+                           "aviso_ficha", "aviso_torrents", "regla_4k", "regla_analizar", "aviso_semanal", "telegram_botones", "pausar_sin_sitio", "ocultar_carpetas", "archivos_avanzado", "avisar_version", "usar_trackers", "usar_ordenar", "usar_torrents", "usar_discos", "modo_lite", "vista_avanzada", "ritmo_activo", "regla_versiones", "temporadas_packs", "familia", "usar_archivos", "avisos_silencio", "cruzado", "cruzado_auto"):
                 cambios[clave] = bool(valor)
             elif clave in FUENTES:
                 if valor not in FUENTES[clave]:
@@ -659,6 +711,8 @@ class App:
         m, a = self.motor, self.archivos_resumen(None, {}, {})
         gb, salida, usar = avisos.tamano, [], self.config.modulos()
         poner = lambda si, texto, ir: salida.append({"texto": texto, "ir": ir}) if si else None  # noqa: E731
+        for p in m.salud.problemas[:2]:
+            poner(True, "⚠️ " + p["texto"], p["ir"])
         poner(usar["torrents"] and m.compartiendo.error, "Compartiendo está parado: un torrent no volvió a compartir", "ajuste:enlaces")
         poner(m.espacio.pausadas, f"{len(m.espacio.pausadas)} descarga{'' if len(m.espacio.pausadas) == 1 else 's'} en pausa porque no caben", "limpiar")
         poner(usar["archivos"] and a["danados"], f"Revisa {a['danados']} archivo{'' if a['danados'] == 1 else 's'} dañado{'' if a['danados'] == 1 else 's'}", "danados")
@@ -979,6 +1033,63 @@ class App:
     def enlaces(self, ctx, cuerpo, q):
         return {"problemas": self.motor.revincular.problemas(), "tracker": self.motor.tracker().configurado}
 
+    def cruzado(self, ctx, cuerpo, q):
+        return {**self.motor.cruzado.estado(), "fase": self.motor.repetidos.fase, "progreso": self.motor.repetidos.progreso,
+                "resultado": self.motor.repetidos.resultado}
+
+    def cruzado_orden(self, ctx, cuerpo, q, orden):
+        c, ids = self.motor.cruzado, cuerpo.get("ids") or []
+        if not isinstance(ids, list):
+            raise ErrorHTTP(400, "Petición no válida.")
+        try:
+            c.buscar() if orden == "buscar" else c.anadir([str(x) for x in ids]) if orden == "anadir" else c.descartar([str(x) for x in ids])
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+        return self.cruzado(ctx, cuerpo, q)
+
+    def reglas(self, ctx, cuerpo, q):
+        r = self.motor.reglas
+        return {"reglas": r.lista(), "candidatos": r.candidatos, "plex": self.motor.plex().configurado}
+
+    def guardar_regla(self, ctx, cuerpo, q):
+        try:
+            self.motor.reglas.guardar(cuerpo)
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+        return self.reglas(ctx, cuerpo, q)
+
+    def borrar_regla(self, ctx, cuerpo, q, id_):
+        self.motor.reglas.borrar(id_)
+        return self.reglas(ctx, cuerpo, q)
+
+    def regla_orden(self, ctx, cuerpo, q, id_, orden):
+        r = self.motor.reglas
+        try:
+            if orden == "mirar":
+                return {"candidatos": r.mirar(id_)}
+            rutas = cuerpo.get("rutas")
+            if not isinstance(rutas, list):
+                raise ErrorHTTP(400, "Petición no válida.")
+            n = r.aplicar(id_, [str(x) for x in rutas])
+            self.olvidar_vistas()
+            return {"quitadas": n}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def salud(self, ctx, cuerpo, q):
+        import resource
+        from . import recorrido
+        motor = self.motor
+        return {"problemas": motor.salud.problemas, "memoria_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+                "hilos": threading.active_count(), "recorrido": recorrido.estadistica,
+                "gestor_caido": bool(getattr(motor.gestor(), "corte", None) and motor.gestor().corte.caido)}
+
+    def olvidar_enlaces(self, ctx, cuerpo, q):
+        origenes = cuerpo.get("origenes")
+        if not isinstance(origenes, list) or not all(isinstance(x, str) for x in origenes):
+            raise ErrorHTTP(400, "Petición no válida.")
+        return {"olvidados": self.motor.olvidar_enlaces(origenes)}
+
     def detectar_enlaces(self, ctx, cuerpo, q):
         try:
             self.motor.revincular.detectar()
@@ -1153,7 +1264,7 @@ class App:
         return {"ok": True, "version": __version__}
 
     def api_registro(self, ctx, cuerpo, q):
-        return {"lineas": list(self.registro.lineas)[-200:]}
+        return {"lineas": list(self.registro.lineas)[-600:]}
 
 
 def crear_manejador(app: App):

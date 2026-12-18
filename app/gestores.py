@@ -25,7 +25,7 @@ import xml.parsers.expat
 import xmlrpc.client
 
 from .descargas import ESPERA_RECHAZO, DownloadStation, Torrent
-from .red import ErrorFuente
+from .red import Corte, ErrorFuente
 
 log = logging.getLogger("gestores")
 MAXIMO = 64 * 1024 * 1024
@@ -43,6 +43,7 @@ class Gestor:
     absoluto = True                       # las carpetas se dan con su ruta completa
     da_torrent = False                    # si deja recuperar el .torrent de una tarea
     DURACION_LISTA = 20
+    FRESCO = 4                        # segundos en que una lista recién pedida se da por fresca
 
     def __init__(self, url: str, usuario: str, contrasena: str, rutas: list | None = None, sin_verificar: bool = False):
         url = (url or "").strip().rstrip("/")
@@ -58,6 +59,7 @@ class Gestor:
         self._lista: tuple[float, list[Torrent]] = (0, [])
         self._rechazo: tuple[float, str, int | None] | None = None
         self._turno = threading.RLock()
+        self.corte = Corte(self.servicio)
 
     @property
     def configurado(self) -> bool:
@@ -70,6 +72,7 @@ class Gestor:
         if tipo:
             c["Content-Type"] = tipo
         peticion = urllib.request.Request(self.url + camino, datos, c)
+        self.corte.antes()
         try:
             with self._abridor.open(peticion, timeout=25) as r:
                 codigo, cab, cuerpo = r.status, dict(r.headers), r.read(MAXIMO + 1)
@@ -77,7 +80,10 @@ class Gestor:
             codigo, cab, cuerpo = e.code, dict(e.headers), e.read(100_000)
         except (urllib.error.URLError, OSError, ValueError, EOFError) as e:
             propio = " Tiene un certificado propio: acéptalo en «Más opciones»." if "CERTIFICATE_VERIFY" in str(e) else ""
-            raise ErrorFuente(f"No se pudo conectar con {self.servicio}.{propio} Comprueba la dirección y el puerto.") from None
+            error = ErrorFuente(f"No se pudo conectar con {self.servicio}.{propio} Comprueba la dirección y el puerto.")
+            self.corte.resultado(error)
+            raise error from None
+        self.corte.resultado(None)
         if len(cuerpo) > MAXIMO:
             raise ErrorFuente(f"{self.servicio} envió una respuesta demasiado grande.")
         if cuerpo[:2] == b"\x1f\x8b":
@@ -130,7 +136,7 @@ class Gestor:
     # ---- lo que usan los demás -------------------------------------------------
     def torrents(self, fresco: bool = False) -> list[Torrent]:
         with self._turno:
-            if not fresco and self._lista[0] and time.monotonic() - self._lista[0] < self.DURACION_LISTA:
+            if self._lista[0] and time.monotonic() - self._lista[0] < (self.FRESCO if fresco else self.DURACION_LISTA):
                 return self._lista[1]
             self._se_puede()
             try:

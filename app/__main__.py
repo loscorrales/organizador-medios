@@ -8,12 +8,13 @@ from . import __version__
 from .configuracion import Configuracion, DIR_CONFIG
 from .historial import Historial
 from .motor import Motor, raices_permitidas
+from .guardian import Guardian
 from .planificador import Planificador
 from .servidor import App, RegistroEnMemoria, crear_servidor
 
 
 def main() -> None:
-    registro = RegistroEnMemoria()
+    registro = RegistroEnMemoria(ruta=os.path.join(DIR_CONFIG, "registro.jsonl"))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
                         stream=sys.stdout)
     logging.getLogger().addHandler(registro)
@@ -23,8 +24,8 @@ def main() -> None:
     historial = Historial(os.path.join(DIR_CONFIG, "historial.db"))
     motor = Motor(config, historial)
     app = App(config, historial, motor, registro)
-    planificador = Planificador(config, historial, motor)
-    planificador.start()
+    guardian = Guardian(lambda: Planificador(config, historial, motor), motor)
+    guardian.start()
     motor.botones.start()
 
     puerto = int(os.environ.get("PUERTO", "8765"))
@@ -45,7 +46,7 @@ def main() -> None:
     finally:
         # Se termina el archivo que esté a medias; los siguientes quedan para otra vez.
         motor.parando.set()
-        planificador.parar()
+        guardian.parar()
         motor.botones.parar()
         motor._lock.acquire(timeout=8)
         servidor.server_close()

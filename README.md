@@ -30,6 +30,7 @@ interfaz web en castellano, tareas programadas e integración con tu gestor de t
 | **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
 | **Copias** | Guarda cada semana ajustes, tareas e historial, y una copia de cada `.torrent` |
+| **Estabilidad** | Si el gestor no contesta no se queda esperando, se recupera sola si algo se atasca y avisa en Inicio si falta un disco o un permiso |
 | **Historial** | Cada operación se puede deshacer mientras el archivo siga en su sitio, también lo movido o corregido en Archivos |
 
 Escrito en Python sin dependencias de terceros. Imagen para `amd64` y `arm64`.
@@ -606,6 +607,21 @@ NAS entero no puede avisar.
   entre las carpetas de películas que ya usas, y las 4K, entre las de 4K. Si la película ya
   está en una, va a esa. Con enlaces duros solo valen las del disco de Descargas.
 
+### Reglas de limpieza
+
+En **Biblioteca → Reglas de limpieza**. Cada regla junta condiciones: nadie la ha visto en
+Plex en tantos días, llegó hace más de tantos días, ocupa más de tantos GB, su calidad o que
+tengas otra versión mejor. Coge las películas que cumplen todas. Puede proponértelas o, cada
+noche a las 4, llevarlas a la papelera sola. Si un torrent usa el archivo, sigue compartiendo
+en Descargas.
+
+### Cross-seed
+
+Opcional, con dos trackers o más, en **Archivos → Cross-seed**. Busca lo que ya compartes en
+tus otros trackers. Si está idéntico, byte a byte, lo añade usando los mismos archivos: compartes
+en los dos sin ocupar más. Antes de añadirlo comprueba sus huellas. Se puede hacer a mano o cada
+noche, y añadir solo o preguntando. Lee las normas de cada tracker antes de activarlo.
+
 ### Lista de deseos
 
 Solo con los trackers encendidos, en **Biblioteca**. Apuntas una película y se mira en tu
@@ -730,6 +746,18 @@ habituales de FileBot, pero no expresiones Groovy.
 - Pensado para la red local. Para acceder desde fuera, usa una VPN o un proxy
   inverso con HTTPS.
 - La imagen se reconstruye cada semana con los parches del sistema base.
+
+## Estabilidad
+
+- Si el gestor de torrents no contesta, se apunta una vez y se vuelve a probar cada minuto y
+  medio, sin tener parado lo demás.
+- Si la parte que trabaja sola deja de responder 15 minutos, se apunta en qué estaba y se pone
+  otra en su sitio. Si tampoco sirve, el contenedor se cierra y Docker lo arranca limpio (pon
+  `restart: unless-stopped`).
+- Al arrancar y cada hora se comprueba que los discos están montados, que las carpetas tienen
+  permiso y que el gestor contesta. Lo que falle sale en Inicio.
+- El registro se guarda en `/config/registro.jsonl` (como mucho unos 4 MB) y sobrevive a los
+  reinicios.
 
 ## Solución de problemas
 
