@@ -26,10 +26,15 @@ class SinDato(Exception):
 
 
 # variable → (descripción, tipos en los que sirve)
-P, S, M = "pelicula", "serie", "musica"
+P, S, M, L = "pelicula", "serie", "musica", "libro"
 VARIABLES = {
-    "n": ("Título de la película o serie (en música, artista del álbum)", (P, S, M)),
-    "y": ("Año", (P, S, M)),
+    "autor": ("Autor del libro", (L,)),
+    "serie": ("Serie a la que pertenece", (L,)),
+    "numero": ("Número dentro de la serie: 4", (L,)),
+    "editorial": ("Editorial", (L,)),
+    "isbn": ("ISBN", (L,)),
+    "n": ("Título de la película, serie o libro (en música, artista del álbum)", (P, S, M, L)),
+    "y": ("Año", (P, S, M, L)),
     "ny": ("Título y año: «Dune (2021)»", (P, S, M)),
     "original": ("Título original", (P, S)),
     "s": ("Temporada: 2", (S,)),
@@ -81,6 +86,7 @@ PREDETERMINADOS = {
     "serie": "{ny}/{carpeta_temporada}/{ny} - {s00e00}{' - '+t}",
     "anime": "{ny}/{carpeta_temporada}/{ny} - {s00e00}{' - '+t}",
     "musica": "{n}/{album}{' ('+y+')'}/{disco+'-'}{pi.pad(2)+' - '}{t}",
+    "libro": "{autor}/{n}",
 }
 PLANTILLAS = {
     "pelicula": [
@@ -110,6 +116,12 @@ PLANTILLAS = {
         ("Artista / Álbum (año) / 01 - Canción", PREDETERMINADOS["musica"]),
         ("Artista / Álbum / 01. Artista - Canción", "{n}/{album}/{disco+'-'}{pi.pad(2)+'. '}{artist} - {t}"),
         ("Artista - Álbum en una carpeta", "{n+' - '}{album}/{disco+'-'}{pi.pad(2)+' - '}{t}"),
+    ],
+    "libro": [
+        ("Autor / Título", PREDETERMINADOS["libro"]),
+        ("Autor / Serie / 04 - Título", "{autor}/{serie+'/'}{numero.pad(2)+' - '}{n}"),
+        ("Autor / Título (año), como Calibre", "{autor}/{n}{' ('+y+')'}"),
+        ("Autor - Título, sin carpetas", "{autor} - {n}"),
     ],
 }
 
@@ -342,6 +354,9 @@ EJEMPLOS = {
         {"n": "Triana", "artist": "Triana", "album": "El patio", "y": 1975, "ny": "Triana (1975)", "pi": p, "t": t,
          "genero": "Rock", "ac": "FLAC", "canales": "2.0", "ext": "flac", "fn": f"{p:02d} {t}"}
         for p, t in ((1, "Abre la puerta"), (2, "Luminosa mañana"))],
+    "libro": [
+        {"autor": "Mikel Santiago", "n": t, "serie": "Illumbe", "numero": n, "y": y, "editorial": "Ediciones B", "isbn": "9788466666497", "ext": "epub", "fn": f"Santiago, Mikel - {t}"}
+        for n, t, y in ((1, "El mentiroso", 2020), (2, "En plena noche", 2021))],
 }
 
 
@@ -357,7 +372,7 @@ def probar(tipo: str, texto: str) -> list[str]:
     rutas = ["/".join(formato.aplicar(e)) + "." + e["ext"] for e in EJEMPLOS[tipo]]
     if rutas[0] == rutas[1]:
         raise ErrorFormato("Dos archivos distintos quedarían con el mismo nombre. "
-                           + {"pelicula": "Añade {n} o {ny}.", "musica": "Añade {t} o {pi}."}.get(tipo, "Añade {s00e00}."))
+                           + {"pelicula": "Añade {n} o {ny}.", "musica": "Añade {t} o {pi}.", "libro": "Añade {n}."}.get(tipo, "Añade {s00e00}."))
     return rutas
 
 

@@ -35,6 +35,7 @@ const ICONOS = {
   candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   flecha: '<path d="M9 6l6 6-6 6"/>',
   reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  discos: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   disco: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   fuentes: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
   anime: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
@@ -230,15 +231,15 @@ function pintarAcceso(configurada) {
 /* ---------- marco ---------- */
 // Los interruptores generales. Hasta saber cuáles hay, se enseña todo menos lo opcional.
 const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, ficheros: true, discos: true })[que] || false;
-const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: !usa("ficheros"), biblioteca: !usa("archivos") }[b.dataset.vista] || false));
+const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: !usa("ficheros"), biblioteca: !usa("archivos"), registro: !usa("registro"), discos: !usa("menu_discos") }[b.dataset.vista] || false));
 
 function pintarMarco() {
-  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["biblioteca", "Biblioteca"], ["historial", "Historial"], ["ajustes", "Ajustes"]];
+  const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["biblioteca", "Biblioteca"], ["historial", "Historial"], ["discos", "Discos"], ["registro", "Registro"], ["ajustes", "Ajustes"]];
   $("#app").innerHTML = `<div class="marco">
     <aside class="lateral">
-      <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios</small></div></div>
+      <div class="marca"><img src="/estaticos/icono.svg" alt=""><div>Organizador<small>de medios${estado.version ? ` · v${esc(estado.version)}` : ""}</small></div></div>
       ${navs.map(([id, t]) => `<button class="nav" data-vista="${id}">${icono(id)}${t}</button>`).join("")}
-      <div class="pie"><button class="nav" id="salir">${icono("salir")}Cerrar sesión</button></div>
+      <div class="pie">${estado.version ? `<small class="version">Versión ${esc(estado.version)}</small>` : ""}<button class="nav" id="salir">${icono("salir")}Cerrar sesión</button></div>
     </aside>
     <main class="contenido" id="vista"></main></div>`;
   $$("[data-vista]").forEach((b) => (b.onclick = () => irA(b.dataset.vista)));
@@ -247,8 +248,8 @@ function pintarMarco() {
 
 function irA(vista) {
   estado.vista = vista;
-  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === (["nombres", "registro"].includes(vista) ? "ajustes" : vista)));
-  ({ inicio: vistaInicio, torrents: vistaTorrents, archivos: vistaArchivos, biblioteca: vistaBiblioteca, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro }[vista])();
+  $$("[data-vista]").forEach((b) => b.classList.toggle("activa", b.dataset.vista === (vista === "nombres" || (vista === "registro" && !usa("registro")) ? "ajustes" : vista)));
+  ({ inicio: vistaInicio, torrents: vistaTorrents, archivos: vistaArchivos, biblioteca: vistaBiblioteca, historial: vistaHistorial, nombres: vistaNombres, ajustes: vistaAjustes, registro: vistaRegistro, discos: vistaDiscos }[vista])();
 }
 
 /* ---------- inicio ---------- */
@@ -677,7 +678,7 @@ function filaItem(i, bases) {
   const c = i.coincidencia || {};
   const a = i.analisis || {};
   const poster = c.poster ? `<img class="poster" src="${esc(c.poster)}" alt="" loading="lazy">` : `<div class="poster">${icono(a.tipo === "musica" ? "musica" : "peli")}</div>`;
-  const clase = a.tipo === "musica" ? "Canción" : a.tipo === "serie" ? (a.anime ? "Anime" : "Serie") : "Película";
+  const clase = a.tipo === "libro" ? "Libro" : a.tipo === "musica" ? "Canción" : a.tipo === "serie" ? (a.anime ? "Anime" : "Serie") : "Película";
   const destino = i.destino ? esc(relativa(i.destino, bases)) : "—";
   const conf = c.confianza != null && i.estado !== "existe" ? `<span class="tenue">${c.confianza} % seguro</span>` : "";
   return `<div class="item ${i.destino && i.estado !== "existe" ? "" : "apagado"}">
@@ -1872,7 +1873,7 @@ async function vistaNombres() {
   let a, info;
   try { [a, info] = await Promise.all([api("GET", "/api/ajustes"), api("GET", "/api/formatos")]); } catch { return; }
   if (estado.vista !== "nombres") return;
-  const tipos = [["pelicula", "Películas"], ["serie", "Series"], ["anime", "Anime"], ["musica", "Música"]].filter(([id]) => !["anime", "musica"].includes(id) || extras().includes(id));
+  const tipos = [["pelicula", "Películas"], ["serie", "Series"], ["anime", "Anime"], ["musica", "Música"], ["libro", "Libros"]].filter(([id]) => !["anime", "musica", "libro"].includes(id) || extras().includes(id === "libro" ? "libros" : id));
   v.innerHTML = `<button class="volver" data-volver>${icono("flecha")}Ajustes</button><div class="cabecera"><div><h1>Nombres</h1><p class="suave">Elige cómo se llaman las carpetas y los archivos. Lo ya ordenado no cambia.</p></div></div>
     <form id="form-nombres" class="pila">
       ${tipos.map(([id, nombre]) => `<div class="tarjeta relleno pila" data-tipo="${id}"><h2>${nombre}</h2>
@@ -1934,7 +1935,9 @@ const MODULOS = [["ordenar", "usar_ordenar", "reloj", "Ordenar descargas", "Reno
   ["ficheros", "usar_archivos", "archivos", "Archivos", "El menú para vincular, limpiar Descargas y la papelera"],
   ["archivos", "archivos_avanzado", "biblioteca", "Biblioteca", "El menú de series, sagas e idioma, y en Archivos: repetidas, versiones y nombres"],
   ["discos", "usar_discos", "disco", "Discos", "Avisa si falta sitio, pausa lo que no cabe y reparte"],
-  ["trackers", "usar_trackers", "fuentes", "Trackers", "Busca, descarga y vuelve a compartir. Solo UNIT3D"]];
+  ["trackers", "usar_trackers", "fuentes", "Trackers", "Busca, descarga y vuelve a compartir. Solo UNIT3D"],
+  ["menu_discos", "usar_menu_discos", "disco", "Discos en el menú", "Espacio, cuándo se llenan y, en un Synology, temperatura y estado de cada disco"],
+  ["registro", "usar_registro", "registro", "Registro en el menú", "Qué ha hecho la app y los errores, a un toque. Siempre está también en Ajustes"]];
 const NORMAS = "Cada tracker pone las suyas, y saltárselas puede costarte la cuenta. Comprueba:\n\n· Si permite usar su API y programas como este.\n· Cuánto tiempo hay que compartir cada torrent.\n· Si puedes volver a compartir archivos que ya tenías.\n· Si te obliga a usar siempre la misma IP. Las consultas salen desde tu NAS.";
 
 async function vistaAjustes() {
@@ -1967,7 +1970,8 @@ async function vistaAjustes() {
       <span class="cuerpo-ajuste"><b>${titulo}</b><small>${detalle}</small></span>
       ${a.extras.includes(id) && PANELES["extra_" + id] ? `<button class="boton pequeno" data-abrir="extra_${id}">Configurar</button>` : ""}
       <label class="interruptor" aria-label="${titulo}"><input type="checkbox" data-extra="${id}" ${a.extras.includes(id) ? "checked" : ""}></label></div>`).join(""))}
-    ${!todo ? "" : grupo("Sistema", `<label class="ajuste"><span class="icono-modo">${icono("cuatrok")}</span><span class="cuerpo-ajuste"><b>Aspecto</b></span><select id="tema" style="width:auto" aria-label="Aspecto">${[["", "Automático"], ["claro", "Claro"], ["oscuro", "Oscuro"]].map(([x, n]) => `<option value="${x}" ${x === tema() ? "selected" : ""}>${n}</option>`).join("")}</select></label>` + fila("registro", "registro", "Registro", "Qué ha hecho la app y los errores") + fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}</div>`;
+    ${!todo ? "" : grupo("Sistema", `<label class="ajuste"><span class="icono-modo">${icono("cuatrok")}</span><span class="cuerpo-ajuste"><b>Aspecto</b></span><select id="tema" style="width:auto" aria-label="Aspecto">${[["", "Automático"], ["claro", "Claro"], ["oscuro", "Oscuro"]].map(([x, n]) => `<option value="${x}" ${x === tema() ? "selected" : ""}>${n}</option>`).join("")}</select></label>` + fila("registro", "registro", "Registro", "Qué ha hecho la app y los errores") + fila("clave", "candado", "Contraseña", "Cambiar la de esta web") + fila("copias", "historial", "Copias de seguridad", a.modo_lite ? "Ajustes, tareas e historial" : "Ajustes, historial y tus .torrent"))}
+    <p class="suave version-ajustes">Organizador de medios · versión ${esc(estado.version || "")}</p></div>`;
   activarVista(v, vistaAjustes);
   if ($("#tema", v)) $("#tema", v).onchange = (e) => { try { localStorage.setItem("tema", e.target.value); } catch { /* solo esta vez */ } ponerTema(e.target.value); };
   if ($("#form-fuentes", v)) activarFuentes($("#form-fuentes", v));
@@ -2024,7 +2028,10 @@ function formularioFuentes(a) {
         ${servicio("TVmaze · series", false, `<p class="suave">No necesita clave. Los títulos salen en inglés.</p>${probar("tvmaze")}`).replace("Opcional", "Sin clave")}
         ${servicio("AcoustID y MusicBrainz · música", a.acoustid_clave_puesta, `<p class="suave">AcoustID reconoce la canción por cómo suena. Crea una aplicación en ${enlace("https://acoustid.org/new-application", "acoustid.org")}. Sin clave se busca en MusicBrainz por artista y título.</p>
           <div class="dos-col">${secreto("acoustid_clave", "Clave de aplicación")}${secreto("acoustid_usuario", "Clave de usuario", `Obligatoria desde 2027. Está en ${enlace("https://acoustid.org/api-key", "tu cuenta")}.`)}</div>
-          <div class="fila"><button type="button" class="boton" data-probar="acoustid">Probar AcoustID</button><button type="button" class="boton" data-probar="musicbrainz">Probar MusicBrainz</button></div>`)}</div>
+          <div class="fila"><button type="button" class="boton" data-probar="acoustid">Probar AcoustID</button><button type="button" class="boton" data-probar="musicbrainz">Probar MusicBrainz</button></div>`)}
+        ${extras().includes("libros") ? servicio("Libros · Open Library, Google Books e ISBNdb", a.isbndb_clave_puesta, `<p class="suave">Open Library y Google Books no necesitan clave: completan el autor, el año, la editorial y las tildes de lo que no dice el epub. ISBNdb es de pago y opcional: pon tu clave de ${enlace("https://isbndb.com/isbn-database", "isbndb.com")}. Goodreads, The StoryGraph, LibraryThing y WorldCat no dan acceso a particulares.</p>
+          <label class="interruptor"><input type="checkbox" name="libros_internet" ${a.libros_internet ? "checked" : ""}><span>Buscar en internet lo que falte</span></label>
+          ${secreto("isbndb_clave", "Clave de ISBNdb")}${probar("libros")}`) : ""}</div>
       <div class="fila"><button class="boton primario" type="submit">Guardar fuentes</button></div></form>`;
 }
 
@@ -2304,6 +2311,26 @@ async function conectarPlex(m, form) {
   } catch (e) { if (ventana) ventana.close(); aviso(e.message, true); }
 }
 
+/* ---------- discos ---------- */
+async function vistaDiscos(fresco = false) {
+  const v = $("#vista");
+  if (!fresco) v.innerHTML = `<div class="cabecera"><h1>Discos</h1></div>${cargando}`;
+  let d;
+  try { d = await api("GET", `/api/discos${fresco ? "?fresco=1" : ""}`); } catch (e) { v.innerHTML = sinNada(esc(e.message)); return; }
+  if (estado.vista !== "discos") return;
+  const n = d.nas, grados = (t) => (t == null ? "" : `<span class="chip ${t >= 55 ? "rojo" : t >= 45 ? "ambar" : "verde"}">${t} °C</span>`);
+  const estadoChip = (x) => `<span class="chip ${x.bien ? "verde" : "rojo"}">${x.bien ? "Bien" : esc(x.estado || x.smart || "Revisar")}</span>`;
+  v.innerHTML = `<div class="cabecera"><div><h1>Discos</h1>${n && n.modelo ? `<p class="suave">${esc(n.modelo)}${n.temp_sistema != null ? ` · ${n.temp_sistema} °C` : ""}</p>` : ""}</div><button class="boton" id="refrescar-d">${icono("reloj")}Actualizar</button></div>
+    ${d.problemas.map((p) => `<div class="aviso ambar">${icono("info")}<p>${esc(p.texto)}</p></div>`).join("")}
+    <div class="pila">${barrasDisco(d.discos)}
+    ${n && !n.error ? `${n.volumenes.length ? `<section><h3 class="grupo">Volúmenes</h3><div class="tarjeta">${n.volumenes.map((x) => `<div class="torrent fino"><div><b>${esc(x.nombre)}</b><small>${esc(x.raid)}</small></div>${estadoChip(x)}</div>`).join("")}</div></section>` : ""}
+      <section><h3 class="grupo">Discos físicos</h3><div class="tarjeta">${n.discos.map((x) => `<div class="torrent fino"><div><b>${esc(x.nombre)}</b><small>${esc(x.modelo)}${x.tamano ? ` · ${tamano(x.tamano)}` : ""}${x.horas ? ` · ${Math.round(x.horas / 24).toLocaleString("es-ES")} días encendido` : ""}${x.smart && x.smart.toLowerCase() !== "normal" ? ` · SMART: ${esc(x.smart)}` : ""}</small></div><span class="fila">${grados(x.temp)}${estadoChip(x)}</span></div>`).join("") || '<p class="suave relleno">DSM no ha dado la lista de discos.</p>'}</div></section>`
+    : n ? `<p class="suave">${esc(n.error)}</p>` : '<p class="suave">La temperatura y el estado de cada disco solo se pueden ver en un Synology con Download Station conectado.</p>'}
+    <section><h3 class="grupo">Hacer sitio</h3><div class="teselas">${["limpiar", "papelera", ...(usa("discos") ? ["repartir"] : [])].map((id) => `<button class="tesela" data-sec="${id}"><b>${SECCIONES[id][0]}</b></button>`).join("")}</div></section></div>`;
+  $("#refrescar-d", v).onclick = () => vistaDiscos(true);
+  $$("[data-sec]", v).forEach((b) => (b.onclick = () => abrirSeccion(b.dataset.sec)));
+}
+
 /* ---------- registro ---------- */
 async function vistaRegistro() {
   const v = $("#vista");
@@ -2320,6 +2347,7 @@ async function vistaRegistro() {
 async function iniciar() {
   let e;
   try { e = await api("GET", "/api/estado"); } catch (err) { $("#app").innerHTML = `<p class="cargando-pagina">${esc(err.message)}</p>`; return; }
+  estado.version = e.version;
   if (!e.sesion) return pintarAcceso(e.configurada);
   pintarMarco();
   irA("inicio");
