@@ -59,6 +59,10 @@ AJUSTES_INICIALES = {
     "familia_clave": "",         # su dirección, que no se puede adivinar
     "bot_huella": "",            # la del bot de descargas conectado; la clave solo la tiene él
     "bot_nombre": "",
+    "enlaces_olvidados": [],
+    "cruzado": False,            # cross-seed: lo mismo también en tus otros trackers
+    "cruzado_auto": False,
+    "reglas_limpieza": [],    # «lo borré yo»: ya no salen como problema
     "vista_avanzada": False,     # Torrents y Archivos con todo a la vista
     "modo_lite": False,          # solo ordenar y renombrar, como si lo demás estuviera apagado
     "usar_ordenar": True,        # las tareas programadas
@@ -259,7 +263,7 @@ class Configuracion:
     def publicos(self) -> dict:
         """Ajustes sin secretos completos, para mostrarlos en la web."""
         with self._lock:
-            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente", "bot_huella")}
+            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente", "bot_huella", "enlaces_olvidados")}
         for secreto in SECRETOS:
             d[secreto + "_puesta"] = bool(d.get(secreto))
             d[secreto] = ""

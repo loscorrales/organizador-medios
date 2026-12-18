@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import uuid
 
-from .red import ClienteJSON, ErrorFuente, pedir
+from .red import ClienteJSON, Corte, ErrorFuente, pedir
 
 log = logging.getLogger("descargas")
 TRABAJANDO = {"downloading", "hash_checking", "finishing", "extracting"}
@@ -101,6 +101,7 @@ class DownloadStation(ClienteJSON):
     absoluto = False                  # sus carpetas van sin el volumen: «Datos/Descargas»
     da_torrent = True
     DURACION_LISTA = 20
+    FRESCO = 4                        # segundos en que una lista recién pedida se da por fresca
 
     def __init__(self, url: str, usuario: str, contrasena: str, dispositivo: str = "", sin_verificar: bool = False,
                  descargar=None):
@@ -117,6 +118,7 @@ class DownloadStation(ClienteJSON):
         self._rechazo: tuple[float, str, int | None] | None = None
         self._lista: tuple[float, list[Torrent]] = (0, [])
         self._turno = threading.RLock()
+        self.corte = Corte(self.servicio)
 
     @property
     def configurado(self) -> bool:
@@ -124,8 +126,14 @@ class DownloadStation(ClienteJSON):
 
     def _post(self, url: str, cabeceras: dict, datos: bytes | None = None):
         # La primera consulta es inmediata si se llega al NAS; si no, conviene saberlo pronto.
-        crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto,
-                      espera=6 if url.endswith("/query.cgi") else 20)
+        self.corte.antes()
+        try:
+            crudo = pedir(self.servicio, url, cabeceras=cabeceras, datos=datos, contexto=self._contexto,
+                          espera=6 if url.endswith("/query.cgi") else 40 if b"method=list" in (datos or b"") else 20)
+        except ErrorFuente as e:
+            self.corte.resultado(e)
+            raise
+        self.corte.resultado(None)
         try:
             return json.loads(crudo.decode("utf-8"))
         except ValueError:
@@ -187,7 +195,8 @@ class DownloadStation(ClienteJSON):
 
     def torrents(self, fresco: bool = False) -> list[Torrent]:
         with self._turno:
-            if not fresco and time.monotonic() - self._lista[0] < self.DURACION_LISTA and self._lista[0]:
+            # «Fresco» vale si es de hace unos segundos: así varias partes de la app que preguntan a la vez comparten una sola consulta.
+            if self._lista[0] and time.monotonic() - self._lista[0] < (self.FRESCO if fresco else self.DURACION_LISTA):
                 return self._lista[1]
             r = self._tarea("list", additional="detail,transfer,file,tracker")
             lista = [Torrent(t) for t in (r.get("data") or {}).get("tasks") or [] if t.get("type") == "bt"]

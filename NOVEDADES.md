@@ -1,5 +1,17 @@
 # Novedades
 
+## 2.25.0
+
+- **Más estable**: si Download Station o tu gestor no contestan, la app no se queda esperando en cada consulta; lo vuelve a probar cada minuto y medio y sigue con lo demás
+- **Nunca colgada en silencio**: si algo se queda atascado, lo apunta, se recupera sola y, como último recurso, Docker la reinicia
+- **Comprobación al arrancar y cada hora**: discos sin montar, carpetas sin permiso o el gestor caído salen en Inicio, dicho claro
+- **El registro se guarda en disco**: se puede ver lo que pasó aunque se haya reiniciado. Los avisos repetidos se juntan en una línea
+- **Más rápida**: recorre los discos sin volver a mirar las carpetas que no han cambiado, y varias pantallas comparten una sola consulta al gestor
+- **Reglas de limpieza a tu gusto** (Biblioteca): sin ver en Plex, antigüedad, tamaño, calidad o si tienes otra mejor. Te lo propone o lo hace cada noche
+- **Cross-seed** (opcional, con dos trackers o más): lo que compartes, también en tus otros trackers sin ocupar más
+- **«Los borré yo»**: los capítulos que ya no están en ningún sitio dejan de salir como problema
+- Las `.iso` repetidas salen en Repetidas
+
 ## 2.24.0
 
 - **Eliges qué te avisa**: cada tipo, al momento, por la mañana en un solo mensaje o nunca. Y silencio de noche. Lo que se arregla solo ya no avisa
