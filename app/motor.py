@@ -6,6 +6,7 @@ import glob
 import hashlib
 import logging
 import os
+import re
 import threading
 import time
 
@@ -416,7 +417,19 @@ class Motor:
         except formatos.ErrorFormato as e:
             item.update(estado="error", motivo=f"Formato de nombre: {e}")
             return item
+        if coincidencia and info.tipo == "pelicula" and not forzar and not dudoso:
+            dudoso = self._sospecha(nombre, info, coincidencia)
         return self._decidir(tarea, item, coincidencia and coincidencia.confianza, dudoso)
+
+    @staticmethod
+    def _sospecha(nombre: str, info, c) -> str:
+        """Lo que la puntuación no ve: otro año, o un título que es solo un número («2016 DOLBY ATMOS DEMO DISC» no es «2016»)."""
+        if info.anio and c.anio and abs(info.anio - c.anio) > 1:
+            return f"El año del archivo ({info.anio}) no es el de la ficha ({c.anio}). Compruébalo."
+        palabras = re.findall(r"[^\W\d_]{3,}", os.path.splitext(nombre)[0].split("(")[0].split("[")[0])
+        if re.fullmatch(r"\d+", str(c.titulo).strip()) and len(palabras) >= 2:
+            return "El título es solo un número y el archivo dice más. Compruébalo."
+        return ""
 
     def _identificar(self, info: Analisis, item: dict, forzar: dict | None):
         """Devuelve (coincidencia, fuente, función que da el detalle)."""

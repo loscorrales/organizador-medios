@@ -254,3 +254,12 @@ def test_iso_repetidas(entorno):  # noqa: F811
     esperar(motor)
     grupos = motor.repetidos.estado()["grupos"]
     assert str(a) in json.dumps(grupos, ensure_ascii=False)
+
+
+def test_sospecha_de_titulos_que_no_cuadran():
+    from types import SimpleNamespace as N
+    from app.motor import Motor
+    assert "solo un número" in Motor._sospecha("2016 DOLBY ATMOS DEMO DISC.iso", N(anio=None), N(titulo="2016", anio=2010))
+    assert "año" in Motor._sospecha("Dune 2021.mkv", N(anio=2021), N(titulo="Dune", anio=1984))
+    assert Motor._sospecha("1917 (2019).mkv", N(anio=2019), N(titulo="1917", anio=2019)) == ""
+    assert Motor._sospecha("Avatar El sentido del agua (2022).iso", N(anio=2022), N(titulo="Avatar", anio=2022)) == ""
