@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from . import enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
+from . import libros, enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_ISO, EXT_VIDEO, Analisis, analizar, es_extra
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
@@ -273,6 +273,8 @@ class Motor:
     def _base_destino(tarea: dict, info: Analisis) -> str:
         if info.tipo == "musica":
             return tarea.get("destino_musica") or ""
+        if info.tipo == "libro":
+            return tarea.get("destino_libros") or ""
         if info.tipo == "serie":
             return (info.anime and tarea.get("destino_anime")) or tarea.get("destino_series") or ""
         if info.es_4k and tarea.get("destino_peliculas_4k"):
@@ -332,6 +334,9 @@ class Motor:
                     continue
                 es_audio = ext in EXT_AUDIO and bool(tarea.get("destino_musica"))
                 es_iso = ext == EXT_ISO and bool(tarea.get("destino_iso"))
+                es_libro = bool(tarea.get("destino_libros")) and ext not in EXT_VIDEO | EXT_AUDIO and not os.path.islink(ruta) \
+                    and bool(libros.es_libro(ruta, nombre))
+                es_audio = es_audio or es_libro                  # como la música: pequeños, sin mínimo de tamaño
                 if (ext not in EXT_VIDEO and not es_audio and not es_iso) or os.path.islink(ruta):
                     continue
                 try:
@@ -377,6 +382,8 @@ class Motor:
         }
         if os.path.splitext(nombre)[1].lower() in EXT_AUDIO:
             return self._preparar_musica(tarea, item, forzar)
+        if tarea.get("destino_libros") and os.path.splitext(nombre)[1].lower() not in EXT_VIDEO and (ext_libro := libros.es_libro(ruta, nombre)):
+            return self._preparar_libro(tarea, item, ext_libro, forzar)
 
         info = analizar(nombre, carpeta_nombre, bool(tarea.get("solo_anime")))
         leido = [info.titulo, info.anio]
@@ -604,6 +611,22 @@ class Motor:
         return self._decidir(tarea, item, c.confianza if c.album else min(c.confianza, 60),
                              "" if c.album else "No se sabe de qué álbum es.")
 
+    def _preparar_libro(self, tarea: dict, item: dict, ext: str, forzar: dict | None) -> dict:
+        b = libros.identificar(item["origen"], item["nombre"], ext)
+        if forzar:
+            for campo in ("autor", "titulo", "serie"):
+                if campo in forzar:
+                    setattr(b, campo, str(forzar[campo] or "").strip())
+            b.confianza, b.fuente = 100, "a mano"
+        item["analisis"] = Analisis("libro", titulo=b.titulo, anio=b.anio).a_dict()
+        item["coincidencia"] = {**b.a_dict(), "titulo": f"{b.autor} - {b.titulo}" if b.autor else b.titulo, "id": None, "tipo": "libro", "poster": None}
+        if not b.titulo:
+            item.update(estado="error", motivo="No se ha podido sacar el título del libro.")
+            return item
+        partes = [b.autor or "Autor desconocido", f"{b.titulo}"]
+        item["destino"] = nombres.ruta(tarea["destino_libros"], partes, ext)
+        return self._decidir(tarea, item, b.confianza, "" if b.autor else "No se sabe quién lo escribió. Compruébalo.")
+
     def _decidir(self, tarea: dict, item: dict, confianza: int | None, duda: str = "") -> dict:
         """Estado final: listo, revisar o ya existe."""
         if os.path.lexists(item["destino"]):
@@ -785,7 +808,7 @@ class Motor:
                     mensajes.append("El enlace duro no era posible: " + (
                         "copiado." if modo_real == "copiar" else "movido, con acceso directo en Descargas."))
                 bajados = []
-                if tarea.get("descargar_subtitulos") and info.tipo != "musica":
+                if tarea.get("descargar_subtitulos") and info.tipo not in ("musica", "libro"):
                     bajados, avisos_sub = self.bajar_subtitulos(destino, info, item.get("coincidencia") or {})
                     mensajes += avisos_sub
                     resumen["subtitulos"] = resumen.get("subtitulos", 0) + len(bajados)
@@ -871,7 +894,7 @@ class Motor:
         detalle["titulo"] = (c.get("artista_album") + " · " + c["album"] if c.get("artista_album") and c.get("album") else None) \
             if info.tipo == "musica" else detalle["titulo"]
         detalle["titulo"] = detalle["titulo"] or info.titulo or titulo
-        if c.get("id") and info.tipo != "musica" and (self.config.get("telegram_token") and self.config.get("aviso_ficha", True) or self.puente.conectado):
+        if c.get("id") and info.tipo not in ("musica", "libro") and (self.config.get("telegram_token") and self.config.get("aviso_ficha", True) or self.puente.conectado):
             try:
                 detalle.update({k: v for k, v in self.fuente(c.get("fuente")).detalle(info.tipo, c["id"]).items() if v})
             except (ErrorFuente, ValueError) as e:

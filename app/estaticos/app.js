@@ -57,7 +57,7 @@ const ESTADOS = {
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
 const FUENTES = { tmdb: "TMDB", tvdb: "TheTVDB", tvmaze: "TVmaze", omdb: "OMDb (IMDb)", anidb: "AniDB", acoustid: "AcoustID (huella de audio)", musicbrainz: "MusicBrainz", etiquetas: "Etiquetas del archivo" };
-const DESTINOS = [["destino_peliculas", "Películas"], ["destino_peliculas_4k", "Películas 4K"], ["destino_series", "Series"], ["destino_anime", "Anime"], ["destino_musica", "Música"], ["destino_iso", "Discos ISO"]];
+const DESTINOS = [["destino_peliculas", "Películas"], ["destino_peliculas_4k", "Películas 4K"], ["destino_series", "Series"], ["destino_anime", "Anime"], ["destino_musica", "Música"], ["destino_iso", "Discos ISO"], ["destino_libros", "Libros"]];
 
 const NOMBRES_MODO = { enlace_duro: "Enlace duro (recomendado con torrents)", mover_y_enlazar: "Mover y dejar acceso directo en Descargas", mover: "Mover", copiar: "Copiar (ocupa el doble)", enlace_simbolico: "Acceso directo en la biblioteca" };
 const extras = () => (estado.resumen && estado.resumen.extras) || [];
@@ -451,7 +451,7 @@ function vigilar() {
 function editarTarea(t) {
   const nueva = !t;
   t = structuredClone(t || {
-    nombre: "Descargas", activa: true, origen: "", destino_peliculas: "", destino_peliculas_4k: "", destino_series: "", destino_anime: "", destino_musica: "", destino_iso: "", solo_anime: false, descargar_subtitulos: false,
+    nombre: "Descargas", activa: true, origen: "", destino_peliculas: "", destino_peliculas_4k: "", destino_series: "", destino_anime: "", destino_musica: "", destino_iso: "", destino_libros: "", solo_anime: false, descargar_subtitulos: false,
     modo: "enlace_duro", si_no_enlace: "mover_y_enlazar", programacion: { tipo: "intervalo", hora: "03:00", cada: 15, unidad: "minutos", dias: [] },
     espera_minutos: 10, tamano_minimo_mb: 50, solo_seguros: true, si_existe: "saltar", limpiar_restos: true, notificar: true, actualizar_plex: true,
   });
@@ -478,7 +478,8 @@ function editarTarea(t) {
         ${con("4k", t.destino_peliculas_4k) ? campoCarpeta("destino_peliculas_4k", "Películas 4K") : ""}
         ${con("anime", t.destino_anime || t.solo_anime) ? campoCarpeta("destino_anime", "Anime") + interruptor("solo_anime", "En Descargas solo hay anime") : ""}
         ${con("musica", t.destino_musica) ? campoCarpeta("destino_musica", "Música") : ""}
-        ${con("iso", t.destino_iso) ? campoCarpeta("destino_iso", "Discos ISO", "Para que no se queden en Descargas. Plex no los reproduce: mejor fuera de sus carpetas.") : ""}</div>
+        ${con("iso", t.destino_iso) ? campoCarpeta("destino_iso", "Discos ISO", "Para que no se queden en Descargas. Plex no los reproduce: mejor fuera de sus carpetas.") : ""}
+        ${con("libros", t.destino_libros) ? campoCarpeta("destino_libros", "Libros", "epub, mobi, azw3… como «Autor/Título.epub», para Calibre-Web, Kavita o Komga.") : ""}</div>
       <div class="seccion-form"><h3>¿Vienen de torrents?</h3>
         <div class="opciones dos">
           <label class="opcion"><input type="radio" name="forma" value="compartir"><div><b>Seguir compartiendo</b><span>El torrent no se corta y no ocupa el doble.</span></div></label>
@@ -1902,7 +1903,7 @@ async function vistaNombres() {
 
 /* ---------- ajustes ---------- */
 const resumenAvisos = (a) => { const n = (m) => a.tipos_aviso.filter((t) => t.modo === m).length; return `${n("ya")} al momento · ${n("manana")} por la mañana · ${n("no")} nunca`; };
-const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["iso", "disco", "Discos ISO", "Ordena también los .iso, en su propia carpeta"],
+const EXTRAS = [["4k", "cuatrok", "Películas 4K aparte", "Su propia carpeta"], ["iso", "disco", "Discos ISO", "Ordena también los .iso, en su propia carpeta"], ["libros", "carpeta", "Libros", "Ordena epub, mobi y azw3 como «Autor/Título»"],
   ["anime", "anime", "Anime aparte", "Su propia carpeta y numeración"],
   ["musica", "musica", "Música", "Reconoce canciones y álbumes"], ["subtitulos", "subtitulos", "Subtítulos", "Descarga los que falten"]];
 

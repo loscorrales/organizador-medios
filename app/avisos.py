@@ -102,7 +102,7 @@ def ficha(grupo: list[dict]) -> str:
     """Texto de la ficha. Cada elemento: tipo, detalle, temporada, episodios, titulo_episodio, media, tamano, modo."""
     e = lambda t: html.escape(str(t))  # noqa: E731
     h, d, m = grupo[0], grupo[0]["detalle"], grupo[0].get("media") or {}
-    emoji = {"pelicula": "🎬", "serie": "📺", "musica": "🎵"}.get(h["tipo"], "📁")
+    emoji = {"pelicula": "🎬", "serie": "📺", "musica": "🎵", "libro": "📚"}.get(h["tipo"], "📁")
     lineas = [f"{emoji} <b>{e(d.get('titulo') or '')}</b>" + (f" ({d['anio']})" if d.get("anio") else "")]
     if h["tipo"] == "serie":
         numeros = sorted({n for x in grupo for n in x.get("episodios") or []})

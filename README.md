@@ -25,7 +25,7 @@ interfaz web en castellano, tareas programadas e integración con tu gestor de t
 | **Plex** | Inicio de sesión sin copiar tokens y análisis parcial de las carpetas modificadas |
 | **Avisos** | Ficha en Telegram con carátula, al ordenar o cuando ya está en Plex. [Eliges cuáles](#avisos) y si llegan al momento o juntos por la mañana |
 | **Bot de descargas** | [Se conecta](#bot-de-descargas) con un bot de Telegram en su propio contenedor |
-| **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles), 4K y discos `.iso` en carpeta propia |
+| **Extras** | Anime, música (AcoustID y MusicBrainz), subtítulos (OpenSubtitles), 4K, discos `.iso` y [libros](#libros) en carpeta propia |
 | **Sencillo o Avanzado** | Se elige en cada pantalla: lo justo, o todo a la vista |
 | **Buscar torrents** | [Desde la web](#buscar-torrents), con la API de tu tracker, y se descargan con un botón |
 | **Espacio** | Avisa por Telegram cuando a un disco le queda poco o no cabe lo que se está bajando |
@@ -606,6 +606,16 @@ NAS entero no puede avisar.
 - **Cada película, al disco con más sitio** (desactivado). En las opciones de la tarea. Elige
   entre las carpetas de películas que ya usas, y las 4K, entre las de 4K. Si la película ya
   está en una, va a esa. Con enlaces duros solo valen las del disco de Descargas.
+
+### Libros
+
+Actívalo en **Ajustes → Extras → Libros** y elige su carpeta en la tarea. Ordena `.epub`,
+`.mobi`, `.azw3`, `.azw` y `.fb2`, y los `.pdf` cuyo nombre sigue la forma «Autor - Título»,
+como `Libros/Mikel Santiago/La isla de las últimas voces.epub`.
+
+El autor y el título se leen de los metadatos del propio epub. Si no están, se sacan del
+nombre («Santiago, Mikel - Título [id] (r1.2)»). Los archivos `EPL_…` sin extensión se
+reconocen por dentro y quedan con `.epub`. Si no se sabe el autor, se pregunta antes de mover.
 
 ### Reglas de limpieza
 

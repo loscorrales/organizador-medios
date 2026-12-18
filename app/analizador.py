@@ -70,7 +70,7 @@ _FUENTES_VIDEO = [("BDRemux", r"bd-?remux|(?:blu-?ray|uhd).{0,12}remux|remux"), 
 
 @dataclass
 class Analisis:
-    tipo: str = "pelicula"            # "pelicula", "serie" o "musica"
+    tipo: str = "pelicula"            # "pelicula", "serie", "musica" o "libro"
     titulo: str = ""
     anio: int | None = None
     temporada: int | None = None

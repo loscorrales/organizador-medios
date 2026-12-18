@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.26.0
+
+- **Libros electrónicos**: epub, mobi, azw3 y fb2 (y los pdf con nombre de libro) se ordenan como «Autor/Título.epub», listos para Calibre-Web, Kavita o Komga. Se activa en Ajustes → Extras
+- El autor y el título se leen de dentro del epub; si no, del nombre («Apellido, Nombre - Título [id] (r1.2)»). Los `EPL_…` sin extensión se reconocen por dentro
+- Como el resto: se mueven dejando acceso directo y el torrent sigue compartiendo
+
 ## 2.25.1
 
 - Una película con otro año que su ficha, o cuyo título es solo un número («2016 DOLBY ATMOS DEMO DISC»), ya no se ordena sola: se pregunta

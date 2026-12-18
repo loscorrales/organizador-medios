@@ -115,9 +115,10 @@ log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
             "opensubtitles_clave", "opensubtitles_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
 MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers"}
-EXTRAS = ("4k", "iso", "anime", "musica", "subtitulos", "fuentes")
+EXTRAS = ("4k", "iso", "libros", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
-            "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música", "destino_iso": "de discos ISO"}
+            "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música", "destino_iso": "de discos ISO",
+            "destino_libros": "de libros"}
 
 TAREA_INICIAL = {
     "nombre": "Nueva tarea",
@@ -129,6 +130,7 @@ TAREA_INICIAL = {
     "destino_anime": "",
     "destino_musica": "",
     "destino_iso": "",           # los .iso de películas y series: Plex no los reproduce
+    "destino_libros": "",        # epub, mobi, azw3…: «Autor/Título.epub»
     "solo_anime": False,         # todo lo que hay en el origen es anime
     "descargar_subtitulos": False,
     "modo": "mover",

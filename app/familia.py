@@ -17,7 +17,7 @@ def pagina(operaciones: list[dict], ahora: float) -> str:
     """Solo títulos y días: ni rutas, ni ajustes, ni botones."""
     dias: dict[str, list[str]] = {}
     for o in operaciones:
-        if o["estado"] == "hecho" and o["titulo"] and o["tipo"] in ("pelicula", "serie", "musica"):
+        if o["estado"] == "hecho" and o["titulo"] and o["tipo"] in ("pelicula", "serie", "musica", "libro"):
             lista = dias.setdefault(_dia(o["fecha"], ahora), [])
             if o["titulo"] not in lista:
                 lista.append(o["titulo"])
