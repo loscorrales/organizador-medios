@@ -617,6 +617,13 @@ El autor y el título se leen de los metadatos del propio epub. Si no están, se
 nombre («Santiago, Mikel - Título [id] (r1.2)»). Los archivos `EPL_…` sin extensión se
 reconocen por dentro y quedan con `.epub`. Si no se sabe el autor, se pregunta antes de mover.
 
+### Lo que ya existe
+
+En **Ver qué haría**, si un archivo choca con otro de la biblioteca puedes guardar las dos
+(la nueva se llama `Película (año) {edition-V. Cine}.mkv` y Plex las enseña como versiones),
+sustituir la anterior (va a la papelera; si un torrent la usa, sigue compartiendo), eliminar
+la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
+
 ### Reglas de limpieza
 
 En **Biblioteca → Reglas de limpieza**. Cada regla junta condiciones: nadie la ha visto en

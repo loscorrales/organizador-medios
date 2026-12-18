@@ -457,3 +457,4 @@ h3.grupo { font-size: 12.5px; }
 #buscar-h { margin-bottom: 12px; }
 .codigo-bot { font-size: 34px; font-weight: 700; letter-spacing: .14em; text-align: center; margin: 4px 0; font-variant-numeric: tabular-nums; }
 .lista-avisos { flex: none; } .lista-avisos .ajuste { padding: 8px 12px; } .lista-avisos small { font-size: 12.5px; line-height: 1.35; }
+.item .lado { flex-wrap: wrap; justify-content: flex-end; }

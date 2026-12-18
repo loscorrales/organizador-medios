@@ -648,6 +648,20 @@ async function vistaPrevia(t) {
       nuevo.marcado = !!nuevo.destino && nuevo.estado !== "existe";
       items[idx] = nuevo; pintar();
     })));
+    $$("[data-decidir]", m).forEach((b) => (b.onclick = async () => {
+      const i = items.find((x) => x.id === b.dataset.item), accion = b.dataset.decidir;
+      const preguntas = {
+        eliminar: ["¿Eliminar este archivo?", `${i.nombre}\n\nVa a la papelera. Si lo está compartiendo un torrent, no se toca.`, "Eliminar"],
+        sustituir: ["¿Sustituir la de la biblioteca?", "Esta ocupa su lugar y la anterior va a la papelera. Si un torrent la usa, sigue compartiendo en Descargas.", "Sustituir"],
+      };
+      if (preguntas[accion] && !(await confirmar(...preguntas[accion]))) return;
+      b.disabled = true;
+      try {
+        const r = await api("POST", `/api/tareas/${t.id}/decidir`, { origen: i.origen, accion });
+        if (r.quitado) { items.splice(items.indexOf(i), 1); aviso(r.texto); } else { r.marcado = true; items[items.indexOf(i)] = r; }
+        pintar();
+      } catch (e) { b.disabled = false; aviso(e.message, true); }
+    }));
     $("#aplicar", m).onclick = async () => {
       const elegidos = items.filter((i) => i.marcado && i.destino);
       try {
@@ -673,8 +687,16 @@ function filaItem(i, bases) {
       <div class="despues">${destino}</div>
       <div class="tenue">${clase}${a.resolucion ? " · " + esc(a.resolucion) : ""}${c.fuente ? " · " + esc(FUENTES[c.fuente] || c.fuente) : ""}</div>
       ${i.motivo ? `<div class="motivo">${esc(i.motivo)}</div>` : ""}</div>
-    <div class="lado">${chipEstado(i.estado)}${conf}<button class="boton pequeno" data-corregir="${i.id}">Corregir</button></div>
+    <div class="lado">${chipEstado(i.estado)}${conf}${accionesItem(i)}</div>
   </div>`;
+}
+
+// Lo que se puede hacer con cada uno, según por qué no se mueve solo.
+function accionesItem(i) {
+  const b = (accion, texto, clase = "") => `<button class="boton pequeno ${clase}" data-decidir="${accion}" data-item="${i.id}">${texto}</button>`;
+  if (i.estado === "existe" && i.enlazado) return b("ocultar", "No volver a mostrar", "fantasma");
+  if (i.estado === "existe") return `${b("las_dos", "Guardar las dos")}${b("sustituir", "Sustituir la de la biblioteca")}${b("eliminar", "Eliminar esta", "fantasma peligro")}`;
+  return `<button class="boton pequeno" data-corregir="${i.id}">Corregir</button>${i.estado === "revisar" ? `${b("nombre_original", "Con su nombre")}${b("ocultar", "Ignorar", "fantasma")}` : ""}${i.estado !== "listo" ? b("eliminar", "Eliminar", "fantasma peligro") : ""}`;
 }
 
 function corregirMusica(t, item, alTerminar) {
