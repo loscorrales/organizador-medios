@@ -1,5 +1,9 @@
 # Novedades
 
+## 2.25.1
+
+- Una película con otro año que su ficha, o cuyo título es solo un número («2016 DOLBY ATMOS DEMO DISC»), ya no se ordena sola: se pregunta
+
 ## 2.25.0
 
 - **Más estable**: si Download Station o tu gestor no contestan, la app no se queda esperando en cada consulta; lo vuelve a probar cada minuto y medio y sigue con lo demás
