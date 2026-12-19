@@ -1,11 +1,15 @@
 # Novedades
 
+## 2.27.1
+
+- Un solo interruptor **Discos**: enciende sus avisos y su menú. **Registro**, igual
+
 ## 2.27.0
 
 - **Libros**: Open Library y Google Books (sin clave) completan autor, año, editorial y tildes; ISBNdb, opcional con tu clave. Si el epub trae ISBN, se busca exacto
 - **Formato de los libros** en Nombres: «Autor / Título», «Autor / Serie / 04 - Título», como Calibre o sin carpetas, o el tuyo con `{autor}`, `{n}`, `{serie}`, `{numero}`, `{y}`, `{editorial}` e `{isbn}`
-- **Menú Discos** (opcional): espacio, cuándo se llena cada uno y, en un Synology, temperatura, estado SMART y volúmenes
-- **Registro en el menú** (opcional), y la versión a la vista en el menú y en Ajustes
+- **Menú Discos**: espacio y cuándo se llena cada uno. Sale con el interruptor Discos
+- **Menú Registro** (opcional), y la versión a la vista en el menú y en Ajustes
 
 ## 2.26.1
 

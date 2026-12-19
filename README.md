@@ -635,10 +635,8 @@ la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
 
 ### Discos
 
-Opcional: actívalo en **Ajustes → Qué quieres usar → Discos en el menú**. Enseña el espacio de
-cada disco y en cuántos días se llena. En un Synology, con Download Station conectado con una
-cuenta administradora, también la temperatura, el estado SMART de cada disco y el de cada
-volumen.
+Con el interruptor **Discos** de Ajustes encendido aparece su menú: el espacio de cada disco,
+en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 
 ### Reglas de limpieza
 

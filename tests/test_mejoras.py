@@ -277,7 +277,7 @@ def test_interruptores(entorno, monkeypatch):  # noqa: F811
     from app.planificador import Planificador
     base, descargas, motor, tarea = entorno
     motor.config.guardar_tarea({**tarea, "activa": True, "programacion": {"tipo": "intervalo", "cada": 1, "unidad": "minutos"}})
-    assert motor.config.modulos() == {"lite": False, "ordenar": True, "torrents": True, "ficheros": True, "archivos": False, "discos": True, "trackers": False, "registro": False, "menu_discos": False}
+    assert motor.config.modulos() == {"lite": False, "ordenar": True, "torrents": True, "ficheros": True, "archivos": False, "discos": True, "trackers": False, "registro": False}
     hecho = []
     for quien, que in ((motor.torrents, "vigilar"), (motor.compartiendo, "avanzar"), (motor.respaldo, "revisar"), (motor.peliculas, "reglas")):
         monkeypatch.setattr(quien, que, lambda *a, q=que: hecho.append(q) or [])

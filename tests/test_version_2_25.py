@@ -264,17 +264,3 @@ def test_sospecha_de_titulos_que_no_cuadran():
     assert Motor._sospecha("1917 (2019).mkv", N(anio=2019), N(titulo="1917", anio=2019)) == ""
     assert Motor._sospecha("Avatar El sentido del agua (2022).iso", N(anio=2022), N(titulo="Avatar", anio=2022)) == ""
 
-
-def test_salud_del_nas():
-    from app.descargas import DownloadStation
-    d = DownloadStation("nas:5000", "yo", "secreta", descargar=lambda *a: {})
-    respuestas = {"SYNO.Storage.CGI.Storage": {"disks": [{"longName": "Disco 1", "vendor": "WDC ", "model": "WD80", "temp": 41, "status": "normal", "smart_status": "normal", "size_total": "8000000000000"},
-                                                         {"name": "Disco 2", "temp": 58, "status": "crashed", "smart_status": "failing"}],
-                                               "volumes": [{"display_name": "Volumen 1", "status": "normal", "device_type": "shr_without_disk_protect"}]},
-                  "SYNO.Core.System": {"sys_temp": 47, "model": "DS920+"}}
-    d._ajuste = lambda api, v, m, **k: respuestas.get(api, {})
-    s = d.salud_nas()
-    assert s["temp_sistema"] == 47 and s["discos"][0]["bien"] and s["discos"][0]["temp"] == 41 and not s["discos"][1]["bien"]
-    assert s["volumenes"][0]["bien"] and s["volumenes"][0]["raid"] == "SHR_WITHOUT_DISK_PROTECT"
-    d._ajuste = lambda *a, **k: {}
-    assert "administradora" in d.salud_nas()["error"]
