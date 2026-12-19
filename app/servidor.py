@@ -117,6 +117,13 @@ class ErrorHTTP(Exception):
         self.codigo = codigo
 
 
+class Imagen:
+    """Respuesta que es una imagen (las portadas de los libros)."""
+
+    def __init__(self, contenido: bytes, tipo: str):
+        self.contenido, self.tipo = contenido, tipo
+
+
 class Descarga:
     """Respuesta que el navegador guarda como archivo."""
 
@@ -311,6 +318,7 @@ class App:
         ("GET", r"/api/discos", "discos_estado", True),
         ("GET", r"/api/libros", "libros_estado", True),
         ("POST", r"/api/libros/enviar", "enviar_libro", True),
+        ("GET", r"/api/libros/portada", "portada_libro", True),
         ("GET", r"/api/buscar-todo", "buscar_todo", True),
         ("GET", r"/api/estadisticas", "estadisticas", True),
         ("POST", r"/api/peliculas/luego", "idioma_luego", True),
@@ -1111,6 +1119,15 @@ class App:
     def libros_estado(self, ctx, cuerpo, q):
         return self.motor.lectores.estado()
 
+    def portada_libro(self, ctx, cuerpo, q):
+        try:
+            datos, tipo = self.motor.lectores.portada(str(q.get("ruta") or ""))
+        except (operaciones.ErrorOperacion, OSError) as e:
+            raise ErrorHTTP(404, "Sin portada.") from e
+        if not datos or not tipo:
+            raise ErrorHTTP(404, "Sin portada.")
+        return Imagen(datos, tipo)
+
     def enviar_libro(self, ctx, cuerpo, q):
         try:
             return {"texto": self.motor.lectores.enviar(str(cuerpo.get("ruta") or ""))}
@@ -1464,6 +1481,8 @@ def crear_manejador(app: App):
                                                f"Max-Age={acceso.DURACION_SESION}")
                     if ctx.get("borrar_sesion"):
                         extra["Set-Cookie"] = "sesion=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+                    if isinstance(respuesta, Imagen):
+                        return self._enviar(200, respuesta.contenido, respuesta.tipo, {"Cache-Control": "private, max-age=86400"})
                     if isinstance(respuesta, Descarga):
                         return self._enviar(200, respuesta.contenido, "application/zip", {
                             "Content-Disposition": f'attachment; filename="{respuesta.nombre}"', "Cache-Control": "no-store"})

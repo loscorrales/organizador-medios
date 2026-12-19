@@ -5,6 +5,8 @@ Calibre-Web Automated, mandar uno al lector por correo (Kindle, Kobo, PocketBook
 from __future__ import annotations
 
 import json
+import time
+import hashlib
 import logging
 import os
 import shutil
@@ -136,6 +138,39 @@ class Lectores:
     def _es_suyo(self, ruta: str) -> bool:
         real = os.path.realpath(ruta)
         return os.path.isfile(real) and any(real.startswith(os.path.realpath(b) + os.sep) for b in self._bases())
+
+    # ---- portadas ----------------------------------------------------------------------------
+    def portada(self, ruta: str) -> tuple[bytes, str]:
+        """La portada de un libro tuyo: se busca una vez y se guarda en /config/portadas.
+        Si no tiene, se vuelve a mirar a la semana (por si internet ya la tiene)."""
+        if not self._es_suyo(ruta):
+            raise operaciones.ErrorOperacion("Ese libro no está en tus carpetas de libros.")
+        real = os.path.realpath(ruta)
+        st = os.stat(real)
+        carpeta = os.path.join(self.motor.config.carpeta, "portadas")
+        nombre = hashlib.sha1(f"{real}|{st.st_mtime_ns}".encode()).hexdigest()
+        guardada = os.path.join(carpeta, nombre)
+        try:
+            with open(guardada, "rb") as f:
+                datos = f.read()
+            if datos or time.time() - os.path.getmtime(guardada) < 7 * 86400:
+                return datos, libros.tipo_imagen(datos)
+        except OSError:
+            pass
+        ficha = self.fichas.get(ruta) or {}
+        fuentes = self.motor.fuentes_libros() if self.motor.config.get("libros_internet", True) else None
+        datos = libros.buscar_portada(real, ficha.get("autor", ""), ficha.get("titulo", ""), fuentes)
+        try:
+            os.makedirs(carpeta, exist_ok=True)
+            if len(os.listdir(carpeta)) > 5000:
+                for viejo in sorted(os.scandir(carpeta), key=lambda e: e.stat().st_mtime)[:1000]:
+                    os.remove(viejo.path)
+            with open(guardada + ".tmp", "wb") as f:
+                f.write(datos)
+            os.replace(guardada + ".tmp", guardada)
+        except OSError:
+            pass
+        return datos, libros.tipo_imagen(datos)
 
     def estado(self) -> dict:
         """Los libros que tienes y lo que falta de cada serie. Los metadatos se leen una vez por archivo."""

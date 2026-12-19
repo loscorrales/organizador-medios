@@ -467,3 +467,6 @@ h3.grupo { font-size: 12.5px; }
 .semanas i { display: block; width: 100%; max-width: 28px; background: var(--azul, #2f6fed); border-radius: 4px 4px 0 0; }
 .semanas small { font-size: 10.5px; color: var(--tenue, #8a94a7); }
 @media (max-width: 600px) { .lateral .nav { flex: 1 1 0; min-width: 0; padding: 8px 0; font-size: 10px; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; } .lateral .nav svg { flex: none; } }
+.con-portada { gap: 12px; justify-content: flex-start; }
+.con-portada > div { flex: 1; min-width: 0; }
+.portada-libro { flex: none; width: 40px; height: 60px; border-radius: 4px; object-fit: cover; background: var(--borde); box-shadow: 0 1px 2px rgba(0,0,0,.15); }

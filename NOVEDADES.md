@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.28.1
+
+- **Portadas de los libros** en Biblioteca → Libros y en «Buscar en todo»: la que trae el propio epub y, si no
+  tiene, la de Open Library o Google Books (si dejas que los libros se completen con internet). Se busca una
+  vez y se guarda; las de los libros nuevos se buscan al ordenarlos
+
 ## 2.28.0
 
 - **Buscar en todo**, en Inicio: películas, series, libros, torrents e historial a la vez
