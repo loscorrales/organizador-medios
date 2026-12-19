@@ -235,3 +235,91 @@ class Fuentes:
     def probar(self) -> str:
         self._openlibrary(Libro(titulo="El Quijote", autor="Cervantes"), "")
         return "Open Library responde" + (" y la clave de ISBNdb funciona." if self.isbndb and self._isbndb(Libro(titulo="Don Quijote"), "9788420412146") is not None else ".")
+
+
+# ---- portadas ---------------------------------------------------------------------------
+MAX_PORTADA = 4 * 1024 * 1024
+
+
+def tipo_imagen(datos: bytes) -> str:
+    if datos[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if datos[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
+        return "image/webp"
+    if datos[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return ""
+
+
+def portada_epub(ruta: str) -> bytes:
+    """La portada que trae dentro el epub: la marcada como «cover-image», la del meta «cover» o una imagen llamada cover."""
+    try:
+        with zipfile.ZipFile(ruta) as z:
+            contenedor = ET.fromstring(z.read("META-INF/container.xml")[:MAX_OPF])
+            opf = next((e.get("full-path") for e in contenedor.iter() if e.tag.endswith("rootfile") and e.get("full-path")), None)
+            if not opf or z.getinfo(opf).file_size > MAX_OPF:
+                return b""
+            raiz = ET.fromstring(z.read(posixpath.normpath(opf)))
+            items = [e for e in raiz.iter() if e.tag.endswith("item") and e.get("href")]
+            imagenes = [e for e in items if (e.get("media-type") or "").startswith("image/")]
+            id_meta = next((e.get("content") for e in raiz.iter() if e.tag.endswith("meta") and e.get("name") == "cover"), None)
+            elegida = None                # ojo: un elemento XML sin hijos cuenta como falso, así que nada de «or»
+            for cumple in (lambda e: "cover-image" in (e.get("properties") or "").split(), lambda e: bool(id_meta) and e.get("id") == id_meta,
+                           lambda e: "cover" in f"{e.get('id')} {e.get('href')}".lower()):
+                elegida = next((e for e in imagenes if cumple(e)), None)
+                if elegida is not None:
+                    break
+            if elegida is None:
+                return b""
+            dentro = posixpath.normpath(posixpath.join(posixpath.dirname(opf), urllib.parse.unquote(elegida.get("href"))))
+            if z.getinfo(dentro).file_size > MAX_PORTADA:
+                return b""
+            datos = z.read(dentro)
+    except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, ValueError, RuntimeError):
+        return b""
+    return datos if tipo_imagen(datos) else b""
+
+
+def _portada_web(fuentes: "Fuentes", autor: str, titulo: str, isbn: str) -> bytes:
+    """De Open Library (por ISBN o por título y autor) y, si no, de Google Books."""
+    from .red import ErrorFuente, pedir
+    direcciones = []
+    if isbn:
+        direcciones.append(f"https://covers.openlibrary.org/b/isbn/{isbn}-M.jpg?default=false")
+    try:
+        if titulo:
+            r = fuentes.web.pedir_json("https://openlibrary.org/search.json", {"title": titulo, "author": autor, "limit": 5, "fields": "title,author_name,cover_i"})
+            for d in (r or {}).get("docs") or []:
+                if isinstance(d, dict) and d.get("cover_i") and _parecido(str(d.get("title") or "").split(":")[0], titulo.split(":")[0]) \
+                        and _parte_de_autor(autor, (d.get("author_name") or [""])[0]):
+                    direcciones.append(f"https://covers.openlibrary.org/b/id/{int(d['cover_i'])}-M.jpg?default=false")
+                    break
+            q = f"isbn:{isbn}" if isbn else f'intitle:"{titulo}"' + (f' inauthor:"{autor}"' if autor else "")
+            r = fuentes.web.pedir_json("https://www.googleapis.com/books/v1/volumes", {"q": q, "maxResults": 3, "printType": "books"})
+            for x in (r or {}).get("items") or []:
+                v = x.get("volumeInfo") if isinstance(x, dict) else None
+                enlace = ((v or {}).get("imageLinks") or {}).get("thumbnail") if isinstance(v, dict) else None
+                if enlace and _parecido(str(v.get("title") or "").split(":")[0], titulo.split(":")[0]):
+                    direcciones.append(str(enlace).replace("http://", "https://", 1))
+                    break
+    except ErrorFuente:
+        pass
+    for url in direcciones:
+        if not url.startswith(("https://covers.openlibrary.org/", "https://books.google.com/", "https://books.googleusercontent.com/")):
+            continue
+        try:
+            datos = pedir("Las portadas de libros", url, pausa=0.3, espera=15)
+        except ErrorFuente:
+            continue
+        if tipo_imagen(datos) and len(datos) > 1000:
+            return datos
+    return b""
+
+
+def buscar_portada(ruta: str, autor: str, titulo: str, fuentes: "Fuentes | None") -> bytes:
+    datos = portada_epub(ruta) if ruta.lower().endswith(".epub") or es_epub(ruta) else b""
+    if not datos and fuentes is not None:
+        datos = _portada_web(fuentes, autor, titulo, isbn_de(ruta) if datos == b"" and es_epub(ruta) else "")
+    return datos

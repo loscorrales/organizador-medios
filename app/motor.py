@@ -641,6 +641,15 @@ class Motor:
         item["destino"] = nombres.ruta(tarea["destino_libros"], partes, ext)
         return self._decidir(tarea, item, b.confianza, "" if b.autor else "No se sabe quién lo escribió. Compruébalo.")
 
+    def _libros_nuevos(self, rutas: list[str]):
+        """Avisa a los lectores y deja buscada la portada de cada libro nuevo, para que la web la tenga al momento."""
+        self.lectores.avisar(rutas)
+        for ruta in rutas:
+            try:
+                self.lectores.portada(ruta)
+            except Exception:  # noqa: BLE001 — una portada que no sale no es un error
+                pass
+
     def fuentes_libros(self) -> libros.Fuentes:
         clave = self.config.get("isbndb_clave", "")
         guardado = self._servicios.get("libros")
@@ -918,7 +927,7 @@ class Motor:
                                        (lambda r, n: bool(torrents.de(r, n))) if torrents else (lambda r, n: False))
         libros_nuevos = [n["destino"] for n in novedades if n.get("tipo") == "libro" and n.get("destino")]
         if libros_nuevos:
-            threading.Thread(target=self.lectores.avisar, args=(libros_nuevos,), daemon=True, name="lectores").start()
+            threading.Thread(target=self._libros_nuevos, args=(libros_nuevos,), daemon=True, name="lectores").start()
         try:
             self.novedades.de_tarea(tarea, resumen, novedades)
         except Exception:  # noqa: BLE001 - un aviso nunca debe estropear el resultado

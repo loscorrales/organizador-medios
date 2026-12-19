@@ -388,7 +388,7 @@ async function buscarTodo(texto) {
   try { d = await api("GET", `/api/buscar-todo?q=${encodeURIComponent(texto)}`); } catch (e) { $("#todo-r", m).innerHTML = sinNada(esc(e.message)); return; }
   const grupo = (titulo, l, fila) => (l.length ? `<section><h3 class="grupo">${titulo} · ${l.length}</h3><div class="tarjeta">${l.map(fila).join("")}</div></section>` : "");
   const html = grupo("En tu biblioteca", d.biblioteca, (t) => `<div class="torrent fino"><div><b>${esc(t.titulo)}${t.anio ? ` (${t.anio})` : ""}</b><small>${(t.copias || []).map((c) => `${esc(c.calidad || "")} ${corta(c.ruta)}`).join(" · ")}</small></div></div>`)
-    + grupo("Libros", d.libros, (x) => `<div class="torrent fino"><div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""}</small></div></div>`)
+    + grupo("Libros", d.libros, (x) => `<div class="torrent fino con-portada">${portadaLibro(x.ruta)}<div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""}</small></div></div>`)
     + grupo("Torrents", d.torrents, (t) => `<div class="torrent fino"><div><b>${esc(t.titulo)}</b><small>${esc(t.estado)} · ${tamano(t.tamano)} · ratio ${t.ratio.toLocaleString("es-ES")}</small></div></div>`)
     + grupo("Historial", d.historial, (o) => `<div class="torrent fino"><div><b>${esc(o.titulo)}</b><small>${new Date(o.fecha * 1000).toLocaleDateString("es-ES")} · ${corta(o.destino || "")}</small></div></div>`);
   $("#todo-r", m).innerHTML = html || sinNada("No hay nada con ese nombre.");
@@ -1041,6 +1041,13 @@ async function archivosDeseos(caja) {
   };
   try { pintar(await api("GET", "/api/deseos")); } catch (e) { caja.innerHTML = sinNada(esc(e.message)); }
 }
+
+// Las portadas de los libros: la que trae el epub o, si no, la de Open Library o Google Books. Sin portada, un hueco.
+const portadaLibro = (ruta) => ruta ? `<img class="portada-libro" loading="lazy" alt="" src="/api/libros/portada?ruta=${encodeURIComponent(ruta)}">` : '<span class="portada-libro"></span>';
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img instanceof HTMLImageElement && img.classList.contains("portada-libro")) img.replaceWith(Object.assign(document.createElement("span"), { className: "portada-libro" }));
+}, true);
 
 async function portadaArchivos(v, biblioteca = false) {
   const todo = avanzada();
@@ -1777,7 +1784,7 @@ async function archivosLibros(caja) {
   try { d = await api("GET", "/api/libros"); } catch (e) { caja.innerHTML = sinNada(esc(e.message)); return; }
   if (!caja.isConnected) return;
   caja.innerHTML = `${d.faltan.length ? `<section><h3 class="grupo">Te falta de estas series · ${d.faltan.length}</h3><div class="tarjeta">${d.faltan.map((s) => `<div class="torrent fino"><div><b>${esc(s.serie)}</b><small>${esc(s.autor)} · tienes ${s.tengo.join(", ")}</small><small class="ojo">Falta${s.faltan.length === 1 ? "" : "n"}: ${s.faltan.join(", ")}</small></div></div>`).join("")}</div></section>` : ""}
-    <section><h3 class="grupo">Lo último · ${d.total} libros</h3>${d.correo ? "" : '<p class="suave">Para mandarlos al lector, pon tu correo en Ajustes → Fuentes → Libros.</p>'}<div class="tarjeta">${d.libros.slice(0, 60).map((x, i) => `<div class="torrent fino"><div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""} · ${tamano(x.tamano)}</small></div>${d.correo ? `<button class="boton pequeno" data-enviar="${i}">Al lector</button>` : ""}</div>`).join("") || sinNada("Aún no hay libros.")}</div></section>`;
+    <section><h3 class="grupo">Lo último · ${d.total} libros</h3>${d.correo ? "" : '<p class="suave">Para mandarlos al lector, pon tu correo en Ajustes → Fuentes → Libros.</p>'}<div class="tarjeta">${d.libros.slice(0, 60).map((x, i) => `<div class="torrent fino con-portada">${portadaLibro(x.ruta)}<div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""} · ${tamano(x.tamano)}</small></div>${d.correo ? `<button class="boton pequeno" data-enviar="${i}">Al lector</button>` : ""}</div>`).join("") || sinNada("Aún no hay libros.")}</div></section>`;
   $$("[data-enviar]", caja).forEach((b) => (b.onclick = async () => {
     b.disabled = true; b.textContent = "Enviando…";
     try { aviso((await api("POST", "/api/libros/enviar", { ruta: d.libros[+b.dataset.enviar].ruta })).texto); b.textContent = "Enviado"; } catch (e) { b.disabled = false; b.textContent = "Al lector"; aviso(e.message, true); }

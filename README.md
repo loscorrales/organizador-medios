@@ -644,7 +644,8 @@ En **Ajustes → Fuentes → Libros**. Al ordenar libros se pide a **Kavita** (c
 **Komga** (con una *API Key*) que revisen su biblioteca. Con **Calibre-Web Automated** se deja una
 copia de cada libro en su carpeta de importación. En **Biblioteca → Libros** puedes mandar uno al
 lector por correo (Kindle, Kobo, PocketBook…) con tu servidor de correo; en Amazon, añade el
-remitente a la lista de autorizados. También dice qué números te faltan de cada serie.
+remitente a la lista de autorizados. También dice qué números te faltan de cada serie y enseña la portada de cada libro: la que trae
+el epub o, si no tiene, la de Open Library o Google Books.
 
 ### Buscar en todo
 
