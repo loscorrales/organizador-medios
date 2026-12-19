@@ -640,7 +640,7 @@ en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 
 ### Kavita, Komga y Calibre-Web
 
-En **Ajustes → Fuentes → Libros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a
+En **Ajustes → Conexiones → Lector de libros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a
 **Komga** (con una *API Key*) que revisen su biblioteca. Con **Calibre-Web Automated** se deja una
 copia de cada libro en su carpeta de importación. En **Biblioteca → Libros** puedes mandar uno al
 lector por correo (Kindle, Kobo, PocketBook…) con tu servidor de correo; en Amazon, añade el
