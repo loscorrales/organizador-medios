@@ -1090,21 +1090,10 @@ class App:
             raise ErrorHTTP(409, str(e)) from e
 
     def discos_estado(self, ctx, cuerpo, q):
-        """Espacio de cada disco y, en un Synology, su temperatura y su estado. Lo del NAS se guarda cinco minutos."""
+        """Espacio de cada disco y cuándo se llena."""
         m = self.motor
         discos = [{k: v for k, v in d.items() if k != "rutas"} for d in m.espacio.discos()]
-        ds, nas = m.gestor(), None
-        if isinstance(ds, DownloadStation) and ds.configurado:
-            guardado = getattr(self, "_nas", (0, None))
-            if time.time() - guardado[0] < 300 and q.get("fresco") != "1":
-                nas = guardado[1]
-            else:
-                try:
-                    nas = ds.salud_nas()
-                except ErrorFuente as e:
-                    nas = {"error": str(e)}
-                self._nas = (time.time(), nas)
-        return {"discos": discos, "nas": nas, "problemas": m.salud.problemas}
+        return {"discos": discos, "problemas": m.salud.problemas}
 
     def salud(self, ctx, cuerpo, q):
         import resource

@@ -70,7 +70,6 @@ AJUSTES_INICIALES = {
     "usar_torrents": True,       # vigilar y arreglar lo de Download Station; protegerlo se hace siempre
     "usar_archivos": True,       # el menú Archivos
     "usar_registro": False,      # el Registro en el menú, además de en Ajustes
-    "usar_menu_discos": False,   # el menú Discos: espacio, temperatura y estado
     "archivos_avanzado": False,  # repetidas, versiones, nombres, series…
     "usar_discos": True,         # espacio libre, pausar lo que no cabe, repartir
     "usar_trackers": False,
@@ -120,7 +119,7 @@ AJUSTES_INICIALES = {
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
             "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
-MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers", "registro": "usar_registro", "menu_discos": "usar_menu_discos"}
+MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers", "registro": "usar_registro"}
 EXTRAS = ("4k", "iso", "libros", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música", "destino_iso": "de discos ISO",

@@ -231,7 +231,7 @@ function pintarAcceso(configurada) {
 /* ---------- marco ---------- */
 // Los interruptores generales. Hasta saber cuáles hay, se enseña todo menos lo opcional.
 const usa = (que) => ((estado.resumen || {}).modulos || { ordenar: true, torrents: true, ficheros: true, discos: true })[que] || false;
-const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: !usa("ficheros"), biblioteca: !usa("archivos"), registro: !usa("registro"), discos: !usa("menu_discos") }[b.dataset.vista] || false));
+const pintarMenu = () => $$(".nav[data-vista]").forEach((b) => (b.hidden = { torrents: !usa("torrents"), archivos: !usa("ficheros"), biblioteca: !usa("archivos"), registro: !usa("registro"), discos: !usa("discos") }[b.dataset.vista] || false));
 
 function pintarMarco() {
   const navs = [["inicio", "Inicio"], ["torrents", "Torrents"], ["archivos", "Archivos"], ["biblioteca", "Biblioteca"], ["historial", "Historial"], ["discos", "Discos"], ["registro", "Registro"], ["ajustes", "Ajustes"]];
@@ -1934,10 +1934,9 @@ const MODULOS = [["ordenar", "usar_ordenar", "reloj", "Ordenar descargas", "Reno
   ["torrents", "usar_torrents", "torrents", "Torrents", "Vigila Download Station y arregla los que dejan de compartir"],
   ["ficheros", "usar_archivos", "archivos", "Archivos", "El menú para vincular, limpiar Descargas y la papelera"],
   ["archivos", "archivos_avanzado", "biblioteca", "Biblioteca", "El menú de series, sagas e idioma, y en Archivos: repetidas, versiones y nombres"],
-  ["discos", "usar_discos", "disco", "Discos", "Avisa si falta sitio, pausa lo que no cabe y reparte"],
+  ["discos", "usar_discos", "disco", "Discos", "Su menú: el espacio de cada disco y cuándo se llena. Avisa si falta sitio, pausa lo que no cabe y reparte"],
   ["trackers", "usar_trackers", "fuentes", "Trackers", "Busca, descarga y vuelve a compartir. Solo UNIT3D"],
-  ["menu_discos", "usar_menu_discos", "disco", "Discos en el menú", "Espacio, cuándo se llenan y, en un Synology, temperatura y estado de cada disco"],
-  ["registro", "usar_registro", "registro", "Registro en el menú", "Qué ha hecho la app y los errores, a un toque. Siempre está también en Ajustes"]];
+  ["registro", "usar_registro", "registro", "Registro", "Su menú: qué ha hecho la app y los errores"]];
 const NORMAS = "Cada tracker pone las suyas, y saltárselas puede costarte la cuenta. Comprueba:\n\n· Si permite usar su API y programas como este.\n· Cuánto tiempo hay que compartir cada torrent.\n· Si puedes volver a compartir archivos que ya tenías.\n· Si te obliga a usar siempre la misma IP. Las consultas salen desde tu NAS.";
 
 async function vistaAjustes() {
@@ -2318,14 +2317,9 @@ async function vistaDiscos(fresco = false) {
   let d;
   try { d = await api("GET", `/api/discos${fresco ? "?fresco=1" : ""}`); } catch (e) { v.innerHTML = sinNada(esc(e.message)); return; }
   if (estado.vista !== "discos") return;
-  const n = d.nas, grados = (t) => (t == null ? "" : `<span class="chip ${t >= 55 ? "rojo" : t >= 45 ? "ambar" : "verde"}">${t} °C</span>`);
-  const estadoChip = (x) => `<span class="chip ${x.bien ? "verde" : "rojo"}">${x.bien ? "Bien" : esc(x.estado || x.smart || "Revisar")}</span>`;
-  v.innerHTML = `<div class="cabecera"><div><h1>Discos</h1>${n && n.modelo ? `<p class="suave">${esc(n.modelo)}${n.temp_sistema != null ? ` · ${n.temp_sistema} °C` : ""}</p>` : ""}</div><button class="boton" id="refrescar-d">${icono("reloj")}Actualizar</button></div>
+  v.innerHTML = `<div class="cabecera"><h1>Discos</h1><button class="boton" id="refrescar-d">${icono("reloj")}Actualizar</button></div>
     ${d.problemas.map((p) => `<div class="aviso ambar">${icono("info")}<p>${esc(p.texto)}</p></div>`).join("")}
     <div class="pila">${barrasDisco(d.discos)}
-    ${n && !n.error ? `${n.volumenes.length ? `<section><h3 class="grupo">Volúmenes</h3><div class="tarjeta">${n.volumenes.map((x) => `<div class="torrent fino"><div><b>${esc(x.nombre)}</b><small>${esc(x.raid)}</small></div>${estadoChip(x)}</div>`).join("")}</div></section>` : ""}
-      <section><h3 class="grupo">Discos físicos</h3><div class="tarjeta">${n.discos.map((x) => `<div class="torrent fino"><div><b>${esc(x.nombre)}</b><small>${esc(x.modelo)}${x.tamano ? ` · ${tamano(x.tamano)}` : ""}${x.horas ? ` · ${Math.round(x.horas / 24).toLocaleString("es-ES")} días encendido` : ""}${x.smart && x.smart.toLowerCase() !== "normal" ? ` · SMART: ${esc(x.smart)}` : ""}</small></div><span class="fila">${grados(x.temp)}${estadoChip(x)}</span></div>`).join("") || '<p class="suave relleno">DSM no ha dado la lista de discos.</p>'}</div></section>`
-    : n ? `<p class="suave">${esc(n.error)}</p>` : '<p class="suave">La temperatura y el estado de cada disco solo se pueden ver en un Synology con Download Station conectado.</p>'}
     <section><h3 class="grupo">Hacer sitio</h3><div class="teselas">${["limpiar", "papelera", ...(usa("discos") ? ["repartir"] : [])].map((id) => `<button class="tesela" data-sec="${id}"><b>${SECCIONES[id][0]}</b></button>`).join("")}</div></section></div>`;
   $("#refrescar-d", v).onclick = () => vistaDiscos(true);
   $$("[data-sec]", v).forEach((b) => (b.onclick = () => abrirSeccion(b.dataset.sec)));
