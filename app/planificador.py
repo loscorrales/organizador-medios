@@ -170,6 +170,11 @@ class Planificador(threading.Thread):
                 self._seguro(lambda: self.motor.reglas.revisar(ahora))
             if usar["trackers"]:
                 self._seguro(lambda: self.motor.cruzado.revisar(ahora))
+            if usar["torrents"]:
+                try:
+                    self.motor.estadisticas.revisar(ahora)
+                except OSError as e:
+                    log.info("Estadísticas: %s", e)
         self.motor.resumen.revisar(ahora)
         self.motor.version.revisar(ahora)
         self._cuidar(ahora)

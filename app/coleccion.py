@@ -135,9 +135,10 @@ class Coleccion:
         """Películas sin audio en tu idioma, separadas en las que tienen subtítulos y las que no."""
         idioma, p = str(self.motor.config.get("idioma") or "es").split("-")[0].upper(), self.motor.peliculas
         con, sin, pendientes = [], [], 0
+        luego, ahora = self.motor.config.get("idioma_luego") or {}, time.time()
         for ruta, a in p.archivos.items():
             audio = a["media"].get("idiomas_audio") or []
-            if not audio or idioma in audio or f"i:{a['tamano']}" in p.ignorar or not os.path.isfile(ruta):
+            if not audio or idioma in audio or f"i:{a['tamano']}" in p.ignorar or luego.get(f"i:{a['tamano']}", 0) > ahora or not os.path.isfile(ruta):
                 continue
             textos = a["media"].get("idiomas_subtitulos")
             if textos is None:

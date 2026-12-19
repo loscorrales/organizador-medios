@@ -1,5 +1,17 @@
 # Novedades
 
+## 2.28.0
+
+- **Buscar en todo**, en Inicio: películas, series, libros, torrents e historial a la vez
+- **Atajos en Inicio**: ordenar ahora, limpiar Descargas y arréglalo todo
+- **Libros** en Biblioteca: lo último, lo que te falta de cada serie y **mandarlo al lector** por correo (Kindle, Kobo…)
+- Al ordenar libros, **Kavita** y **Komga** los ven al momento, y **Calibre-Web Automated** los importa
+- **Ratio por tracker** y lo subido cada semana, en Torrents (Avanzado)
+- **Ya pueden irse**: los torrents que han cumplido su tiempo, solo en la web
+- **Hacer sitio**: en Dejar de compartir dices cuántos GB y se eligen los más grandes; solo cuando lo pides
+- **Sin castellano**: eliminar, ignorar un mes o admitir
+- Aspecto: oscuro de 21:00 a 8:00, si quieres
+
 ## 2.27.1
 
 - Un solo interruptor **Discos**: enciende sus avisos y su menú. **Registro**, igual
