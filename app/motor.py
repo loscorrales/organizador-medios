@@ -38,6 +38,8 @@ from .puente import Puente
 from .salud import Salud
 from .cruzado import Cruzado
 from .reglas import Reglas
+from .lectores import Lectores
+from .estadisticas import Estadisticas
 from .limpieza import Limpieza
 from .red import ErrorFuente
 from .peliculas import Peliculas
@@ -133,6 +135,8 @@ class Motor:
         self.salud = Salud(self)
         self.cruzado = Cruzado(self)
         self.reglas = Reglas(self)
+        self.lectores = Lectores(self)
+        self.estadisticas = Estadisticas(self)
         self._discos: tuple[float, list, list, dict] = (-1e9, [], [], {})
 
     # ---- fuentes ---------------------------------------------------------
@@ -912,6 +916,9 @@ class Motor:
         for carpeta in carpetas_a_limpiar:
             operaciones.limpiar_restos(carpeta, tarea["origen"],
                                        (lambda r, n: bool(torrents.de(r, n))) if torrents else (lambda r, n: False))
+        libros_nuevos = [n["destino"] for n in novedades if n.get("tipo") == "libro" and n.get("destino")]
+        if libros_nuevos:
+            threading.Thread(target=self.lectores.avisar, args=(libros_nuevos,), daemon=True, name="lectores").start()
         try:
             self.novedades.de_tarea(tarea, resumen, novedades)
         except Exception:  # noqa: BLE001 - un aviso nunca debe estropear el resultado

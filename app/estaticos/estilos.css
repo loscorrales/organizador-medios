@@ -460,3 +460,10 @@ h3.grupo { font-size: 12.5px; }
 .item .lado { flex-wrap: wrap; justify-content: flex-end; }
 .pie .version { display: block; color: var(--tenue, #8a94a7); font-size: 12px; padding: 0 12px 6px; }
 .version-ajustes { text-align: center; font-size: 13px; margin-top: 6px; }
+.buscador-todo input { width: 100%; }
+.atajos { flex-wrap: wrap; gap: 8px; }
+.semanas { display: flex; align-items: flex-end; gap: 6px; height: 104px; padding: 8px 2px 0; }
+.semanas div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 0; }
+.semanas i { display: block; width: 100%; max-width: 28px; background: var(--azul, #2f6fed); border-radius: 4px 4px 0 0; }
+.semanas small { font-size: 10.5px; color: var(--tenue, #8a94a7); }
+@media (max-width: 600px) { .lateral .nav { flex: 1 1 0; min-width: 0; padding: 8px 0; font-size: 10px; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; } .lateral .nav svg { flex: none; } }

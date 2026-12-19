@@ -129,6 +129,10 @@ class Historial:
         self._ejecutar("DELETE FROM ejecuciones WHERE inicio < ? AND id NOT IN"
                        " (SELECT MAX(id) FROM ejecuciones GROUP BY tarea_id, disparo)", (time.time() - dias * 86400,))
 
+    def buscar(self, texto: str, cuantos: int = 15) -> list[dict]:
+        patron = "%" + texto.replace("%", "").replace("_", "") + "%"
+        return self._filas("SELECT * FROM operaciones WHERE (titulo LIKE ? OR destino LIKE ?) ORDER BY id DESC LIMIT ?", (patron, patron, cuantos))
+
     def con_enlace(self) -> list[dict]:
         """Lo que se movió dejando un acceso directo en Descargas."""
         return self._filas("SELECT * FROM operaciones WHERE estado IN ('hecho','reparado') AND modo='mover_y_enlazar'")

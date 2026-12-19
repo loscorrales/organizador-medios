@@ -111,6 +111,10 @@ AJUSTES_INICIALES = {
     "formato_libro": PREDETERMINADOS["libro"],
     "libros_internet": True,     # Open Library y Google Books completan lo que no dice el epub
     "isbndb_clave": "",
+    "kavita_url": "", "kavita_clave": "", "komga_url": "", "komga_clave": "",
+    "cwa_carpeta": "",
+    "idioma_luego": {},          # «ahora no» en Sin castellano: clave → hasta cuándo           # carpeta de importación de Calibre-Web Automated
+    "smtp_servidor": "", "smtp_puerto": 587, "smtp_usuario": "", "smtp_contrasena": "", "smtp_remitente": "", "lector_correo": "",
     "carpeta_temporada": "Temporada",
     "confianza_minima": 75,
     "tareas": [],
@@ -118,7 +122,7 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
+            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "kavita_clave", "komga_clave", "smtp_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
 MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers", "registro": "usar_registro"}
 EXTRAS = ("4k", "iso", "libros", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
@@ -270,7 +274,7 @@ class Configuracion:
     def publicos(self) -> dict:
         """Ajustes sin secretos completos, para mostrarlos en la web."""
         with self._lock:
-            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente", "bot_huella", "enlaces_olvidados", "descargas_ignoradas")}
+            d = {k: copy.deepcopy(v) for k, v in self._datos.items() if k not in ("tareas", "contrasena", "plex_cliente", "bot_huella", "enlaces_olvidados", "descargas_ignoradas", "idioma_luego")}
         for secreto in SECRETOS:
             d[secreto + "_puesta"] = bool(d.get(secreto))
             d[secreto] = ""

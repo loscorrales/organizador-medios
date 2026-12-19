@@ -25,6 +25,7 @@ from .historial import Historial
 from .instantanea import Instantanea
 from .motor import ErrorTarea, Motor, dentro, dentro_de_raices, raices_permitidas
 from .musica import AcoustID
+from .comparar import normalizar
 from .plex import Plex, limpiar_token, limpiar_url, nuevo_cliente
 from .red import ErrorFuente
 from .resembrar import TorrentNoValido
@@ -308,6 +309,11 @@ class App:
         ("POST", r"/api/reglas/(\w+)/(mirar|aplicar)", "regla_orden", True),
         ("GET", r"/api/salud", "salud", True),
         ("GET", r"/api/discos", "discos_estado", True),
+        ("GET", r"/api/libros", "libros_estado", True),
+        ("POST", r"/api/libros/enviar", "enviar_libro", True),
+        ("GET", r"/api/buscar-todo", "buscar_todo", True),
+        ("GET", r"/api/estadisticas", "estadisticas", True),
+        ("POST", r"/api/peliculas/luego", "idioma_luego", True),
         ("GET", r"/api/historial", "historial_", True),
         ("POST", r"/api/historial/(\d+)/deshacer", "deshacer", True),
         ("POST", r"/api/historial/(\d+)/subtitulos", "subtitulos", True),
@@ -404,6 +410,17 @@ class App:
                     nombres = {"pelicula": "películas", "musica": "música", "serie": "series"}
                     raise ErrorHTTP(400, f"Formato de {nombres.get(tipo, tipo)}: {e}") from e
                 cambios[clave] = str(valor).strip()
+            elif clave in ("kavita_url", "komga_url"):
+                cambios[clave] = limpiar_url(str(valor or ""))
+            elif clave in ("smtp_servidor", "smtp_usuario", "smtp_remitente", "lector_correo", "cwa_carpeta"):
+                texto = str(valor or "").strip()[:300]
+                if clave == "cwa_carpeta" and texto and not dentro_de_raices(texto):
+                    raise ErrorHTTP(400, "Esa carpeta está fuera de los discos del contenedor.")
+                if clave in ("smtp_remitente", "lector_correo") and texto and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", texto):
+                    raise ErrorHTTP(400, "Ese correo no parece válido.")
+                cambios[clave] = texto
+            elif clave == "smtp_puerto":
+                cambios[clave] = self._entero(valor, 1, 65535)
             elif clave == "subtitulos_idiomas":
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
             elif clave in ("ds_dias_minimos", "espacio_minimo", "papelera_dias"):
@@ -529,6 +546,8 @@ class App:
                                                  valor("opensubtitles_contrasena")).probar()}
             if servicio == "tvmaze":
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
+            if servicio in ("kavita", "komga"):
+                return {"mensaje": self.motor.lectores.probar(servicio)}
             if servicio == "libros":
                 return {"mensaje": libros.Fuentes(valor("isbndb_clave")).probar()}
             if servicio == "musicbrainz":
@@ -1088,6 +1107,48 @@ class App:
             return {"quitadas": n}
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(409, str(e)) from e
+
+    def libros_estado(self, ctx, cuerpo, q):
+        return self.motor.lectores.estado()
+
+    def enviar_libro(self, ctx, cuerpo, q):
+        try:
+            return {"texto": self.motor.lectores.enviar(str(cuerpo.get("ruta") or ""))}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
+
+    def buscar_todo(self, ctx, cuerpo, q):
+        """Un nombre, en todas partes: biblioteca, torrents, libros e historial."""
+        texto = (q.get("q") or "").strip()
+        if len(texto) < 2:
+            return {"biblioteca": [], "torrents": [], "historial": [], "libros": []}
+        m, buscado = self.motor, normalizar(texto)
+        casa = m.casa.buscar(texto)
+        torrents = []
+        if m.config.modulos()["torrents"] and m.gestor().configurado:
+            try:
+                torrents = [{"titulo": t.titulo, "estado": t.estado, "tamano": t.tamano, "ratio": round(t.subido / t.tamano, 2) if t.tamano else 0}
+                            for t in m.gestor().torrents() if buscado in normalizar(t.titulo)][:15]
+            except ErrorFuente:
+                torrents = []
+        historial = [{"titulo": o["titulo"], "destino": o["destino"], "fecha": o["fecha"], "estado": o["estado"]}
+                     for o in m.historial.buscar(texto, 15)]
+        libros_ = [x for x in m.lectores.estado()["libros"] if buscado in normalizar(f"{x['autor']} {x['titulo']}")][:15] \
+            if any(t.get("destino_libros") for t in m.config.tareas()) else []
+        return {"biblioteca": casa.get("titulos", [])[:10], "torrents": torrents, "historial": historial, "libros": libros_}
+
+    def estadisticas(self, ctx, cuerpo, q):
+        return self.motor.estadisticas.resumen()
+
+    def idioma_luego(self, ctx, cuerpo, q):
+        clave = str(cuerpo.get("clave") or "")
+        if not clave.startswith("i:"):
+            raise ErrorHTTP(400, "Petición no válida.")
+        luego = {k: v for k, v in (self.config.get("idioma_luego") or {}).items() if v > time.time()}
+        luego[clave] = time.time() + 30 * 86400
+        self.config.actualizar({"idioma_luego": luego})
+        self.olvidar_vistas()
+        return {"ok": True}
 
     def discos_estado(self, ctx, cuerpo, q):
         """Espacio de cada disco y cuándo se llena."""

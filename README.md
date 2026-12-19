@@ -638,6 +638,18 @@ la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
 Con el interruptor **Discos** de Ajustes encendido aparece su menú: el espacio de cada disco,
 en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 
+### Kavita, Komga y Calibre-Web
+
+En **Ajustes → Fuentes → Libros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a
+**Komga** (con una *API Key*) que revisen su biblioteca. Con **Calibre-Web Automated** se deja una
+copia de cada libro en su carpeta de importación. En **Biblioteca → Libros** puedes mandar uno al
+lector por correo (Kindle, Kobo, PocketBook…) con tu servidor de correo; en Amazon, añade el
+remitente a la lista de autorizados. También dice qué números te faltan de cada serie.
+
+### Buscar en todo
+
+En Inicio. Un nombre en tu biblioteca, tus libros, tus torrents y el historial a la vez.
+
 ### Reglas de limpieza
 
 En **Biblioteca → Reglas de limpieza**. Cada regla junta condiciones: nadie la ha visto en
