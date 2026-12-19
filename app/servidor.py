@@ -554,8 +554,11 @@ class App:
                                                  valor("opensubtitles_contrasena")).probar()}
             if servicio == "tvmaze":
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
-            if servicio in ("kavita", "komga"):
-                return {"mensaje": self.motor.lectores.probar(servicio)}
+            if servicio in ("kavita", "komga", "correo"):
+                try:
+                    return {"mensaje": self.motor.lectores.probar(servicio, valor)}
+                except operaciones.ErrorOperacion as e:
+                    raise ErrorHTTP(400, str(e)) from e
             if servicio == "libros":
                 return {"mensaje": libros.Fuentes(valor("isbndb_clave")).probar()}
             if servicio == "musicbrainz":

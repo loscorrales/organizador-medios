@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.28.2
+
+- **Lector de libros** tiene su sitio en Ajustes → Conexiones, también en la vista sencilla: correo del lector,
+  Kavita, Komga y Calibre-Web. Desde Biblioteca → Libros se abre con «Configurar»
+- **Probar el correo**: entra en tu servidor de correo sin mandar nada. Probar Kavita y Komga ya no exige guardar antes
+
 ## 2.28.1
 
 - **Portadas de los libros** en Biblioteca → Libros y en «Buscar en todo»: la que trae el propio epub y, si no

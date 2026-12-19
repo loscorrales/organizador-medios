@@ -52,13 +52,13 @@ class Lectores:
             self.fichas = {}
 
     # ---- avisar a los servidores de libros --------------------------------------------------
-    def _kavita(self) -> Servidor:
-        c = self.motor.config
-        return Servidor(c.get("kavita_url"), c.get("kavita_clave"), "x-api-key")
+    def _kavita(self, valor=None) -> Servidor:
+        v = valor or self.motor.config.get
+        return Servidor(v("kavita_url"), v("kavita_clave"), "x-api-key")
 
-    def _komga(self) -> Servidor:
-        c = self.motor.config
-        return Servidor(c.get("komga_url"), c.get("komga_clave"), "X-API-Key")
+    def _komga(self, valor=None) -> Servidor:
+        v = valor or self.motor.config.get
+        return Servidor(v("komga_url"), v("komga_clave"), "X-API-Key")
 
     def avisar(self, nuevos: list[str]) -> list[str]:
         """Tras ordenar libros. Devuelve los fallos, que también quedan en el registro."""
@@ -88,8 +88,11 @@ class Lectores:
             log.warning("%s", f)
         return fallos
 
-    def probar(self, cual: str) -> str:
-        s = self._kavita() if cual == "kavita" else self._komga()
+    def probar(self, cual: str, valor=None) -> str:
+        """Con lo que hay escrito en el formulario, aunque aún no esté guardado."""
+        if cual == "correo":
+            return self.probar_correo(valor)
+        s = self._kavita(valor) if cual == "kavita" else self._komga(valor)
         if not s.configurado:
             raise ErrorFuente("Pon la dirección y la clave.")
         s.servicio = cual.capitalize()
@@ -100,10 +103,39 @@ class Lectores:
         return f"{cual.capitalize()} responde y la clave funciona."
 
     # ---- mandar al lector ---------------------------------------------------------------------
+    @staticmethod
+    def _conectar(v):
+        try:
+            puerto = int(v("smtp_puerto") or 587)
+        except ValueError:
+            raise operaciones.ErrorOperacion("El puerto tiene que ser un número.") from None
+        contexto = ssl.create_default_context()
+        servidor = smtplib.SMTP_SSL(v("smtp_servidor"), puerto, timeout=60, context=contexto) if puerto == 465 \
+            else smtplib.SMTP(v("smtp_servidor"), puerto, timeout=60)
+        if puerto != 465:
+            servidor.starttls(context=contexto)
+        if v("smtp_usuario"):
+            servidor.login(v("smtp_usuario"), v("smtp_contrasena") or "")
+        return servidor
+
+    def probar_correo(self, valor=None) -> str:
+        """Entra en tu servidor de correo sin mandar nada."""
+        v = valor or self.motor.config.get
+        if not v("smtp_servidor"):
+            raise operaciones.ErrorOperacion("Pon el servidor de correo.")
+        try:
+            with self._conectar(v):
+                pass
+        except smtplib.SMTPAuthenticationError:
+            raise operaciones.ErrorOperacion("El servidor no acepta el usuario o la contraseña. En Gmail tiene que ser una contraseña de aplicación.") from None
+        except (smtplib.SMTPException, OSError) as e:
+            raise operaciones.ErrorOperacion(f"No se pudo entrar en el servidor de correo ({e.__class__.__name__}).") from e
+        return "El servidor de correo acepta tu usuario. No se ha mandado nada."
+
     def enviar(self, ruta: str) -> str:
         c = self.motor.config
         if not (c.get("smtp_servidor") and c.get("lector_correo") and c.get("smtp_remitente")):
-            raise operaciones.ErrorOperacion("Configura el correo en Ajustes → Fuentes → Libros.")
+            raise operaciones.ErrorOperacion("Configura el correo en Ajustes → Lector de libros.")
         if not self._es_suyo(ruta):
             raise operaciones.ErrorOperacion("Ese libro no está en tu carpeta de libros.")
         ext = os.path.splitext(ruta)[1].lower()
@@ -115,16 +147,8 @@ class Lectores:
         principal, secundario = TIPOS.get(ext, "application/octet-stream").split("/")
         with open(ruta, "rb") as f:
             m.add_attachment(f.read(), maintype=principal, subtype=secundario, filename=os.path.basename(ruta))
-        puerto = int(c.get("smtp_puerto") or 587)
         try:
-            contexto = ssl.create_default_context()
-            servidor = smtplib.SMTP_SSL(c.get("smtp_servidor"), puerto, timeout=60, context=contexto) if puerto == 465 \
-                else smtplib.SMTP(c.get("smtp_servidor"), puerto, timeout=60)
-            with servidor as s:
-                if puerto != 465:
-                    s.starttls(context=contexto)
-                if c.get("smtp_usuario"):
-                    s.login(c.get("smtp_usuario"), c.get("smtp_contrasena") or "")
+            with self._conectar(c.get) as s:
                 s.send_message(m)
         except (smtplib.SMTPException, OSError) as e:
             raise operaciones.ErrorOperacion(f"El correo no ha salido: {getattr(e, 'smtp_error', b'').decode(errors='ignore') or e.__class__.__name__}") from e

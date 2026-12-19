@@ -37,6 +37,7 @@ const ICONOS = {
   reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   discos: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   disco: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  libro: '<path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13"/>',
   fuentes: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
   anime: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
   cuatrok: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 9v3h3M11 9v6M14 9v6M17.500 9L14 12l3.500 3"/>',
@@ -1784,7 +1785,8 @@ async function archivosLibros(caja) {
   try { d = await api("GET", "/api/libros"); } catch (e) { caja.innerHTML = sinNada(esc(e.message)); return; }
   if (!caja.isConnected) return;
   caja.innerHTML = `${d.faltan.length ? `<section><h3 class="grupo">Te falta de estas series · ${d.faltan.length}</h3><div class="tarjeta">${d.faltan.map((s) => `<div class="torrent fino"><div><b>${esc(s.serie)}</b><small>${esc(s.autor)} · tienes ${s.tengo.join(", ")}</small><small class="ojo">Falta${s.faltan.length === 1 ? "" : "n"}: ${s.faltan.join(", ")}</small></div></div>`).join("")}</div></section>` : ""}
-    <section><h3 class="grupo">Lo último · ${d.total} libros</h3>${d.correo ? "" : '<p class="suave">Para mandarlos al lector, pon tu correo en Ajustes → Fuentes → Libros.</p>'}<div class="tarjeta">${d.libros.slice(0, 60).map((x, i) => `<div class="torrent fino con-portada">${portadaLibro(x.ruta)}<div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""} · ${tamano(x.tamano)}</small></div>${d.correo ? `<button class="boton pequeno" data-enviar="${i}">Al lector</button>` : ""}</div>`).join("") || sinNada("Aún no hay libros.")}</div></section>`;
+    <section><h3 class="grupo">Lo último · ${d.total} libros</h3>${d.correo ? "" : '<div class="aviso">' + icono("info") + '<p style="flex:1">Para mandarlos al lector, pon su correo.</p><button class="boton pequeno" id="conectar-lector">Configurar</button></div>'}<div class="tarjeta">${d.libros.slice(0, 60).map((x, i) => `<div class="torrent fino con-portada">${portadaLibro(x.ruta)}<div><b>${esc(x.titulo)}</b><small>${esc(x.autor)}${x.serie ? ` · ${esc(x.serie)} ${esc(x.numero || "")}` : ""} · ${tamano(x.tamano)}</small></div>${d.correo ? `<button class="boton pequeno" data-enviar="${i}">Al lector</button>` : ""}</div>`).join("") || sinNada("Aún no hay libros.")}</div></section>`;
+  if ($("#conectar-lector", caja)) $("#conectar-lector", caja).onclick = async () => { try { abrirPanel("lector", await api("GET", "/api/ajustes")); } catch (e) { aviso(e.message, true); } };
   $$("[data-enviar]", caja).forEach((b) => (b.onclick = async () => {
     b.disabled = true; b.textContent = "Enviando…";
     try { aviso((await api("POST", "/api/libros/enviar", { ruta: d.libros[+b.dataset.enviar].ruta })).texto); b.textContent = "Enviado"; } catch (e) { b.disabled = false; b.textContent = "Al lector"; aviso(e.message, true); }
@@ -2022,6 +2024,7 @@ async function vistaAjustes() {
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
       + fila("bot", "descargas", "Bot de descargas", a.bot_nombre || "Pide por Telegram y te dice si ya lo tienes y cuándo está", con(a.bot_nombre))
+      + (a.extras.includes("libros") && !a.modo_lite ? fila("lector", "libro", "Lector de libros", a.lector_correo ? `Al correo ${a.lector_correo}` : "Mandarlos por correo al Kindle o al Kobo, y Kavita, Komga…", con(a.lector_correo && a.smtp_servidor || a.kavita_url || a.komga_url || a.cwa_carpeta, "Conectado", "Conectar")) : "")
       + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
     ${todo || !a.tmdb_clave_puesta ? `<details class="plegable" ${a.tmdb_clave_puesta ? "" : "open"}><summary>Dónde se buscan los títulos</summary>${formularioFuentes(a)}</details>` : ""}
     ${!todo ? grupo("Avisos", fila("avisos", "campana", "Avisos", resumenAvisos(a))) : grupo("Preferencias", fila("avisos", "campana", "Avisos", resumenAvisos(a))
@@ -2096,16 +2099,7 @@ function formularioFuentes(a) {
         ${extras().includes("libros") ? servicio("Libros · Open Library, Google Books e ISBNdb", a.isbndb_clave_puesta, `<p class="suave">Open Library y Google Books no necesitan clave: completan el autor, el año, la editorial y las tildes de lo que no dice el epub. ISBNdb es de pago y opcional: pon tu clave de ${enlace("https://isbndb.com/isbn-database", "isbndb.com")}. Goodreads, The StoryGraph, LibraryThing y WorldCat no dan acceso a particulares.</p>
           <label class="interruptor"><input type="checkbox" name="libros_internet" ${a.libros_internet ? "checked" : ""}><span>Buscar en internet lo que falte</span></label>
           ${secreto("isbndb_clave", "Clave de ISBNdb")}${probar("libros")}
-          <h3 class="grupo">Avisar a tu lector de libros</h3>
-          <div class="dos-col">${texto("kavita_url", "Kavita", "", "http://IP:5000")}${secreto("kavita_clave", "Clave de Kavita (Auth Key)")}</div>
-          <div class="dos-col">${texto("komga_url", "Komga", "", "http://IP:25600")}${secreto("komga_clave", "Clave de Komga (API Key)")}</div>
-          <div class="fila"><button type="button" class="boton" data-probar="kavita">Probar Kavita</button><button type="button" class="boton" data-probar="komga">Probar Komga</button></div>
-          ${texto("cwa_carpeta", "Carpeta de importación de Calibre-Web Automated", "Se deja ahí una copia de cada libro nuevo: CWA la importa a Calibre.", "/volume1/…/cwa-book-ingest")}
-          <h3 class="grupo">Mandar al lector por correo</h3>
-          <p class="suave">Kindle, Kobo, PocketBook… Pon el correo de tu lector y un correo desde el que enviar (en Amazon, añádelo como remitente autorizado).</p>
-          <div class="dos-col">${texto("lector_correo", "Correo del lector", "", "tu_nombre@kindle.com")}${texto("smtp_remitente", "Remitente", "", "tu@correo.com")}</div>
-          <div class="dos-col">${texto("smtp_servidor", "Servidor de correo", "", "smtp.gmail.com")}${texto("smtp_puerto", "Puerto", "587, o 465", "587")}</div>
-          <div class="dos-col">${texto("smtp_usuario", "Usuario")}${secreto("smtp_contrasena", "Contraseña (en Gmail, de aplicación)")}</div>`) : ""}</div>
+          <p class="suave">El correo del lector, Kavita, Komga y Calibre-Web están en Ajustes → Conexiones → Lector de libros.</p>`) : ""}</div>
       <div class="fila"><button class="boton primario" type="submit">Guardar fuentes</button></div></form>`;
 }
 
@@ -2190,6 +2184,18 @@ const PANELES = {
   extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
       <div class="dos-col">${P.texto(a, "opensubtitles_usuario", "Usuario (opcional)")}${P.secreto(a, "opensubtitles_contrasena", "Contraseña (opcional)")}</div>
       ${P.texto(a, "subtitulos_idiomas", "Idiomas", "es,en")}${P.casilla(a, "subtitulos_solo_exactos", "Solo los hechos para ese mismo archivo", "Así van sincronizados.")}` },
+  lector: { titulo: "Lector de libros", cuerpo: (a) => `<h3 class="grupo">Mandar por correo</h3>
+      <p class="suave">Kindle: autoriza el remitente en Amazon (Documentos personales). Kobo: necesita Kobo Stack y tu correo de Kobo como remitente.</p>
+      ${P.texto(a, "lector_correo", "Correo del lector", "tu_nombre@kindle.com")}
+      <div class="dos-col">${P.texto(a, "smtp_servidor", "Servidor de correo", "smtp.gmail.com")}${P.texto(a, "smtp_puerto", "Puerto", "587", "587, o 465")}</div>
+      <div class="dos-col">${P.texto(a, "smtp_usuario", "Usuario", "tu@gmail.com")}${P.secreto(a, "smtp_contrasena", "Contraseña", "En Gmail, una contraseña de aplicación: Cuenta de Google → Seguridad.")}</div>
+      ${P.texto(a, "smtp_remitente", "Remitente", "tu@gmail.com", "Normalmente, el mismo que el usuario.")}
+      ${P.probar("correo", "Probar el correo")}
+      ${P.mas("Kavita, Komga y Calibre-Web", `<p class="suave">Al ordenar libros se les avisa para que los vean al momento.</p>
+        <div class="dos-col">${P.texto(a, "kavita_url", "Kavita", "http://IP:5000")}${P.secreto(a, "kavita_clave", "Clave de Kavita (Auth Key)")}</div>
+        <div class="dos-col">${P.texto(a, "komga_url", "Komga", "http://IP:25600")}${P.secreto(a, "komga_clave", "Clave de Komga (API Key)")}</div>
+        <div class="fila">${P.probar("kavita", "Probar Kavita")}${P.probar("komga", "Probar Komga")}</div>
+        ${P.texto(a, "cwa_carpeta", "Carpeta de importación de Calibre-Web Automated", "/volume1/…/cwa-book-ingest", "Se deja ahí una copia de cada libro nuevo.")}`)}` },
   clave: { titulo: "Contraseña", guardar: (d) => api("POST", "/api/ajustes/contrasena", d), cuerpo: () => `<label class="campo">Actual<input type="password" name="actual" autocomplete="current-password" required></label><label class="campo">Nueva<input type="password" name="nueva" autocomplete="new-password" required minlength="8"></label>` },
 };
 
