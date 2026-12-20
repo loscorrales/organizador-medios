@@ -15,14 +15,14 @@ import uuid
 
 from . import avisos
 from .analizador import analizar
-from .novedades import MODOS, TIPOS
+from .novedades import TIPOS
 from .red import ErrorFuente
 
 log = logging.getLogger("botones")
 CADUCA = 30 * 86400
 OPCIONES = 4
-DIBUJO = {"ya": "🔔", "manana": "☀️", "no": "🔕"}
-MENU = "¿Qué quieres que te avise? Toca para cambiar:\n🔔 al momento · ☀️ por la mañana, todo junto · 🔕 nunca"
+DIBUJO = {"ya": "🔔", "manana": "☀️", "preguntar": "❓", "no": "🔕"}
+MENU = "¿Qué quieres que te avise? Toca para cambiar:\n🔔 al momento · ☀️ por la mañana, todo junto · ❓ preguntarme · 🔕 nunca"
 POR_TANDA = 5
 
 
@@ -40,9 +40,17 @@ class Botones(threading.Thread):
         except (OSError, ValueError, TypeError):
             self.dudas = {}
 
+    _ocupado = False
+
     @property
-    def activo(self) -> bool:
-        return bool(self.config.get("telegram_botones")) and not self.config.get("modo_lite") and self.motor.novedades.puede
+    def escucha(self) -> bool:
+        """Se escucha al bot de novedades si algo te pregunta por él, o si quieres cambiar los avisos con /avisos."""
+        n = self.motor.novedades
+        if self._ocupado or self.config.get("modo_lite") or not n.puede:
+            return False
+        return bool(self.config.get("telegram_botones")) or any(n.modo(t) == "preguntar" and n.canal(t) == "novedades" for t in TIPOS)
+
+    activo = escucha
 
     def _guardar(self) -> None:
         limite = time.time() - CADUCA
@@ -53,8 +61,8 @@ class Botones(threading.Thread):
 
     # ---- preguntar -------------------------------------------------------
     def preguntar(self, tarea: dict, items: list[dict]) -> int:
-        """Un mensaje con botones por cada archivo dudoso del que no se haya preguntado ya."""
-        if not self.activo:
+        """Un mensaje con botones por cada archivo dudoso del que no se haya preguntado ya, por el bot que hayas elegido."""
+        if not self.motor.novedades.pregunta("dudas"):
             return 0
         with self._lock:
             ya = {d["origen"] for d in self.dudas.values()}
@@ -65,20 +73,15 @@ class Botones(threading.Thread):
                 continue
             opciones = self._opciones(item, tipo)
             id_ = uuid.uuid4().hex[:10]
-            filas = [[{"text": f"{o['titulo']} ({o['anio'] or '?'})"[:60], "callback_data": f"{id_}:{i}"}] for i, o in enumerate(opciones)]
-            filas.append([{"text": "Ninguna: lo miro en la web", "callback_data": f"{id_}:no"}])
+            botones = [(f"{o['titulo']} ({o['anio'] or '?'})", {"accion": "duda", "duda": id_, "cual": str(i)}) for i, o in enumerate(opciones)]
+            botones.append(("Ninguna: lo miro en la web", {"accion": "duda", "duda": id_, "cual": "no"}))
             texto = f"❓ <b>¿Qué es esto?</b>\n<code>{html.escape(item['nombre'])}</code>\n{html.escape(item.get('motivo') or '')}"
             if not opciones:
                 texto += "\nNo encuentro nada parecido. Búscalo en la web."
-            try:
-                avisos._llamar(self.config.get("telegram_token"), "sendMessage", {
-                    "chat_id": self.config.get("telegram_chat"), "text": texto, "parse_mode": "HTML", "reply_markup": json.dumps({"inline_keyboard": filas})})
-            except avisos.ErrorAviso as e:
-                log.warning("Telegram: %s", e)
-                break
             with self._lock:
                 self.dudas[id_] = {"tarea": tarea["id"], "origen": item["origen"], "tipo": tipo, "opciones": opciones, "fecha": time.time()}
                 self._guardar()
+            self.motor.novedades.enviar(texto, tipo="dudas", botones=botones)
             enviados += 1
         return enviados
 
@@ -102,7 +105,7 @@ class Botones(threading.Thread):
     def run(self) -> None:
         ocupado = 0
         while not self._alto.is_set():
-            if not self.activo:
+            if not self.escucha:
                 self._alto.wait(20)
                 continue
             try:
@@ -114,10 +117,11 @@ class Botones(threading.Thread):
                     if ocupado < 3:
                         self._alto.wait(15)
                         continue
-                    ocupado = 0
-                    self.config.actualizar({"telegram_botones": False})
+                    ocupado, self._ocupado = 0, True
                     log.warning("Los botones de Telegram se han apagado: otro programa usa ese mismo bot. Para el otro o crea uno solo para el organizador.")
-                    self.motor.novedades.enviar("⚠️ He apagado los botones: otro programa está usando este mismo bot. Para el otro, o crea uno solo para el organizador, y vuelve a activarlo en Ajustes.")
+                    self.motor.novedades.enviar("⚠️ He apagado los botones: otro programa está usando este mismo bot. Las preguntas llegarán como avisos "
+                                                "normales hasta que reinicies el organizador. Usa un bot solo para el organizador, o elige el bot de descargas.",
+                                                canal="novedades")
                 else:
                     self._alto.wait(30)
             except Exception:  # noqa: BLE001 - este hilo no debe morir
@@ -136,7 +140,8 @@ class Botones(threading.Thread):
 
     def _teclado(self) -> str:
         n = self.motor.novedades
-        return json.dumps({"inline_keyboard": [[{"text": f"{DIBUJO[n.modo(t)]} {TIPOS[t][0]}", "callback_data": f"av:{t}"}] for t in TIPOS]})
+        return json.dumps({"inline_keyboard": [[{"text": f"{DIBUJO[n.modo(t)]} {TIPOS[t][0]}" + (" · bot de descargas" if n.canal(t) == "descargas" else ""),
+                                                  "callback_data": f"av:{t}"}] for t in TIPOS]})
 
     def menu_avisos(self, chat: str) -> None:
         if chat == str(self.config.get("telegram_chat")):
@@ -145,8 +150,8 @@ class Botones(threading.Thread):
     def _cambiar_aviso(self, c: dict, chat: str, tipo: str) -> None:
         token, n = self.config.get("telegram_token"), self.motor.novedades
         if tipo in TIPOS:
-            n.elegir(tipo, MODOS[(MODOS.index(n.modo(tipo)) + 1) % len(MODOS)])
-        avisos._llamar(token, "answerCallbackQuery", {"callback_query_id": c.get("id") or "", "text": {"ya": "Al momento", "manana": "Por la mañana", "no": "Nunca"}[n.modo(tipo)] if tipo in TIPOS else ""})
+            n.siguiente(tipo)
+        avisos._llamar(token, "answerCallbackQuery", {"callback_query_id": c.get("id") or "", "text": {"ya": "Al momento", "manana": "Por la mañana", "preguntar": "Preguntarme", "no": "Nunca"}[n.modo(tipo)] if tipo in TIPOS else ""})
         avisos._llamar(token, "editMessageText", {"chat_id": chat, "message_id": (c.get("message") or {}).get("message_id") or 0, "text": MENU, "reply_markup": self._teclado()})
 
     def responder(self, c: dict) -> None:
@@ -157,18 +162,17 @@ class Botones(threading.Thread):
         id_, _, cual = str(c.get("data") or "").partition(":")
         if id_ == "av":
             return self._cambiar_aviso(c, chat, cual)
-        with self._lock:
-            duda = self.dudas.get(id_)
-        final = True
-        if not duda or duda.get("hecha"):
-            texto = "Eso ya está resuelto o ha caducado."
-        elif cual == "no":
-            texto = "De acuerdo. Queda en «Ver qué haría» para que lo revises en la web."
-        else:
-            texto, final = self._aplicar(duda, cual)
+        duda = None
+        if id_ == "bt":                                          # cualquier botón de un aviso
+            texto, final = self.motor.novedades.pulsar(cual)
+        else:                                                    # mensajes de antes de la 2.29
+            texto, final, duda = *self.decidir({"duda": id_, "cual": cual}, marcar=False), self.dudas.get(id_)
         try:
             avisos._llamar(token, "answerCallbackQuery", {"callback_query_id": c.get("id") or "", "text": texto[:190]})
-            if final:
+            if final and id_ == "bt":                           # quita los botones y contesta debajo: vale también con carátula
+                avisos._llamar(token, "editMessageReplyMarkup", {"chat_id": chat, "message_id": mensaje.get("message_id") or 0, "reply_markup": '{"inline_keyboard": []}'})
+                avisos._llamar(token, "sendMessage", {"chat_id": chat, "text": texto, "reply_to_message_id": mensaje.get("message_id") or 0})
+            elif final:
                 avisos._llamar(token, "editMessageText", {"chat_id": chat, "message_id": mensaje.get("message_id") or 0, "text": texto})
         except avisos.ErrorAviso as e:
             log.info("Telegram: %s", e)
@@ -176,6 +180,22 @@ class Botones(threading.Thread):
             with self._lock:
                 duda["hecha"] = True
                 self._guardar()
+
+    def decidir(self, a: dict, marcar: bool = True) -> tuple[str, bool]:
+        """El botón de una duda: ordenar como la opción elegida, o dejarlo para la web."""
+        with self._lock:
+            duda = self.dudas.get(str(a.get("duda")))
+        if not duda or duda.get("hecha"):
+            return "Eso ya está resuelto o ha caducado.", True
+        if a.get("cual") == "no":
+            texto, final = "De acuerdo. Queda en «Ver qué haría» para que lo revises en la web.", True
+        else:
+            texto, final = self._aplicar(duda, str(a.get("cual")))
+        if final and marcar:
+            with self._lock:
+                duda["hecha"] = True
+                self._guardar()
+        return texto, final
 
     def _aplicar(self, duda: dict, cual: str) -> tuple[str, bool]:
         """(qué decir, si ya está resuelto)."""
