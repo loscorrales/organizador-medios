@@ -2180,7 +2180,7 @@ const PANELES = {
     const oculto = { torrents: !usa("torrents"), arreglos: !usa("torrents"), subida: !usa("torrents"), borrados: !usa("torrents"), espacio: !usa("discos"), limpieza: !usa("archivos"), deseos: !usa("trackers"), semanal: usa("lite") };
     const NOMBRES = { ya: "Al momento", manana: "Por la mañana", preguntar: "Preguntarme", no: "Nunca" };
     const sel = (nombre, etiqueta, actual, lista) => `<select name="${nombre}" aria-label="${esc(etiqueta)}">${lista.map(([x, n]) => `<option value="${x}" ${actual === x ? "selected" : ""}>${n}</option>`).join("")}</select>`;
-    return `${a.bot_conectado ? '<p class="suave">Elige por qué bot llega cada cosa: el de novedades (el del organizador) o el de descargas.</p>' : ""}
+    return `${a.bot_conectado ? '<p class="suave">Todo llega por el bot de novedades. Por el de descargas, solo lo que elijas aquí, también lo que pediste desde él.</p>' : ""}
       <div class="tarjeta ajustes lista-avisos">${a.tipos_aviso.filter((t) => !oculto[t.id]).map((t) => `<div class="ajuste fino aviso-tipo"><span class="cuerpo-ajuste"><b>${esc(t.nombre)}</b><small>${esc(t.detalle)}${t.pregunta ? ` · ❓ ${esc(t.pregunta)}` : ""}</small></span>
         <span class="selects">${sel(`av_${t.id}`, t.nombre, t.modo, t.modos.map((m) => [m, NOMBRES[m]]))}${a.bot_conectado ? sel(`bt_${t.id}`, `${t.nombre}: por qué bot`, t.bot, [["novedades", "Bot novedades"], ["descargas", "Bot descargas"]]) : ""}</span></div>`).join("")}</div>
       <label class="campo">«Por la mañana» es a las<input type="time" name="avisos_hora" value="${esc(a.avisos_hora)}"><span class="ayuda">Todo en un solo mensaje.</span></label>

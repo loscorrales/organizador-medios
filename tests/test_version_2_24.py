@@ -147,7 +147,7 @@ def test_lo_pedido_lo_cuenta_el_bot_y_lo_demas_el_organizador(entorno, bot):  # 
     base, descargas, motor, tarea = entorno
     p = conectar(motor)
     tarea = motor.config.guardar_tarea({**tarea, "notificar": True})
-    motor.config.actualizar({"avisos": {"nuevo": "no"}})                 # lo pedido se contesta aunque lo demás esté callado
+    motor.config.actualizar({"avisos": {"nuevo": "no"}, "avisos_bot": {"nuevo": "descargas"}})   # lo pedido se contesta aunque lo demás esté callado
     p.seguir("Dune.Part.Two.2024.1080p.mkv")
     crear(descargas / "Dune.Part.Two.2024.1080p.mkv")
     assert motor.ejecutar(tarea)["hechos"] == 1
@@ -159,6 +159,7 @@ def test_lo_pedido_lo_cuenta_el_bot_y_lo_demas_el_organizador(entorno, bot):  # 
 def test_si_el_bot_se_cae_avisa_el_organizador(entorno, bot):  # noqa: F811
     base, descargas, motor, tarea = entorno
     p = conectar(motor)
+    motor.config.actualizar({"avisos_bot": {"nuevo": "descargas"}})
     tarea = motor.config.guardar_tarea({**tarea, "notificar": True})
     p.seguir("Dune.Part.Two.2024.1080p.mkv")
     crear(descargas / "Dune.Part.Two.2024.1080p.mkv")
@@ -177,6 +178,7 @@ def test_si_el_bot_se_cae_avisa_el_organizador(entorno, bot):  # noqa: F811
 def test_quitar_la_otra_version_sin_cortar_su_torrent(cine):  # noqa: F811
     base, descargas, motor, nas, destino, minutos, analizar = cine
     p = conectar(motor)
+    motor.config.actualizar({"avisos_bot": {"nuevo": "descargas"}})
     vieja, otra = grande(base / "Peliculas" / "Irati (2022).mkv", b"1"), grande(base / "Peliculas" / "Larga (2015).mkv", b"2")
     (descargas / "irati.mkv").symlink_to(vieja)
     analizar()

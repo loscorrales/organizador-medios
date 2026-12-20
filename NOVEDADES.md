@@ -1,5 +1,11 @@
 # Novedades
 
+## 2.29.1
+
+- **El bot de descargas no avisa de nada salvo lo que elijas**: lo nuevo llega por el bot de novedades aunque lo
+  pidieras desde el de descargas, y ese ya no manda nada. Si lo quieres allí, en Ajustes → Avisos → Lo nuevo,
+  «Bot descargas»
+
 ## 2.29.0
 
 - **Cada aviso por el bot que elijas**: en Ajustes → Avisos, si el bot de descargas está conectado, eliges si cada tipo

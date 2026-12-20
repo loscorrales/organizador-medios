@@ -197,6 +197,19 @@ class Puente:
             self._guardar()
         return True
 
+    def callar(self, grupo: list[dict]) -> None:
+        """Lo pidió el bot, pero has elegido que lo nuevo llegue por el bot de novedades: se le dice que ya está
+        avisado, para que deje de esperarlo y no mande nada."""
+        if not self.esperado(grupo):
+            return
+        ahora = self.motor.reloj()
+        with self._lock:
+            nombre = self._de_quien(grupo)
+            self.listos.append({"id": uuid.uuid4().hex[:12], "nombre": nombre, "callar": True, "texto": "", "foto": "", "imagen": "", "otras": [], "fecha": ahora})
+            self.listos = self.listos[-MAXIMO:]
+            self.esperados[nombre] = min(self.esperados[nombre], ahora + 3600)
+            self._guardar()
+
     def encolar(self, texto: str, foto, botones: list[dict] | None) -> bool:
         """Un aviso que has elegido recibir por el bot de descargas. False si el bot no está despierto."""
         if not self.conectado or self.motor.reloj() - self.visto >= VIVO:

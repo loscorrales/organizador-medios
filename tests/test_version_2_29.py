@@ -102,3 +102,16 @@ def test_actualizar_con_portainer(entorno, monkeypatch):  # noqa: F811
 
 def test_modos_y_bots_en_ajustes(entorno):  # noqa: F811
     assert novedades.Novedades.modos("espacio") == ("ya", "manana", "no") and "preguntar" in novedades.Novedades.modos("dudas")
+
+
+def test_lo_pedido_por_el_bot_llega_por_el_de_novedades(entorno, bot):  # noqa: F811
+    from tests.test_motor import crear
+    base, descargas, motor, tarea = entorno
+    p = conectar(motor)
+    tarea = motor.config.guardar_tarea({**tarea, "notificar": True})
+    p.seguir("Dune.Part.Two.2024.1080p.mkv")
+    crear(descargas / "Dune.Part.Two.2024.1080p.mkv")
+    assert motor.ejecutar(tarea)["hechos"] == 1
+    x, = p.novedades([])
+    assert x["callar"] and x["nombre"] == "Dune.Part.Two.2024.1080p.mkv" and not x["texto"]       # el bot deja de esperarlo
+    assert "Dune" in bot.llamadas[-1][1].get("caption", bot.llamadas[-1][1].get("text", ""))
