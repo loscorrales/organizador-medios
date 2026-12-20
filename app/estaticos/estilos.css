@@ -475,3 +475,7 @@ h3.grupo { font-size: 12.5px; }
 .aviso-tipo .selects { display: flex; gap: 6px; flex: 1 1 100%; min-width: 0; max-width: 100%; }
 .aviso .boton svg { color: inherit; }
 .aviso-tipo .selects select { flex: 1; min-width: 0; width: auto; }
+.fila-ree { align-items: flex-start; }
+.fila-ree > .marcar { flex: 1; min-width: 0; }
+.fila-ree small { overflow-wrap: anywhere; }
+.fila-ree > .boton { flex: none; }

@@ -117,6 +117,9 @@ class ErrorHTTP(Exception):
         self.codigo = codigo
 
 
+MAXIMO_IDS = 5000
+
+
 class Imagen:
     """Respuesta que es una imagen (las portadas de los libros)."""
 
@@ -321,6 +324,8 @@ class App:
         ("POST", r"/api/libros/enviar", "enviar_libro", True),
         ("GET", r"/api/libros/portada", "portada_libro", True),
         ("POST", r"/api/actualizar", "actualizar_app", True),
+        ("GET", r"/api/reetiquetar", "reetiquetar", True),
+        ("POST", r"/api/reetiquetar/(mirar|aplicar|deshacer|corregir)", "reetiquetar_orden", True),
         ("GET", r"/api/buscar-todo", "buscar_todo", True),
         ("GET", r"/api/estadisticas", "estadisticas", True),
         ("POST", r"/api/peliculas/luego", "idioma_luego", True),
@@ -1135,6 +1140,25 @@ class App:
 
     def libros_estado(self, ctx, cuerpo, q):
         return self.motor.lectores.estado()
+
+    def reetiquetar(self, ctx, cuerpo, q):
+        return self.motor.reetiquetar.estado()
+
+    def reetiquetar_orden(self, ctx, cuerpo, q, orden):
+        r = self.motor.reetiquetar
+        try:
+            if orden == "mirar":
+                r.mirar(cuerpo.get("rutas") if isinstance(cuerpo.get("rutas"), list) else [], str(cuerpo.get("tipo") or "auto"),
+                        str(cuerpo.get("que") or "ambas"), str(cuerpo.get("destino") or ""))
+                return {"ok": True}
+            if orden == "corregir":
+                return r.corregir(str(cuerpo.get("id") or ""), cuerpo.get("forzar") or {})
+            if orden == "deshacer":
+                return {"cuantos": r.deshacer()}
+            ids = cuerpo.get("ids")
+            return {"cuantos": r.aplicar([str(x) for x in ids][:MAXIMO_IDS] if isinstance(ids, list) else [])}
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def actualizar_app(self, ctx, cuerpo, q):
         try:

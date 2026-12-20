@@ -638,6 +638,13 @@ la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
 Con el interruptor **Discos** de Ajustes encendido aparece su menú: el espacio de cada disco,
 en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 
+### Reetiquetar a mano
+
+En **Archivos → Organizar → Reetiquetar** eliges carpetas o archivos de tu biblioteca y qué son (o que lo detecte solo:
+película, serie, anime, música o libro). Se identifican con las fuentes de cada tipo y se renombran con tu formato de
+Nombres: **nombre y carpeta, solo el nombre o solo la carpeta**, en su sitio o en otra carpeta. Antes ves cómo
+quedaría cada uno y corriges el que no sea. Los torrents siguen compartiendo y se puede deshacer todo junto.
+
 ### Avisos: qué, cómo y por qué bot
 
 En **Ajustes → Avisos** eliges para cada tipo **al momento**, **por la mañana** (todo junto), **preguntarme**

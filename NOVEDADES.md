@@ -1,5 +1,14 @@
 # Novedades
 
+## 2.30.0
+
+- **Reetiquetar**, en Archivos → Organizar, al lado de Nombres en bloque: eliges carpetas o archivos, dices qué son
+  (o que lo detecte solo: película, serie, anime, música o libro) y se identifican con las fuentes de cada tipo
+- Eliges qué cambiar: **nombre y carpeta, solo el nombre o solo la carpeta**, y si se quedan **en su sitio o van a otra
+  carpeta**. Ves cómo quedaría cada uno, corriges el que no sea y solo se toca lo que marques
+- Lo que había en la carpeta de antes (carátulas, .nfo, subtítulos) va con ellos; los torrents siguen compartiendo y se
+  puede deshacer todo junto
+
 ## 2.29.1
 
 - **El bot de descargas no avisa de nada salvo lo que elijas**: lo nuevo llega por el bot de novedades aunque lo
