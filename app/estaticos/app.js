@@ -37,6 +37,7 @@ const ICONOS = {
   reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   discos: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   disco: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  subir: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   libro: '<path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13"/>',
   fuentes: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
   anime: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
@@ -274,7 +275,7 @@ async function vistaInicio() {
   v.innerHTML = `
     <div class="cabecera junta"><h1>Inicio</h1>${selectorVista()}</div>
     <div class="pila">
-      ${r.nueva ? `<details class="aviso nueva-version"><summary>${icono("info")}<b>Hay versión nueva: ${esc(r.nueva.version)}</b></summary><ul>${r.nueva.cambios.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="suave">En Portainer: Stacks → tu stack → Editor → Update the stack, con «Re-pull image».</p></details>` : ""}
+      ${r.nueva ? `<details class="aviso nueva-version"><summary>${icono("info")}<b>Hay versión nueva: ${esc(r.nueva.version)}</b></summary><ul>${r.nueva.cambios.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>${r.actualizando ? '<p class="suave">Actualizando… La página se recargará sola.</p>' : r.actualizable ? `<div class="fila"><button class="boton primario pequeno" id="actualizar-app">${icono("subir")}Actualizar ahora</button></div>${r.error_actualizar ? `<p class="suave">La última vez no se pudo: ${esc(r.error_actualizar)}</p>` : ""}` : `<p class="suave">Para actualizar desde aquí, conecta Portainer.</p><div class="fila"><button class="boton pequeno" id="conectar-portainer">Conectar Portainer</button></div>`}</details>` : ""}
       ${usa("ordenar") ? "" : `<div class="aviso ambar">${icono("info")}<p style="flex:1">Ordenar está apagado: las tareas solo se ejecutan si las lanzas tú.</p><button class="boton pequeno" id="encender">Ajustes</button></div>`}
       ${r.avisos.map((a) => `<div class="aviso ambar">${icono("info")}<p>${esc(a)}</p></div>`).join("")}
       ${r.espacio.length ? `<div class="aviso ambar">${icono("info")}<p>${r.espacio.map(esc).join("<br>")}</p></div>` : ""}
@@ -301,6 +302,8 @@ async function vistaInicio() {
     try { await api("POST", `/api/tareas/${r.tareas[0].id}/ejecutar`, {}); aviso("Ordenando…"); vigilar(); } catch (e) { aviso(e.message, true); }
   }));
   if ($("#nueva")) $("#nueva").onclick = () => editarTarea();
+  if ($("#actualizar-app")) $("#actualizar-app").onclick = (e) => actualizarApp(e.currentTarget);
+  if ($("#conectar-portainer")) $("#conectar-portainer").onclick = async () => { try { abrirPanel("portainer", await api("GET", "/api/ajustes")); } catch (e) { aviso(e.message, true); } };
   if ($("#encender")) $("#encender").onclick = () => irA("ajustes");
   $("#ver-historial").onclick = () => irA("historial");
   $$("[data-editar]").forEach((b) => (b.onclick = () => editarTarea(r.tareas.find((t) => t.id === b.dataset.editar))));
@@ -1049,6 +1052,22 @@ document.addEventListener("error", (e) => {
   const img = e.target;
   if (img instanceof HTMLImageElement && img.classList.contains("portada-libro")) img.replaceWith(Object.assign(document.createElement("span"), { className: "portada-libro" }));
 }, true);
+
+// Actualizar desde la web: Portainer baja la imagen nueva y reinicia el contenedor; se espera a que vuelva con otra versión.
+async function actualizarApp(boton) {
+  const antes = estado.version;
+  if (boton) boton.disabled = true;
+  try { aviso((await api("POST", "/api/actualizar")).texto); } catch (e) { if (boton) boton.disabled = false; return aviso(e.message, true); }
+  const fin = Date.now() + 10 * 60 * 1000;
+  const mirar = async () => {
+    try {
+      const e = await fetch("/api/estado").then((r) => r.json());
+      if (e.version && e.version !== antes) return location.reload();
+    } catch { /* se está reiniciando */ }
+    if (Date.now() < fin) setTimeout(mirar, 5000); else aviso("Tarda más de lo normal. Míralo en Portainer.", true);
+  };
+  setTimeout(mirar, 8000);
+}
 
 async function portadaArchivos(v, biblioteca = false) {
   const todo = avanzada();
@@ -2024,6 +2043,7 @@ async function vistaAjustes() {
       + fila("plex", "plex", "Plex", "Actualiza la biblioteca", con(a.plex_url && a.plex_token_puesta, "Conectado", a.plex_token_puesta ? "Falta la dirección" : "Conectar"))
       + fila("telegram", "telegram", "Telegram", "Recibe los avisos", con(a.telegram_chat && a.telegram_token_puesta, "Conectado", a.telegram_token_puesta ? "Falta el chat" : "Conectar"))
       + fila("bot", "descargas", "Bot de descargas", a.bot_nombre || "Pide por Telegram y te dice si ya lo tienes y cuándo está", con(a.bot_nombre))
+      + fila("portainer", "subir", "Actualizar desde aquí", a.actualizador.configurado ? `Con Portainer, stack «${a.portainer_stack}»${a.portainer_bot ? ` y «${a.portainer_bot}»` : ""}` : "Con un botón, cuando haya versión nueva", con(a.actualizador.configurado, "Conectado", "Conectar"))
       + (a.extras.includes("libros") && !a.modo_lite ? fila("lector", "libro", "Lector de libros", a.lector_correo ? `Al correo ${a.lector_correo}` : "Mandarlos por correo al Kindle o al Kobo, y Kavita, Komga…", con(a.lector_correo && a.smtp_servidor || a.kavita_url || a.komga_url || a.cwa_carpeta, "Conectado", "Conectar")) : "")
       + (a.usar_trackers && !a.modo_lite ? fila("tracker", "fuentes", "Trackers (UNIT3D)", a.trackers.map((t) => t.nombre).join(", ") || "Aún no hay ninguno", con(a.trackers.length, a.trackers.length === 1 ? "Conectado" : `${a.trackers.length} conectados`, "Añadir")) : ""))}
     ${todo || !a.tmdb_clave_puesta ? `<details class="plegable" ${a.tmdb_clave_puesta ? "" : "open"}><summary>Dónde se buscan los títulos</summary>${formularioFuentes(a)}</details>` : ""}
@@ -2152,19 +2172,24 @@ const PANELES = {
       ${P.mas("Usar dirección y token", P.texto(a, "plex_url", "Dirección", "Ejemplo: http://192.168.1.50:32400") + P.secreto(a, "plex_token", "Token"))}` },
   telegram: { titulo: "Telegram", probar: "telegram", cuerpo: (a) => `<p class="suave">Solo para avisos puedes usar el mismo bot que otro programa.</p>${P.secreto(a, "telegram_token", "Token del bot")}${P.texto(a, "telegram_chat", "Tu chat", "Ejemplo: 123456789", "Te lo dice @userinfobot.")}` },
   avisos: { titulo: "Avisos", guardar: (d) => {
-    const avisos = {};
+    const avisos = {}, avisos_bot = {};
     Object.keys(d).filter((k) => k.startsWith("av_")).forEach((k) => { avisos[k.slice(3)] = d[k]; delete d[k]; });
-    return api("PUT", "/api/ajustes", { ...d, avisos });
+    Object.keys(d).filter((k) => k.startsWith("bt_")).forEach((k) => { avisos_bot[k.slice(3)] = d[k]; delete d[k]; });
+    return api("PUT", "/api/ajustes", { ...d, avisos, ...(Object.keys(avisos_bot).length ? { avisos_bot } : {}) });
   }, cuerpo: (a) => {
     const oculto = { torrents: !usa("torrents"), arreglos: !usa("torrents"), subida: !usa("torrents"), borrados: !usa("torrents"), espacio: !usa("discos"), limpieza: !usa("archivos"), deseos: !usa("trackers"), semanal: usa("lite") };
-    return `<div class="tarjeta ajustes lista-avisos">${a.tipos_aviso.filter((t) => !oculto[t.id]).map((t) => `<label class="ajuste fino"><span class="cuerpo-ajuste"><b>${esc(t.nombre)}</b><small>${esc(t.detalle)}</small></span><select name="av_${t.id}" aria-label="${esc(t.nombre)}">${[["ya", "Al momento"], ["manana", "Por la mañana"], ["no", "Nunca"]].map(([x, n]) => `<option value="${x}" ${t.modo === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>`).join("")}</div>
+    const NOMBRES = { ya: "Al momento", manana: "Por la mañana", preguntar: "Preguntarme", no: "Nunca" };
+    const sel = (nombre, etiqueta, actual, lista) => `<select name="${nombre}" aria-label="${esc(etiqueta)}">${lista.map(([x, n]) => `<option value="${x}" ${actual === x ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+    return `${a.bot_conectado ? '<p class="suave">Elige por qué bot llega cada cosa: el de novedades (el del organizador) o el de descargas.</p>' : ""}
+      <div class="tarjeta ajustes lista-avisos">${a.tipos_aviso.filter((t) => !oculto[t.id]).map((t) => `<div class="ajuste fino aviso-tipo"><span class="cuerpo-ajuste"><b>${esc(t.nombre)}</b><small>${esc(t.detalle)}${t.pregunta ? ` · ❓ ${esc(t.pregunta)}` : ""}</small></span>
+        <span class="selects">${sel(`av_${t.id}`, t.nombre, t.modo, t.modos.map((m) => [m, NOMBRES[m]]))}${a.bot_conectado ? sel(`bt_${t.id}`, `${t.nombre}: por qué bot`, t.bot, [["novedades", "Bot novedades"], ["descargas", "Bot descargas"]]) : ""}</span></div>`).join("")}</div>
       <label class="campo">«Por la mañana» es a las<input type="time" name="avisos_hora" value="${esc(a.avisos_hora)}"><span class="ayuda">Todo en un solo mensaje.</span></label>
       ${P.casilla(a, "avisos_silencio", "De noche, nada", "Lo que pase se junta con lo de la mañana.")}
       <label class="campo">La noche empieza a las<input type="time" name="avisos_callar" value="${esc(a.avisos_callar)}"></label>
       ${P.mas("Más opciones", `<label class="campo">Quién avisa de lo nuevo<select name="quien_avisa">${[["organizador", "El organizador, al ordenarlo"], ["plex", "Plex, cuando ya se puede ver"], ["nadie", "Nadie"]].map(([x, n]) => `<option value="${x}" ${a.quien_avisa === x ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${P.casilla(a, "aviso_ficha", "Con carátula y ficha", "Sinopsis, nota, calidad, audio y tamaño.")}
       ${!a.usar_discos || a.modo_lite ? "" : `${P.numero(a, "espacio_minimo", "Poco espacio es menos del … %", "0 = sin avisos.", 50)}${P.casilla(a, "pausar_sin_sitio", "Pausar descargas que no caben", "Pausa las últimas añadidas y las reanuda cuando hay sitio.")}`}
-      ${P.casilla(a, "telegram_botones", "Elegir desde Telegram", "Lo dudoso te llega con botones, y con /avisos cambias esta lista desde el chat. Necesita un bot solo para el organizador.")}
+      ${P.casilla(a, "telegram_botones", "Cambiar los avisos con /avisos", "Desde el chat del bot de novedades. Para esto y para «Preguntarme» por ese bot, tiene que ser un bot solo para el organizador.")}
       ${P.casilla(a, "avisar_version", "Decirme en Inicio si hay versión nueva")}`)}`;
   } },
   enlaces: { titulo: "Dónde quedan los enlaces", cuerpo: (a) => `${a.compartiendo_error ? `<div class="aviso ambar">${icono("info")}<p style="flex:1">Parado: ${esc(a.compartiendo_error)}</p><button type="button" class="boton pequeno" id="reintentar-c">Reintentar</button></div>` : a.compartiendo_en_curso ? `<div class="aviso">${icono("info")}<p>Pasando «${esc(a.compartiendo_en_curso)}».</p></div>` : ""}
@@ -2184,6 +2209,11 @@ const PANELES = {
   extra_subtitulos: { titulo: "Subtítulos", probar: "opensubtitles", cuerpo: (a) => `<p class="suave">De ${P.enlace("https://www.opensubtitles.com/es/consumers", "opensubtitles.com")}. Después actívalos en cada tarea.</p>${P.secreto(a, "opensubtitles_clave", "Clave de API")}
       <div class="dos-col">${P.texto(a, "opensubtitles_usuario", "Usuario (opcional)")}${P.secreto(a, "opensubtitles_contrasena", "Contraseña (opcional)")}</div>
       ${P.texto(a, "subtitulos_idiomas", "Idiomas", "es,en")}${P.casilla(a, "subtitulos_solo_exactos", "Solo los hechos para ese mismo archivo", "Así van sincronizados.")}` },
+  portainer: { titulo: "Actualizar desde aquí", cuerpo: (a) => `<p class="suave">Con Portainer se baja la imagen nueva y se reinicia el contenedor, como «Update the stack» con «Re-pull image». Tus ajustes no se tocan.</p>
+      ${P.texto(a, "portainer_url", "Dirección de Portainer", "http://IP:9000")}
+      ${P.secreto(a, "portainer_clave", "Token de acceso", "En Portainer: tu usuario (arriba a la derecha) → Access tokens → Add access token.")}
+      <div class="dos-col">${P.texto(a, "portainer_stack", "Stack del organizador", "organizador-medios")}${P.texto(a, "portainer_bot", "Stack del bot de descargas", "Vacío = no", "Si lo pones, se actualiza a la vez.")}</div>
+      ${P.probar("portainer", "Probar")}` },
   lector: { titulo: "Lector de libros", cuerpo: (a) => `<h3 class="grupo">Mandar por correo</h3>
       <p class="suave">Kindle: autoriza el remitente en Amazon (Documentos personales). Kobo: necesita Kobo Stack y tu correo de Kobo como remitente.</p>
       ${P.texto(a, "lector_correo", "Correo del lector", "tu_nombre@kindle.com")}

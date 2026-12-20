@@ -1,5 +1,15 @@
 # Novedades
 
+## 2.29.0
+
+- **Cada aviso por el bot que elijas**: en Ajustes → Avisos, si el bot de descargas está conectado, eliges si cada tipo
+  llega por el bot de novedades o por el de descargas. Así en el de novedades puede llegar solo lo nuevo
+- **Preguntarme**, además de al momento, por la mañana o nunca: lo nuevo (¿quito la otra versión?), las dudas (¿qué es?),
+  los torrents parados (¿lo reanudo?) y la versión nueva (¿actualizo?). Los botones funcionan en los dos bots
+- **Actualizar desde aquí**: con Portainer conectado (Ajustes → Conexiones), un botón en Inicio baja la versión nueva
+  y reinicia el contenedor; puede actualizar a la vez el bot de descargas. La página se recarga sola al volver
+- **Aviso de versión nueva por Telegram**, una vez por versión y con su botón para actualizar
+
 ## 2.28.2
 
 - **Lector de libros** tiene su sitio en Ajustes → Conexiones, también en la vista sencilla: correo del lector,

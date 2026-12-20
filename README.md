@@ -638,6 +638,20 @@ la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
 Con el interruptor **Discos** de Ajustes encendido aparece su menú: el espacio de cada disco,
 en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 
+### Avisos: qué, cómo y por qué bot
+
+En **Ajustes → Avisos** eliges para cada tipo **al momento**, **por la mañana** (todo junto), **preguntarme**
+(con botones) o **nunca**. Preguntan: lo nuevo (si ya tenías otra versión, ¿la quito?), las dudas (¿qué es?),
+los torrents parados (¿lo reanudo?) y la versión nueva (¿actualizo?). Si tienes conectado el bot de descargas,
+también eliges por qué bot llega cada cosa. Para preguntar por el bot de novedades, ese bot tiene que ser solo
+del organizador.
+
+### Actualizar desde la web
+
+En **Ajustes → Conexiones → Actualizar desde aquí** pones la dirección de Portainer y un token de acceso
+(en Portainer: tu usuario → Access tokens). Cuando haya versión nueva, en Inicio sale **Actualizar ahora**: hace lo
+mismo que «Update the stack» con «Re-pull image». Si pones el stack del bot de descargas, se actualiza a la vez.
+
 ### Kavita, Komga y Calibre-Web
 
 En **Ajustes → Conexiones → Lector de libros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a

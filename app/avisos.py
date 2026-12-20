@@ -49,19 +49,21 @@ def _llamar(token: str, metodo: str, datos: dict, imagen: bytes | None = None, e
     return respuesta.get("result")
 
 
-def telegram(token: str, chat: str, texto: str, foto: str | bytes | None = None) -> None:
+def telegram(token: str, chat: str, texto: str, foto: str | bytes | None = None, botones: list[tuple[str, str]] | None = None) -> None:
+    """`botones`: [(texto, dato)], uno por fila."""
     if not token or not chat:
         raise ErrorAviso("Faltan el token del bot o el chat de Telegram.")
-    if foto:
+    extra = {"reply_markup": json.dumps({"inline_keyboard": [[{"text": t[:64], "callback_data": d[:64]}] for t, d in botones]})} if botones else {}
+    if foto and len(texto) <= 1024:
         try:
-            datos = {"chat_id": chat, "caption": texto, "parse_mode": "HTML"}
+            datos = {"chat_id": chat, "caption": texto, "parse_mode": "HTML", **extra}
             if isinstance(foto, bytes):
                 return _llamar(token, "sendPhoto", datos, foto)
             return _llamar(token, "sendPhoto", {**datos, "photo": foto.replace("/t/p/w154/", "/t/p/w500/")})
         except ErrorAviso as e:
             log.warning("La carátula no se pudo enviar (%s); va solo el texto.", e)
     _llamar(token, "sendMessage", {"chat_id": chat, "text": texto, "parse_mode": "HTML",
-                                   "disable_web_page_preview": "true"})
+                                   "disable_web_page_preview": "true", **extra})
 
 
 def tamano(bytes_: int | None) -> str:

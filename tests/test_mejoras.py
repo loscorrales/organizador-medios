@@ -228,10 +228,11 @@ def test_elegir_desde_telegram(entorno, bot):  # noqa: F811
     otro = Botones(motor)                                                      # se acuerda tras reiniciar
     bot.pulsar(botones[0]["callback_data"])
     otro.escuchar()
-    assert not f.exists() and bot.llamadas[-1][0] == "editMessageText" and "Ordenado" in bot.llamadas[-1][1]["text"]
+    assert not f.exists() and bot.llamadas[-1][0] == "sendMessage" and "Ordenado" in bot.llamadas[-1][1]["text"]
+    assert bot.llamadas[-2][0] == "editMessageReplyMarkup"                      # se quitan los botones
     bot.pulsar(botones[0]["callback_data"])
     otro.escuchar()
-    assert "ya está resuelto" in bot.llamadas[-1][1]["text"]
+    assert "ya está hecho" in bot.llamadas[-1][1]["text"]
     for raro in ("", "x:0", "../..:no", botones[0]["callback_data"].split(":")[0] + ":99"):
         bot.pulsar(raro)
         otro.escuchar()
@@ -243,7 +244,7 @@ def test_si_otro_programa_usa_el_bot_se_apaga(entorno, bot):  # noqa: F811
     error.codigo, bot.cola = 409, error
     b._alto.wait = lambda s: s == 20 and b._alto.set()       # 20: ya no escucha
     b.run()
-    assert motor.config.get("telegram_botones") is False and "otro programa" in bot.llamadas[-1][1]["text"]
+    assert not b.escucha and "otro programa" in bot.llamadas[-1][1]["text"]
     assert motor.botones.preguntar(entorno[3], [{"origen": "/x"}]) == 0
 
 

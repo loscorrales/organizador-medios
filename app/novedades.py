@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 
 from . import avisos
 from .red import ErrorFuente
@@ -26,9 +27,28 @@ TIPOS = {
     "limpieza": ("Limpieza y mudanzas", "Versiones y repetidas quitadas, películas movidas", "manana"),
     "deseos": ("Lista de deseos", "Ya está lo que querías", "ya"),
     "semanal": ("Resumen de la semana", "Los lunes a las 9", "ya"),
+    "version": ("Versión nueva", "De esta app, con lo que trae", "ya"),
 }
-MODOS = ("ya", "manana", "no")
+MODOS = ("ya", "manana", "preguntar", "no")
+# Dónde tiene sentido preguntar: qué se pregunta.
+PREGUNTAN = {
+    "nuevo": "Si ya tenías otra versión, ¿la quito?",
+    "dudas": "¿Qué es? Eliges entre los parecidos",
+    "torrents": "¿Lo reanudo?",
+    "version": "¿Actualizo?",
+}
+CANALES = ("novedades", "descargas")
+CADUCA_BOTON = 7 * 86400
 MAX_TEXTO = 3800
+
+
+class Parado(str):
+    """Un torrent que ha dejado de compartir: lleva su id para poder reanudarlo."""
+
+    def __new__(cls, texto: str, tid: str = ""):
+        o = super().__new__(cls, texto)
+        o.tid = tid
+        return o
 
 
 class Arreglo(str):
@@ -65,17 +85,106 @@ class Novedades:
             self.manana, self.enviado = {str(t): [str(x) for x in l] for t, l in datos["avisos"].items() if t in TIPOS}, str(datos["enviado"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             self.manana, self.enviado = {}, ""
+        self.ruta_botones = os.path.join(motor.config.carpeta, "avisos-botones.json")
+        try:
+            with open(self.ruta_botones, encoding="utf-8") as f:
+                self.acciones = {str(k): v for k, v in json.load(f).items() if isinstance(v, dict)}
+        except (OSError, ValueError, AttributeError):
+            self.acciones = {}
 
     @property
     def puede(self) -> bool:
         return bool(self.config.get("telegram_token") and self.config.get("telegram_chat"))
 
+    @staticmethod
+    def modos(tipo: str) -> tuple[str, ...]:
+        return tuple(m for m in MODOS if m != "preguntar" or tipo in PREGUNTAN)
+
     def modo(self, tipo: str) -> str:
         elegido = (self.config.get("avisos") or {}).get(tipo)
-        return elegido if elegido in MODOS else TIPOS[tipo][2]
+        if elegido is None and tipo == "dudas" and self.config.get("telegram_botones"):
+            return "preguntar"                       # hasta la 2.28 se elegía aparte
+        return elegido if elegido in self.modos(tipo) else TIPOS[tipo][2]
 
     def elegir(self, tipo: str, modo: str) -> None:
         self.config.actualizar({"avisos": {**(self.config.get("avisos") or {}), tipo: modo}})
+
+    def siguiente(self, tipo: str) -> str:
+        """Para cambiarlo desde Telegram: al momento → por la mañana → preguntar → nunca."""
+        m = self.modos(tipo)
+        self.elegir(tipo, m[(m.index(self.modo(tipo)) + 1) % len(m)])
+        return self.modo(tipo)
+
+    def canal(self, tipo: str) -> str:
+        """Por qué bot sale: el de novedades (el del organizador) o el de descargas, si está conectado."""
+        elegido = (self.config.get("avisos_bot") or {}).get(tipo)
+        return "descargas" if elegido == "descargas" and self.motor.puente.conectado else "novedades"
+
+    def pregunta(self, tipo: str) -> bool:
+        return self.modo(tipo) == "preguntar" and (self.canal(tipo) == "descargas" or self.motor.botones.escucha)
+
+    # ---- botones ---------------------------------------------------------------------------
+    def _guardar_botones(self) -> None:
+        try:
+            with open(self.ruta_botones + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.acciones, f, ensure_ascii=False)
+            os.replace(self.ruta_botones + ".tmp", self.ruta_botones)
+        except OSError as e:
+            log.warning("No se pudieron guardar los botones: %s", e.strerror)
+
+    def _registrar(self, botones) -> list[dict]:
+        """[(texto, acción)] → [{id, texto}]. Las acciones se guardan aquí; al bot solo le llega el id."""
+        ahora, salida = time.time(), []
+        with self._lock:
+            self.acciones = {k: v for k, v in self.acciones.items() if ahora - v.get("fecha", 0) < CADUCA_BOTON}
+            for texto, accion in botones:
+                id_ = uuid.uuid4().hex[:12]
+                self.acciones[id_] = {**accion, "fecha": ahora}
+                salida.append({"id": id_, "texto": str(texto)[:60]})
+            self._guardar_botones()
+        return salida
+
+    def pulsar(self, id_: str) -> tuple[str, bool]:
+        """Lo que hace un botón, venga del bot que venga. (qué contestar, si ya está resuelto)."""
+        with self._lock:
+            a = self.acciones.get(str(id_))
+        if not a or a.get("hecha"):
+            return "Eso ya está hecho o ha caducado.", True
+        que = a.get("accion")
+        try:
+            if que == "nada":
+                texto, final = "De acuerdo, no hago nada.", True
+            elif que == "duda":
+                texto, final = self.motor.botones.decidir(a)
+            elif que == "reanudar":
+                self.motor.gestor().reanudar([a["tid"]])
+                texto, final = "▶️ Reanudado.", True
+            elif que == "quitar":
+                texto, final = self.motor.puente.quitar_copia(a), True
+            elif que == "actualizar":
+                texto, final = self.motor.actualizador.actualizar(), True
+            else:
+                texto, final = "Ese botón ya no sirve.", True
+        except ErrorFuente as e:
+            texto, final = str(e), False
+        except Exception as e:  # noqa: BLE001 — un botón no puede tirar el bot
+            texto, final = str(e) or "No se pudo.", False
+        if final:
+            with self._lock:
+                if str(id_) in self.acciones:
+                    self.acciones[str(id_)]["hecha"] = True
+                    self._guardar_botones()
+        return texto, final
+
+    def _telegram(self, texto: str, foto, botones: list[dict] | None) -> None:
+        try:
+            pares = [(b["texto"], f"bt:{b['id']}") for b in botones] if botones and self.motor.botones.escucha else None
+            if pares:
+                avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto, pares)
+            else:
+                avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto)
+        except avisos.ErrorAviso as e:
+            log.warning("Telegram: %s", e)
 
     def _de_noche(self, ahora: float) -> bool:
         if not self.config.get("avisos_silencio"):
@@ -84,11 +193,15 @@ class Novedades:
         es = t.tm_hour * 60 + t.tm_min
         return desde <= es < hasta if desde <= hasta else es >= desde or es < hasta
 
-    def enviar(self, texto: str, foto: str | bytes | None = None, tipo: str = "", breve: str = "", ahora: float | None = None) -> None:
-        """`tipo`: uno de TIPOS, para que mande lo que has elegido; sin él se envía siempre. `breve`: lo que se lee si va en el de la mañana."""
-        if not self.puede or not texto:
+    def enviar(self, texto: str, foto: str | bytes | None = None, tipo: str = "", breve: str = "", ahora: float | None = None,
+               botones=None, canal: str = "") -> None:
+        """`tipo`: uno de TIPOS, para que mande lo que has elegido; sin él se envía siempre. `breve`: lo que se lee si va en el de la mañana.
+        `botones`: [(texto, acción)], solo si para ese tipo has elegido «Preguntar». `canal`: obliga a usar un bot."""
+        canal = canal or (self.canal(tipo) if tipo else "novedades")
+        if not texto or canal == "novedades" and not self.puede:
             return
         modo = self.modo(tipo) if tipo else "ya"
+        botones = botones if botones and modo == "preguntar" else None
         if modo == "no":
             return
         texto = texto.replace("Download Station", self.motor.nombre_gestor)
@@ -98,10 +211,11 @@ class Novedades:
                 self.manana[tipo] = self.manana[tipo][-200:]
                 self._guardar_manana()
             return
-        try:
-            avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto)
-        except avisos.ErrorAviso as e:
-            log.warning("Telegram: %s", e)
+        registrados = self._registrar(botones) if botones else None
+        if canal == "descargas" and self.motor.puente.encolar(texto, foto, registrados):
+            return
+        if self.puede:
+            self._telegram(texto, foto, registrados)
 
     def _guardar_manana(self) -> None:
         try:
@@ -120,17 +234,20 @@ class Novedades:
         with self._lock:
             todo, self.manana, self.enviado = self.manana, {}, hoy
             self._guardar_manana()
-        partes = ["☀️ <b>Buenos días. Esto es lo que ha pasado</b>"]
-        for tipo in (x for x in TIPOS if todo.get(x)):
-            lista = list(dict.fromkeys(todo[tipo]))
-            partes.append(f"\n<b>{TIPOS[tipo][0]}</b>\n" + "\n".join(lista[:12]) + (f"\ny {len(lista) - 12} más" if len(lista) > 12 else ""))
-        texto = ""
-        for p in partes:                             # un corte a medias rompería el formato
-            if len(texto) + len(p) > MAX_TEXTO:
-                texto += "\n\nHay más en la web, en Historial."
-                break
-            texto += "\n" * bool(texto) + p
-        self.enviar(texto)
+        for canal in CANALES:                         # uno por cada bot que tenga algo
+            partes = ["☀️ <b>Buenos días. Esto es lo que ha pasado</b>"]
+            for tipo in (x for x in TIPOS if todo.get(x) and self.canal(x) == canal):
+                lista = list(dict.fromkeys(todo[tipo]))
+                partes.append(f"\n<b>{TIPOS[tipo][0]}</b>\n" + "\n".join(lista[:12]) + (f"\ny {len(lista) - 12} más" if len(lista) > 12 else ""))
+            if len(partes) == 1:
+                continue
+            texto = ""
+            for p in partes:                         # un corte a medias rompería el formato
+                if len(texto) + len(p) > MAX_TEXTO:
+                    texto += "\n\nHay más en la web, en Historial."
+                    break
+                texto += "\n" * bool(texto) + p
+            self.enviar(texto, canal=canal)
         return True
 
     def _guardar(self) -> None:
@@ -183,7 +300,12 @@ class Novedades:
         if self.motor.puente.recoger(grupo, avisos.ficha(grupo), foto or d.get("poster")):
             return
         breve = "· " + html.escape(str(d.get("titulo") or grupo[0].get("nombre") or "")) + (f" · {n} episodios" if n > 1 else "")
-        self.enviar(avisos.ficha(grupo), foto or d.get("poster"), tipo="nuevo", breve=breve)
+        botones = []
+        if self.modo("nuevo") == "preguntar":         # ¿tenías otra versión de esta película?
+            botones = [(f"🗑 Quitar la de {texto}", {"accion": "quitar", "quitar": ruta, "queda": grupo[-1]["destino"]})
+                       for ruta, texto in self.motor.puente.otras_copias(grupo)]
+            botones += [("Quedarme con todas", {"accion": "nada"})] if botones else []
+        self.enviar(avisos.ficha(grupo), foto or d.get("poster"), tipo="nuevo", breve=breve, botones=botones)
 
     def revisar_plex(self, ahora: float | None = None) -> int:
         """Envía lo que Plex ya muestra. Devuelve cuántos avisos han salido."""

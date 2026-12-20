@@ -197,6 +197,25 @@ class Puente:
             self._guardar()
         return True
 
+    def encolar(self, texto: str, foto, botones: list[dict] | None) -> bool:
+        """Un aviso que has elegido recibir por el bot de descargas. False si el bot no está despierto."""
+        if not self.conectado or self.motor.reloj() - self.visto >= VIVO:
+            return False
+        with self._lock:
+            self.listos.append({"id": uuid.uuid4().hex[:12], "nombre": "", "texto": texto, "foto": foto.replace("/t/p/w154/", "/t/p/w500/") if isinstance(foto, str) else "",
+                                "imagen": base64.b64encode(foto).decode() if isinstance(foto, bytes) else "", "otras": [], "botones": botones or [],
+                                "fecha": self.motor.reloj()})
+            self.listos = self.listos[-MAXIMO:]
+            self._guardar()
+        return True
+
+    def otras_copias(self, grupo: list[dict]) -> list[tuple[str, str]]:
+        """Las otras versiones que ya tenías de la película que acaba de llegar: [(ruta, cómo es)]."""
+        h, d = grupo[-1], grupo[0]["detalle"]
+        if h["tipo"] != "pelicula" or d.get("fuente") != "tmdb" or not d.get("id"):
+            return []
+        return [(ruta, self._texto(ruta, a)) for ruta, a in self._copias(d["id"], menos=h["destino"])[:3]]
+
     def novedades(self, recibidos) -> list[dict]:
         """Lo listo. No se olvida hasta que el bot confirma que lo ha enviado."""
         if recibidos:
@@ -216,8 +235,9 @@ class Puente:
             self.ordenes = {i: o for i, o in self.ordenes.items() if ahora - o["fecha"] < 7 * 86400}
             if tarde or antes != len(self.esperados) + len(self.ordenes):
                 self._guardar()
-        for x in tarde:
-            self.motor.novedades.enviar(x["texto"], base64.b64decode(x["imagen"]) if x["imagen"] else x["foto"] or None, tipo="nuevo")
+        for x in tarde:                              # el bot no lo ha recogido: sale por el bot de novedades
+            self.motor.novedades.enviar(x["texto"], base64.b64decode(x["imagen"]) if x["imagen"] else x["foto"] or None,
+                                        canal="novedades")
 
     # ---- quitar la otra versión ---------------------------------------------------
     def quitar(self, id_) -> str:
@@ -225,6 +245,14 @@ class Puente:
             o = self.ordenes.get(str(id_))
         if not o:
             raise operaciones.ErrorOperacion("Eso ya está hecho o ha caducado.")
+        texto = self.quitar_copia(o)
+        with self._lock:
+            self.ordenes.pop(str(id_), None)
+            self._guardar()
+        return texto
+
+    def quitar_copia(self, o: dict) -> str:
+        """Quita de la biblioteca `o["quitar"]`, porque ya está `o["queda"]`. Su torrent sigue compartiendo."""
         p, fin, salida = self.motor.peliculas, threading.Event(), {}
 
         def trabajo():
@@ -238,9 +266,6 @@ class Puente:
                 p._guardar()
                 dias = self.motor.papelera.dias
                 salida["texto"] = "Quitada de la biblioteca. Su torrent sigue compartiendo." if libre < 0 else f"A la papelera, {dias} días." if dias else "Borrada."
-                with self._lock:
-                    self.ordenes.pop(str(id_), None)
-                    self._guardar()
             except (OSError, ErrorFuente, operaciones.ErrorOperacion) as e:
                 salida["error"] = str(e.strerror if isinstance(e, OSError) else e)
             finally:
@@ -254,8 +279,8 @@ class Puente:
 
     # ---- elegir los avisos desde el bot ---------------------------------------------
     def avisos(self, tipo=None) -> list[dict]:
-        from .novedades import MODOS, TIPOS
+        from .novedades import TIPOS
         n = self.motor.novedades
         if tipo in TIPOS:
-            n.elegir(tipo, MODOS[(MODOS.index(n.modo(tipo)) + 1) % len(MODOS)])
-        return [{"id": t, "nombre": x[0], "modo": n.modo(t)} for t, x in TIPOS.items()]
+            n.siguiente(tipo)
+        return [{"id": t, "nombre": x[0], "modo": n.modo(t), "bot": n.canal(t)} for t, x in TIPOS.items()]

@@ -80,6 +80,12 @@ AJUSTES_INICIALES = {
     "aviso_torrents": True,      # hasta la 2.23; ahora cada tipo se elige en «avisos»
     "avisos": {},                # {tipo: «ya», «manana» o «no»}; lo que no esté, como en novedades.TIPOS
     "avisos_hora": "09:00",      # cuándo llega lo de «por la mañana»
+    "avisos_bot": {},            # {tipo: «novedades» o «descargas»}: por qué bot llega cada aviso
+    "version_avisada": "",
+    "portainer_url": "",
+    "portainer_clave": "",
+    "portainer_stack": "organizador-medios",
+    "portainer_bot": "",         # el stack del bot de descargas, para actualizarlo a la vez
     "avisos_silencio": False,    # de noche no llega nada: se junta con lo de la mañana
     "avisos_callar": "23:00",
     "extras": [],                # partes opcionales que se enseñan en la web
@@ -122,7 +128,7 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "kavita_clave", "komga_clave", "smtp_contrasena", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
+            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "kavita_clave", "komga_clave", "smtp_contrasena", "portainer_clave", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
 MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers", "registro": "usar_registro"}
 EXTRAS = ("4k", "iso", "libros", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
@@ -197,6 +203,8 @@ class Configuracion:
             guardado["trackers"] = [{"id": "t1", "nombre": urllib.parse.urlsplit(url).hostname or url, "url": url, "token": token, "dias": None}]
         if "avisos" not in guardado and guardado.get("aviso_torrents") is False:
             guardado["avisos"] = {t: "no" for t in ("torrents", "arreglos", "limpieza")}
+        if guardado.get("telegram_botones") and "dudas" not in (guardado.get("avisos") or {}):      # hasta la 2.28 era aparte
+            guardado["avisos"] = {**(guardado.get("avisos") or {}), "dudas": "preguntar"}
         if "avisos" not in guardado and guardado.get("aviso_semanal") is False:
             guardado["avisos"] = {"semanal": "no"}
         if guardado.get("trackers") and "usar_trackers" not in guardado:      # quien ya lo usaba lo sigue usando

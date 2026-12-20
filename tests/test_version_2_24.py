@@ -199,5 +199,5 @@ def test_quitar_la_otra_version_sin_cortar_su_torrent(cine):  # noqa: F811
 
 def test_cambiar_avisos_desde_el_bot(entorno):  # noqa: F811
     p = conectar(entorno[2])
-    assert next(x for x in p.avisos("nuevo") if x["id"] == "nuevo")["modo"] == "manana" and len(p.avisos("inventado")) == 10
+    assert next(x for x in p.avisos("nuevo") if x["id"] == "nuevo")["modo"] == "manana" and len(p.avisos("inventado")) == 11
     assert avisos.MAX_PIE == 1024

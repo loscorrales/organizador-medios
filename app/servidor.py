@@ -186,7 +186,8 @@ class App:
                 "recientes": self._con_espacio(self.historial.lista(8)), "extras": self.config.get("extras", []),
                 "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.gestor().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
-                "nueva": self.motor.version.nueva, "avanzada": bool(self.config.get("vista_avanzada")), "packs": bool(self.config.get("temporadas_packs")), "tracker": self.motor.tracker().configurado,
+                "nueva": self.motor.version.nueva, "actualizable": self.motor.actualizador.configurado, "actualizando": self.motor.actualizador.en_curso,
+                "error_actualizar": self.motor.actualizador.error, "avanzada": bool(self.config.get("vista_avanzada")), "packs": bool(self.config.get("temporadas_packs")), "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
 
     @staticmethod
@@ -319,6 +320,7 @@ class App:
         ("GET", r"/api/libros", "libros_estado", True),
         ("POST", r"/api/libros/enviar", "enviar_libro", True),
         ("GET", r"/api/libros/portada", "portada_libro", True),
+        ("POST", r"/api/actualizar", "actualizar_app", True),
         ("GET", r"/api/buscar-todo", "buscar_todo", True),
         ("GET", r"/api/estadisticas", "estadisticas", True),
         ("POST", r"/api/peliculas/luego", "idioma_luego", True),
@@ -382,7 +384,9 @@ class App:
     def ajustes(self, ctx, cuerpo, q):
         c = self.motor.compartiendo
         return {**self.config.publicos(), "mediainfo": mediainfo.disponible(), "gestor": self.motor.cual_gestor, "gestor_da_torrent": self.motor.gestor().da_torrent, "gestores": [
-            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso, "tipos_aviso": [{"id": t, "nombre": n, "detalle": d, "modo": self.motor.novedades.modo(t)} for t, (n, d, _) in novedades.TIPOS.items()], "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
+            {"id": i, "nombre": n, "ejemplo": e, "usuario": u, "ayuda": a} for i, (_, n, e, u, a) in GESTORES.items()], "compartiendo_error": c.error, "compartiendo_en_curso": c.en_curso, "tipos_aviso": [{"id": t, "nombre": n, "detalle": d, "modo": self.motor.novedades.modo(t), "modos": list(novedades.Novedades.modos(t)),
+                            "pregunta": novedades.PREGUNTAN.get(t, ""), "bot": self.motor.novedades.canal(t)} for t, (n, d, _) in novedades.TIPOS.items()],
+            "bot_conectado": self.motor.puente.conectado, "actualizador": self.motor.actualizador.estado(), "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
 
     @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
@@ -418,7 +422,15 @@ class App:
                     nombres = {"pelicula": "películas", "musica": "música", "serie": "series"}
                     raise ErrorHTTP(400, f"Formato de {nombres.get(tipo, tipo)}: {e}") from e
                 cambios[clave] = str(valor).strip()
-            elif clave in ("kavita_url", "komga_url"):
+            elif clave in ("portainer_stack", "portainer_bot"):
+                texto = str(valor or "").strip()
+                if texto and not re.fullmatch(r"[\w.-]{1,64}", texto):
+                    raise ErrorHTTP(400, "Ese nombre de stack no es válido.")
+                cambios[clave] = texto or ("organizador-medios" if clave == "portainer_stack" else "")
+            elif clave == "avisos_bot":
+                v = valor if isinstance(valor, dict) else {}
+                cambios[clave] = {**(self.config.get("avisos_bot") or {}), **{t: c for t, c in v.items() if t in novedades.TIPOS and c in novedades.CANALES}}
+            elif clave in ("kavita_url", "komga_url", "portainer_url"):
                 cambios[clave] = limpiar_url(str(valor or ""))
             elif clave in ("smtp_servidor", "smtp_usuario", "smtp_remitente", "lector_correo", "cwa_carpeta"):
                 texto = str(valor or "").strip()[:300]
@@ -440,7 +452,7 @@ class App:
                     raise ErrorHTTP(400, "Escribe un número.") from e
             elif clave == "avisos":
                 v = valor if isinstance(valor, dict) else {}
-                cambios[clave] = {**(self.config.get("avisos") or {}), **{t: m for t, m in v.items() if t in novedades.TIPOS and m in novedades.MODOS}}
+                cambios[clave] = {**(self.config.get("avisos") or {}), **{t: m for t, m in v.items() if t in novedades.TIPOS and m in novedades.Novedades.modos(t)}}
             elif clave in ("ritmo_desde", "ritmo_hasta", "avisos_hora", "avisos_callar"):
                 if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", str(valor)):
                     raise ErrorHTTP(400, "Esa hora no es válida.")
@@ -554,6 +566,8 @@ class App:
                                                  valor("opensubtitles_contrasena")).probar()}
             if servicio == "tvmaze":
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
+            if servicio == "portainer":
+                return {"mensaje": self.motor.actualizador.probar(valor)}
             if servicio in ("kavita", "komga", "correo"):
                 try:
                     return {"mensaje": self.motor.lectores.probar(servicio, valor)}
@@ -1122,6 +1136,12 @@ class App:
     def libros_estado(self, ctx, cuerpo, q):
         return self.motor.lectores.estado()
 
+    def actualizar_app(self, ctx, cuerpo, q):
+        try:
+            return {"texto": self.motor.actualizador.actualizar()}
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
     def portada_libro(self, ctx, cuerpo, q):
         try:
             datos, tipo = self.motor.lectores.portada(str(q.get("ruta") or ""))
@@ -1359,6 +1379,9 @@ class App:
                 return {"texto": texto}
             if orden == "avisos":
                 return {"avisos": p.avisos(cuerpo.get("cambiar"))}
+            if orden == "boton":
+                texto, final = self.motor.novedades.pulsar(str(cuerpo.get("id") or ""))
+                return {"texto": texto, "final": final}
         except operaciones.ErrorOperacion as e:
             raise ErrorHTTP(400, str(e)) from e
         return {"ok": True, "version": __version__}

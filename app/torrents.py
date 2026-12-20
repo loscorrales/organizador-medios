@@ -18,7 +18,7 @@ from . import recorrido, enlaces, ocultas, operaciones, resembrar
 from .analizador import EXT_AUDIO, EXT_SUBTITULOS, EXT_VIDEO, analizar
 from .comparar import normalizar
 from .descargas import Indice, Torrent
-from .novedades import Arreglo, Borrado
+from .novedades import Arreglo, Borrado, Parado
 from .red import ErrorFuente
 
 log = logging.getLogger("torrents")
@@ -947,7 +947,7 @@ class Vigilante:
                 motivo = "le falta algún archivo en Descargas" if t["faltan"] else \
                     "Download Station lo da por terminado (revisa su límite de ratio o de tiempo)" \
                     if t["estado"] == "finished" else f"error: {t['error'] or 'desconocido'}"
-                mensajes.append(f"«{t['titulo']}» ha dejado de compartir: {motivo}.")
+                mensajes.append(Parado(f"«{t['titulo']}» ha dejado de compartir: {motivo}.", "" if t["faltan"] else id_))
         for t in datos["compartiendo"]:
             self._reintentos.pop(t["id"], None)
             self._avisados.discard(t["id"])

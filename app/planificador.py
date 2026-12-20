@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 
-from .novedades import Arreglo, Borrado
+from .novedades import Arreglo, Borrado, Parado
 from .red import ErrorFuente
 
 log = logging.getLogger("planificador")
@@ -177,7 +177,19 @@ class Planificador(threading.Thread):
                     log.info("Estadísticas: %s", e)
         self.motor.resumen.revisar(ahora)
         self.motor.version.revisar(ahora)
+        self._avisar_version()
         self._cuidar(ahora)
+
+    def _avisar_version(self) -> None:
+        """Una vez por versión. Con «Preguntar», con un botón para actualizar si Portainer está conectado."""
+        v = self.motor.version.nueva
+        if not v or v["version"] == self.config.get("version_avisada"):
+            return
+        self.config.actualizar({"version_avisada": v["version"]})
+        cambios = "\n".join("· " + html.escape(c) for c in v["cambios"][:6])
+        botones = [("⬆️ Actualizar", {"accion": "actualizar"}), ("Luego", {"accion": "nada"})] if self.motor.actualizador.configurado else None
+        self.motor.novedades.enviar(f"🆕 <b>Versión {html.escape(v['version'])} del organizador</b>\n{cambios}", tipo="version",
+                                    breve=f"· {html.escape(v['version'])}", botones=botones)
 
     @staticmethod
     def _seguro(trabajo) -> str:
@@ -188,7 +200,15 @@ class Planificador(threading.Thread):
             return ""
 
     def _avisar_torrents(self, mensajes: list[str]) -> None:
-        """Un mensaje por tipo. Si son muchos, los primeros y cuántos más."""
+        """Un mensaje por tipo. Si son muchos, los primeros y cuántos más.
+        Con «Preguntar», cada torrent que se puede reanudar va aparte, con sus botones."""
+        n = self.motor.novedades
+        if n.pregunta("torrents"):
+            sueltos = [m for m in mensajes if isinstance(m, Parado) and m.tid][:MAX_LINEAS]
+            for m in sueltos:
+                n.enviar("⚠️ <b>Torrents</b>\n" + html.escape(m) + "\n¿Lo reanudo?", tipo="torrents",
+                         botones=[("▶️ Reanudar", {"accion": "reanudar", "tid": m.tid}), ("Dejarlo así", {"accion": "nada"})])
+            mensajes = [m for m in mensajes if not any(m is x for x in sueltos)]
         for tipo, titulo, suyos in (("torrents", "⚠️ <b>Torrents</b>", [m for m in mensajes if not isinstance(m, (Arreglo, Borrado))]),
                                     ("arreglos", "🔧 <b>Arreglado</b>", [m for m in mensajes if isinstance(m, Arreglo)]),
                                     ("borrados", "🗑 <b>Borrados del tracker</b>", [m for m in mensajes if isinstance(m, Borrado)])):
