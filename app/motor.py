@@ -51,6 +51,7 @@ from .series import Series
 from .tmdb import TMDB
 from .torrents import Vigilante
 from .actualizar import Actualizador
+from .reetiquetar import Reetiquetar
 from .version import Version
 from .tracker import Tracker, Trackers
 
@@ -133,6 +134,7 @@ class Motor:
         self.revincular = Revincular(self)
         self.version = Version(config)
         self.actualizador = Actualizador(self)
+        self.reetiquetar = Reetiquetar(self)
         self.puente = Puente(self)
         self.salud = Salud(self)
         self.cruzado = Cruzado(self)
