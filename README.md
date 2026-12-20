@@ -643,7 +643,8 @@ en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
 En **Ajustes → Avisos** eliges para cada tipo **al momento**, **por la mañana** (todo junto), **preguntarme**
 (con botones) o **nunca**. Preguntan: lo nuevo (si ya tenías otra versión, ¿la quito?), las dudas (¿qué es?),
 los torrents parados (¿lo reanudo?) y la versión nueva (¿actualizo?). Si tienes conectado el bot de descargas,
-también eliges por qué bot llega cada cosa. Para preguntar por el bot de novedades, ese bot tiene que ser solo
+también eliges por qué bot llega cada cosa: todo va por el de novedades salvo lo que pongas en el de descargas,
+aunque lo pidieras desde él. Para preguntar por el bot de novedades, ese bot tiene que ser solo
 del organizador.
 
 ### Actualizar desde la web

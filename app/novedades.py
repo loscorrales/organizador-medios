@@ -297,8 +297,11 @@ class Novedades:
 
     def ficha(self, grupo: list[dict], foto: bytes | None = None) -> None:
         d, n = grupo[0]["detalle"], len(grupo)
-        if self.motor.puente.recoger(grupo, avisos.ficha(grupo), foto or d.get("poster")):
-            return
+        if self.canal("nuevo") == "descargas":       # lo nuevo, por el bot de descargas: con sus botones si lo pidió él
+            if self.motor.puente.recoger(grupo, avisos.ficha(grupo), foto or d.get("poster")):
+                return
+        else:                                        # por el de novedades, aunque se pidiera desde el bot de descargas
+            self.motor.puente.callar(grupo)
         breve = "· " + html.escape(str(d.get("titulo") or grupo[0].get("nombre") or "")) + (f" · {n} episodios" if n > 1 else "")
         botones = []
         if self.modo("nuevo") == "preguntar":         # ¿tenías otra versión de esta película?
