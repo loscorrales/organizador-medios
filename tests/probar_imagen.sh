@@ -25,7 +25,12 @@ print(duracion, huella[:30])
 assert duracion == 15 and len(huella) > 20
 PY
 # Un vídeo de verdad, para comprobar la resolución y los códecs.
-sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+# Un repositorio ajeno caído (pasó con el de Microsoft) no debe tirar la prueba: se ignora y se instala lo que se pueda.
+sudo apt-get update -qq -o APT::Update::Error-Mode=any 2>/dev/null || sudo apt-get update -qq || true
+sudo apt-get install -y -qq ffmpeg >/dev/null || true
+if ! command -v ffmpeg >/dev/null; then
+  echo "AVISO: no se pudo instalar ffmpeg en el equipo de pruebas; se salta la prueba del vídeo."
+else
 ffmpeg -loglevel error -f lavfi -i testsrc=s=1920x800:d=2 -f lavfi -i sine=d=2 -c:v libx265 -x265-params log-level=error \
   -c:a ac3 -ac 6 -metadata:s:a:0 language=spa /tmp/v.mkv
 docker exec -i prueba sh -c "cat > /tmp/v.mkv" < /tmp/v.mkv
@@ -36,6 +41,7 @@ print(d)
 assert (d["resolucion"], d["codec_audio"], d["canales"], d["idiomas_audio"]) == ("1080p", "AC3", "5.1", ["ES"]), d
 assert d["codec_video"] in ("x265", "HEVC"), d
 PY
+fi
 # Enlaces de verdad: mismo disco (no ocupa el doble) y entre dos discos distintos.
 mkdir -p /tmp/medios/{Descargas,Peliculas} && head -c 300M /dev/urandom > /tmp/medios/Descargas/Dune.2021.1080p.mkv && sudo chown -R 1026:100 /tmp/medios
 docker run --rm -i --user 1026:100 -v /tmp/medios:/volume2/Datos --mount type=tmpfs,destination=/volume4,tmpfs-mode=1777 -e RAICES=/volume4,/volume2 \
