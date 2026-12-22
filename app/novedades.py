@@ -40,6 +40,9 @@ PREGUNTAN = {
 CANALES = ("novedades", "descargas")
 CADUCA_BOTON = 7 * 86400
 MAX_TEXTO = 3800
+SEGUIDOS = 8                 # avisos por minuto; Telegram corta si llegan muchos de golpe, así que el resto va junto
+JUNTAR = 20                  # segundos que se espera para reunirlos
+CADUCA_AVISO = 86400
 
 
 class Parado(str):
@@ -91,6 +94,16 @@ class Novedades:
                 self.acciones = {str(k): v for k, v in json.load(f).items() if isinstance(v, dict)}
         except (OSError, ValueError, AttributeError):
             self.acciones = {}
+
+        self.ruta_cola = os.path.join(motor.config.carpeta, "avisos-cola.json")
+        self._recientes: list[float] = []
+        self._no_antes = 0.0
+        self._enviando = threading.Lock()
+        try:
+            with open(self.ruta_cola, encoding="utf-8") as f:
+                self.cola = [x for x in json.load(f) if isinstance(x, dict) and x.get("texto")]
+        except (OSError, ValueError, TypeError):
+            self.cola = []
 
     @property
     def puede(self) -> bool:
@@ -176,15 +189,88 @@ class Novedades:
                     self._guardar_botones()
         return texto, final
 
+    def _mandar(self, texto: str, foto, botones: list[dict] | None) -> None:
+        pares = [(b["texto"], f"bt:{b['id']}") for b in botones] if botones and self.motor.botones.escucha else None
+        avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto, *([pares] if pares else []))
+
     def _telegram(self, texto: str, foto, botones: list[dict] | None) -> None:
+        """Al momento, salvo que haya otros esperando o vayan demasiados seguidos: entonces, a la cola."""
+        ahora = time.time()
+        with self._lock:
+            self._recientes = [x for x in self._recientes if ahora - x < 60]
+            directo = not self.cola and len(self._recientes) < SEGUIDOS
+            if directo:
+                self._recientes.append(ahora)
+        espera = JUNTAR
+        if directo:
+            try:
+                return self._mandar(texto, foto, botones)
+            except avisos.ErrorAviso as e:
+                if not e.espera:
+                    log.warning("Telegram: %s", e)
+                    return None
+                log.info("Telegram: %s Se reintentará en %s s.", e, e.espera)
+                espera = e.espera
+        with self._lock:
+            if not self.cola or espera != JUNTAR:
+                self._no_antes = max(self._no_antes, ahora + espera)
+            self.cola.append({"texto": texto, "foto": foto if isinstance(foto, str) else None, "botones": botones, "fecha": ahora})
+            self.cola = self.cola[-200:]
+            self._guardar_cola()
+        return None
+
+    def _guardar_cola(self) -> None:
         try:
-            pares = [(b["texto"], f"bt:{b['id']}") for b in botones] if botones and self.motor.botones.escucha else None
-            if pares:
-                avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto, pares)
+            with open(self.ruta_cola + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.cola, f, ensure_ascii=False)
+            os.replace(self.ruta_cola + ".tmp", self.ruta_cola)
+        except OSError as e:
+            log.warning("No se pudieron guardar los avisos en espera: %s", e.strerror)
+
+    def _siguiente_lote(self) -> list[dict]:
+        """El primero y los que quepan detrás en el mismo mensaje. Los que llevan botones van solos."""
+        lote, largo = [], 0
+        for x in self.cola:
+            if lote and (x.get("botones") or lote[0].get("botones") or largo + len(x["texto"]) > MAX_TEXTO):
+                break
+            lote.append(x)
+            largo += len(x["texto"]) + 10
+        return lote
+
+    def revisar_cola(self, ahora: float | None = None) -> int:
+        """Envía lo que esperaba, varios en un mensaje. Nada sale de la cola hasta que Telegram lo acepta."""
+        ahora = ahora or time.time()
+        if not self.cola or ahora < self._no_antes or not self._enviando.acquire(blocking=False):
+            return 0
+        mensajes = 0
+        try:
+            with self._lock:
+                self.cola = [x for x in self.cola if ahora - x.get("fecha", 0) < CADUCA_AVISO] if self.puede else []
+                self._guardar_cola()
+            while self.cola and mensajes < SEGUIDOS:
+                with self._lock:
+                    lote = self._siguiente_lote()
+                try:
+                    if len(lote) == 1:
+                        self._mandar(lote[0]["texto"], lote[0].get("foto"), lote[0].get("botones"))
+                    else:
+                        self._mandar("\n\n· · ·\n\n".join(x["texto"] for x in lote), None, None)
+                except avisos.ErrorAviso as e:
+                    if e.espera:
+                        self._no_antes = ahora + e.espera
+                        log.info("Telegram: %s Se reintentará en %s s.", e, e.espera)
+                        break
+                    log.warning("Telegram: %s", e)
+                mensajes += 1
+                with self._lock:
+                    self.cola = [x for x in self.cola if not any(x is y for y in lote)]
+                    self._guardar_cola()
             else:
-                avisos.telegram(self.config.get("telegram_token"), self.config.get("telegram_chat"), texto, foto)
-        except avisos.ErrorAviso as e:
-            log.warning("Telegram: %s", e)
+                if self.cola:
+                    self._no_antes = ahora + 60
+        finally:
+            self._enviando.release()
+        return mensajes
 
     def _de_noche(self, ahora: float) -> bool:
         if not self.config.get("avisos_silencio"):

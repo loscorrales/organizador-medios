@@ -1622,16 +1622,18 @@ const archivosIdioma = (caja) => pedirColeccion(caja, "idioma", (d, resumen) => 
 });
 
 const archivosSoltar = (caja) => pedirColeccion(caja, "soltar", (d, resumen, otra) => {
-  const l = d.torrents;
+  const l = d.torrents, gana = l.reduce((s, x) => s + x.libera, 0);
   caja.innerHTML = !d.ds ? sinNada("Conecta Download Station en Ajustes.") : `<p class="suave nota-lista">Han cumplido ${d.dias ? `los ${d.dias} días de tu tracker` : "al menos 3 días"}, tienen ratio 1 o más y 10 semillas o más. Tus películas no se tocan.</p>
-    ${l.length ? `<div class="fila"><label class="campo" style="flex:1">¿Cuánto sitio quieres hacer? (GB)<input type="number" min="1" id="gb-hacer" placeholder="Ej.: 200"></label></div><p class="suave">Se eligen solos los más grandes hasta llegar. Solo cuando tú lo pidas.</p><section><h3 class="grupo">${l.length} que puedes quitar</h3><div class="tarjeta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="q">Elegir todos</label></div>${l.map((x, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="q"><span><b>${esc(x.titulo)}</b><small>Ratio ${x.ratio.toLocaleString("es-ES")} · ${x.semillas} semillas · ${x.dias} días${x.libera ? ` · podrás liberar ${tamano(x.libera)} en Limpiar` : ""}</small></span></label></div>`).join("")}</div></section>${barra("", "soltar", "peligro")}` : sinNada("Ahora mismo no hay ninguno. Necesitan el tiempo mínimo, ratio 1 y 10 semillas.")}`;
+    ${l.length && !gana ? '<p class="suave nota-lista">Ninguno ocupa sitio: son accesos a tu biblioteca. Quitarlos no libera espacio.</p>' : ""}
+    ${l.length ? `${gana ? `<div class="fila"><label class="campo" style="flex:1">¿Cuánto sitio quieres hacer? (GB)<input type="number" min="1" id="gb-hacer" placeholder="Ej.: 200"></label></div><p class="suave" id="gb-nota">Como mucho, ${tamano(gana)}. Se eligen solos los que más liberan hasta llegar.</p>` : ""}<section><h3 class="grupo">${l.length} que puedes quitar</h3><div class="tarjeta"><div class="torrent"><label class="marcar"><input type="checkbox" data-todos="q">Elegir todos</label></div>${l.map((x, i) => `<div class="torrent"><label class="marcar"><input type="checkbox" data-i="${i}" data-grupo="q"><span><b>${esc(x.titulo)}</b><small>Ratio ${x.ratio.toLocaleString("es-ES")} · ${x.semillas} semillas · ${x.dias} días${x.libera ? ` · podrás liberar ${tamano(x.libera)} en Limpiar` : " · no ocupa sitio"}</small></span></label></div>`).join("")}</div></section>${barra("", "soltar", "peligro")}` : sinNada("Ahora mismo no hay ninguno. Necesitan el tiempo mínimo, ratio 1 y 10 semillas.")}`;
   if (!l.length) return;
   const marcados = elegibles(caja, $("#soltar", caja), (m) => `Dejar de compartir ${m.length}`);
-  $("#gb-hacer", caja).oninput = (e) => {
+  if (gana) $("#gb-hacer", caja).oninput = (e) => {
     let falta = (+e.target.value || 0) * 1024 ** 3;
-    const orden = l.map((x, i) => [x, i]).sort((a, b) => (b[0].libera || b[0].tamano || 0) - (a[0].libera || a[0].tamano || 0));
+    const orden = l.map((x, i) => [x, i]).filter(([x]) => x.libera).sort((a, b) => b[0].libera - a[0].libera);
     $$("[data-i]", caja).forEach((c) => (c.checked = false));
-    for (const [x, i] of orden) { if (falta <= 0) break; $(`[data-i="${i}"]`, caja).checked = true; falta -= x.libera || x.tamano || 0; }
+    for (const [x, i] of orden) { if (falta <= 0) break; $(`[data-i="${i}"]`, caja).checked = true; falta -= x.libera; }
+    $("#gb-nota", caja).textContent = falta > 0 ? `No llega: entre todos liberan ${tamano(gana)}.` : `Como mucho, ${tamano(gana)}. Se eligen solos los que más liberan hasta llegar.`;
     caja.dispatchEvent(new Event("change"));
   };
   $("#soltar", caja).onclick = async () => {
@@ -1941,10 +1943,10 @@ async function pintarAyudaRatio(caja) {
   let d;
   try { d = await api("GET", "/api/torrents/ratio"); } catch { return; }
   if (!caja.isConnected || !d.mantener.length && !d.sobran.length) return;
-  const filas = (l) => `<div class="tarjeta">${l.map((t) => `<div class="torrent fino"><div><b title="${esc(t.titulo)}">${esc(t.titulo)}</b><small>${tamano(t.tamano)} · ${t.piden ? `${t.piden} lo están bajando · ` : ""}${t.semillas == null ? "" : t.semillas <= 1 ? "eres la única semilla · " : `${t.semillas} semillas · `}ratio ${t.ratio.toLocaleString("es-ES")}</small></div></div>`).join("")}</div>`;
+  const filas = (l) => `<div class="tarjeta">${l.map((t) => `<div class="torrent fino"><div><b title="${esc(t.titulo)}">${esc(t.titulo)}</b><small>${tamano(t.tamano)} · ${t.piden ? `${t.piden} lo están bajando · ` : ""}${t.semillas == null ? "" : t.semillas <= 1 ? "eres la única semilla · " : `${t.semillas} semillas · `}ratio ${t.ratio.toLocaleString("es-ES")}${t.libera == null ? "" : t.libera ? ` · <b>ganarías ${tamano(t.libera)}</b>` : " · no ocupa sitio"}</small></div></div>`).join("")}</div>`;
   $("#lista-t", caja).insertAdjacentHTML("afterend", P.mas(`Ayuda al ratio · ${d.mantener.length} te conviene mantener`, `
     ${d.mantener.length ? `<h3 class="grupo">Mantén estos: los piden y sois pocos</h3>${filas(d.mantener)}` : ""}
-    ${d.sobran.length ? `<h3 class="grupo">Estos ya no te suben nada</h3><p class="suave">Han cumplido con el tracker, nadie los está bajando y sobran semillas. Ocupan ${tamano(d.ocupan)} entre todos.</p>${filas(d.sobran)}<div><button class="boton pequeno" id="ir-soltar">Ir a «Dejar de compartir»</button></div>` : ""}`));
+    ${d.sobran.length ? `<h3 class="grupo">Estos ya no te suben nada</h3><p class="suave">Han cumplido con el tracker, nadie los está bajando y sobran semillas. ${d.libera ? `Quitándolos todos ganarías <b>${tamano(d.libera)}</b>: el resto son accesos a tu biblioteca y no ocupan.` : "Quitarlos no te daría sitio: son accesos a tu biblioteca y no ocupan. Puedes dejarlos compartiendo."}${d.total_sobran > d.sobran.length ? ` Aquí salen ${d.sobran.length} de ${d.total_sobran}.` : ""}</p>${filas(d.sobran)}<div><button class="boton pequeno" id="ir-soltar">Ir a «Dejar de compartir»</button></div>` : ""}`));
   if ($("#ir-soltar", caja)) $("#ir-soltar", caja).onclick = () => abrirSeccion("soltar");
 }
 

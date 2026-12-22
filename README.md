@@ -452,6 +452,9 @@ Torrents que puedes quitar sin que se note: han cumplido el tiempo mínimo del t
 tienen ratio 1 o más y al menos 10 semillas. Se quitan del gestor con sus
 accesos directos; la biblioteca no se toca.
 
+Cada uno dice cuánto sitio ganarías de verdad. Un acceso directo o un enlace duro a la
+biblioteca no ocupa nada, así que quitarlo no libera espacio.
+
 ### Lo que nadie ve
 
 Películas que llevan más de un año en Plex y que, según su historial, nadie ha visto ni
@@ -753,6 +756,9 @@ carpeta de Descargas con más sitio, siempre que quepa, y al terminar se ordena 
 En **Ajustes → Avisos**, para cada tipo: al momento, por la mañana (todo en un mensaje) o
 nunca. También puedes pedir silencio de noche. Con los botones de Telegram activados se cambia
 desde el chat con `/avisos`, y con el bot de descargas conectado, con `/notificaciones`.
+
+Si Telegram no responde o rechaza un aviso por ir muchos seguidos, no se pierde: espera, se
+reintenta durante un día y, si se acumulan, llegan varios en un mensaje.
 
 ### Bot de descargas
 
