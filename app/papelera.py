@@ -60,6 +60,7 @@ class Papelera:
             return 0
         if not self.dias:
             shutil.rmtree(ruta) if carpeta else os.remove(ruta)
+            self.motor.informe.borrado(tamano)
             return tamano
         id_ = uuid.uuid4().hex[:12]
         sitio = os.path.join(self._raiz(ruta), CARPETA, id_, os.path.basename(origen or ruta))
@@ -75,6 +76,7 @@ class Papelera:
                 self._guardar()
                 os.rmdir(os.path.dirname(sitio))
                 raise
+        self.motor.informe.borrado(tamano)
         log.info("A la papelera: %s", origen or ruta)
         return 0
 

@@ -11,12 +11,13 @@ import shutil
 
 from . import formatos, libros, operaciones
 from .analizador import EXT_AUDIO, EXT_ISO, EXT_VIDEO, analizar, es_extra
+from .comics import EXT_COMIC
 from .comparar import normalizar
 from .red import ErrorFuente
 
 log = logging.getLogger("reetiquetar")
 
-TIPOS = ("auto", "pelicula", "serie", "anime", "musica", "libro")
+TIPOS = ("auto", "pelicula", "serie", "anime", "musica", "libro", "audiolibro", "comic")
 QUE = ("archivo", "carpeta", "ambas")
 MAXIMO = 5000
 BASE = "/\0reetiquetar"                     # destino de mentira: solo interesa la parte del formato
@@ -58,8 +59,9 @@ class Reetiquetar:
     def _vale(ruta: str, nombre: str, tipo: str) -> bool:
         ext = os.path.splitext(nombre)[1].lower()
         video, audio = ext in EXT_VIDEO or ext == EXT_ISO, ext in EXT_AUDIO
-        libro = not video and not audio and bool(libros.es_libro(ruta, nombre))
-        return {"pelicula": video, "serie": video, "anime": video, "musica": audio, "libro": libro}.get(tipo, video or audio or libro)
+        comic = ext in EXT_COMIC
+        libro = not video and not audio and not comic and bool(libros.es_libro(ruta, nombre))
+        return {"pelicula": video, "serie": video, "anime": video, "musica": audio and ext != ".m4b", "audiolibro": audio, "libro": libro, "comic": comic}.get(tipo, video or audio or libro or comic)
 
     def _archivos(self) -> list[tuple[str, str]]:
         """[(archivo, lo que elegiste del que sale)]."""
@@ -85,7 +87,7 @@ class Reetiquetar:
     def _tarea(self) -> dict:
         tipo = self.opciones["tipo"]
         return {"id": "reetiquetar", "nombre": "Reetiquetar", "origen": "/", "modo": "mover", "solo_anime": tipo == "anime",
-                **{c: BASE for c in ("destino_peliculas", "destino_series", "destino_anime", "destino_musica", "destino_libros", "destino_iso")}}
+                **{c: BASE for c in ("destino_peliculas", "destino_series", "destino_anime", "destino_musica", "destino_libros", "destino_audiolibros", "destino_comics", "destino_iso")}}
 
     def _bases(self) -> set[str]:
         """Las carpetas de tus tareas: de ahí no se sube nunca."""
@@ -138,7 +140,10 @@ class Reetiquetar:
             forzar = {"tipo": "serie" if tipo == "anime" else tipo}
         try:
             tamano = os.path.getsize(ruta)
-            item = self.motor.preparar(self._tarea(), ruta, tamano, forzar)
+            if tipo in ("audiolibro", "musica") and ruta.lower().endswith(tuple(EXT_AUDIO)):
+                item = self.motor.preparar_audio(self._tarea(), ruta, tamano, forzar, tipo)
+            else:
+                item = self.motor.preparar(self._tarea(), ruta, tamano, forzar)
         except Exception as e:  # noqa: BLE001 — uno que falla no para los demás
             log.info("%s: %s", ruta, e)
             item = {"origen": ruta, "nombre": os.path.basename(ruta), "estado": "error", "motivo": str(getattr(e, "strerror", None) or e), "analisis": {"tipo": "pelicula", "titulo": ""}}

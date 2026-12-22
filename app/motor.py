@@ -9,8 +9,9 @@ import os
 import re
 import threading
 import time
+from dataclasses import replace
 
-from . import libros, enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
+from . import audiolibros, comics, libros, enlaces, formatos, mediainfo, musica, nombres, operaciones, subtitulos
 from .analizador import EXT_AUDIO, EXT_INCOMPLETOS, EXT_ISO, EXT_VIDEO, Analisis, analizar, es_extra
 from .comparar import Coincidencia
 from .configuracion import DESTINOS, Configuracion
@@ -52,6 +53,8 @@ from .tmdb import TMDB
 from .torrents import Vigilante
 from .actualizar import Actualizador
 from .reetiquetar import Reetiquetar
+from .mudanza import Mudanza
+from .informe import Informe
 from .version import Version
 from .tracker import Tracker, Trackers
 
@@ -102,6 +105,10 @@ class ErrorTarea(Exception):
     pass
 
 
+# Lo que se lee o se escucha: su carpeta en la tarea.
+PAPEL = {"libro": "destino_libros", "audiolibro": "destino_audiolibros", "comic": "destino_comics"}
+
+
 class Motor:
     def __init__(self, config: Configuracion, historial: Historial):
         self.config = config
@@ -135,6 +142,9 @@ class Motor:
         self.version = Version(config)
         self.actualizador = Actualizador(self)
         self.reetiquetar = Reetiquetar(self)
+        self.mudanza = Mudanza(self)
+        self.informe = Informe(self)
+        self._audiolibros: dict[tuple[str, str], libros.Libro] = {}
         self.puente = Puente(self)
         self.salud = Salud(self)
         self.cruzado = Cruzado(self)
@@ -261,6 +271,13 @@ class Motor:
     def media(self, ruta: str) -> dict:
         return mediainfo.leer(ruta) if self.config.get("leer_mediainfo", True) else {}
 
+    # ---- pausar todo -----------------------------------------------------
+    @property
+    def pausado_hasta(self) -> float:
+        """Hasta cuándo no se hace nada automático; 0 si no está en pausa. Los torrents siguen compartiendo."""
+        hasta = float(self.config.get("pausa_hasta") or 0)
+        return hasta if hasta > time.time() else 0.0
+
     # ---- utilidades ------------------------------------------------------
 
     def validar_tarea(self, tarea: dict) -> None:
@@ -281,8 +298,8 @@ class Motor:
     def _base_destino(tarea: dict, info: Analisis) -> str:
         if info.tipo == "musica":
             return tarea.get("destino_musica") or ""
-        if info.tipo == "libro":
-            return tarea.get("destino_libros") or ""
+        if info.tipo in PAPEL:
+            return tarea.get(PAPEL[info.tipo]) or ""
         if info.tipo == "serie":
             return (info.anime and tarea.get("destino_anime")) or tarea.get("destino_series") or ""
         if info.es_4k and tarea.get("destino_peliculas_4k"):
@@ -345,7 +362,11 @@ class Motor:
                 es_iso = ext == EXT_ISO and bool(tarea.get("destino_iso"))
                 es_libro = bool(tarea.get("destino_libros")) and ext not in EXT_VIDEO | EXT_AUDIO and not os.path.islink(ruta) \
                     and bool(libros.es_libro(ruta, nombre))
-                es_audio = es_audio or es_libro                  # como la música: pequeños, sin mínimo de tamaño
+                es_comic = ext in comics.EXT_COMIC and bool(tarea.get("destino_comics"))
+                if ext == audiolibros.EXT_PROPIA:
+                    es_audio = bool(tarea.get("destino_audiolibros"))
+                quiza_libro = not es_audio and ext in EXT_AUDIO and ext != audiolibros.EXT_PROPIA and bool(tarea.get("destino_audiolibros"))
+                es_audio = es_audio or es_libro or es_comic or quiza_libro   # como la música: pequeños, sin mínimo de tamaño
                 if (ext not in EXT_VIDEO and not es_audio and not es_iso) or os.path.islink(ruta):
                     continue
                 try:
@@ -364,10 +385,16 @@ class Motor:
                         or (torrents and torrents.descargando(ruta, st.st_size)):
                     esperando.append({"origen": ruta, "nombre": nombre, "tamano": st.st_size})
                     continue
+                if quiza_libro and not self._es_audiolibro(ruta):    # se mira al final: hay que abrirlo
+                    continue
                 listos.append((ruta, st.st_size))
         return listos, esperando
 
-    def preparar(self, tarea: dict, ruta: str, tamano: int, forzar: dict | None = None) -> dict:
+    def preparar_audio(self, tarea: dict, ruta: str, tamano: int, forzar: dict | None, tipo: str) -> dict:
+        """Cuando dices tú si es música o un audiolibro."""
+        return self.preparar(tarea, ruta, tamano, forzar, audio=tipo)
+
+    def preparar(self, tarea: dict, ruta: str, tamano: int, forzar: dict | None = None, audio: str = "") -> dict:
         """Calcula qué es el archivo y dónde quedaría.
 
         `forzar` permite corregir a mano: {"tipo", "id", "fuente", "temporada",
@@ -389,7 +416,13 @@ class Motor:
             "estado": "revisar",
             "motivo": "",
         }
-        if os.path.splitext(nombre)[1].lower() in EXT_AUDIO:
+        ext_real = os.path.splitext(nombre)[1].lower()
+        if ext_real in comics.EXT_COMIC:
+            return self._preparar_comic(tarea, item, ext_real, carpeta_nombre, forzar)
+        if audio == "audiolibro" or not audio and (ext_real == audiolibros.EXT_PROPIA or ext_real in EXT_AUDIO and tarea.get("destino_audiolibros")
+                                                    and self._es_audiolibro(ruta)):
+            return self._preparar_audiolibro(tarea, item, ext_real, forzar)
+        if ext_real in EXT_AUDIO:
             return self._preparar_musica(tarea, item, forzar)
         if tarea.get("destino_libros") and os.path.splitext(nombre)[1].lower() not in EXT_VIDEO and (ext_libro := libros.es_libro(ruta, nombre)):
             return self._preparar_libro(tarea, item, ext_libro, forzar)
@@ -645,6 +678,73 @@ class Motor:
         item["destino"] = nombres.ruta(tarea["destino_libros"], partes, ext)
         return self._decidir(tarea, item, b.confianza, "" if b.autor else "No se sabe quién lo escribió. Compruébalo.")
 
+    def _es_audiolibro(self, ruta: str) -> bool:
+        return audiolibros.es(ruta, lambda: self.media(ruta).get("etiquetas"))
+
+    @staticmethod
+    def _numero(texto):
+        """Para el formato: entero si lo es («3» → 3, así se puede rellenar con ceros)."""
+        if not texto:
+            return None
+        try:
+            n = float(texto)
+        except ValueError:
+            return texto
+        return int(n) if n.is_integer() else texto
+
+    def _con_formato(self, tarea: dict, item: dict, tipo: str, datos: dict, ext: str, confianza: int, duda: str = "") -> dict:
+        campo = PAPEL[tipo]
+        if not tarea.get(campo):
+            item.update(estado="sin_destino", motivo=f"Esta tarea no tiene carpeta {DESTINOS[campo]}.")
+            return item
+        try:
+            partes = formatos.Formato(self.config.get(f"formato_{tipo}") or formatos.PREDETERMINADOS[tipo]).aplicar(datos)
+        except formatos.ErrorFormato as e:
+            item.update(estado="error", motivo=f"Formato de nombre: {e}")
+            return item
+        item["destino"] = nombres.ruta(tarea[campo], partes, ext)
+        return self._decidir(tarea, item, confianza, duda)
+
+    def _preparar_audiolibro(self, tarea: dict, item: dict, ext: str, forzar: dict | None) -> dict:
+        b, parte, disco = audiolibros.identificar(item["origen"], self.media(item["origen"]).get("etiquetas"), tarea["origen"])
+        if forzar:
+            for campo in ("autor", "titulo", "serie"):
+                if campo in forzar:
+                    setattr(b, campo, str(forzar[campo] or "").strip())
+            b.confianza, b.fuente = 100, "a mano"
+        elif self.config.get("libros_internet", True) and b.titulo and (b.confianza < 90 or not b.anio):
+            clave = (b.autor, b.titulo)                      # todas las partes son el mismo libro: se pregunta una vez
+            if clave not in self._audiolibros:
+                if len(self._audiolibros) > 500:
+                    self._audiolibros.clear()
+                self._audiolibros[clave] = self.fuentes_libros().completar(replace(b))
+            b = replace(self._audiolibros[clave])
+        item["analisis"] = Analisis("audiolibro", titulo=b.titulo, anio=b.anio).a_dict()
+        item["coincidencia"] = {**b.a_dict(), "libro": b.titulo, "titulo": f"{b.autor} - {b.titulo}" if b.autor else b.titulo, "id": None, "tipo": "audiolibro", "poster": None}
+        if not b.titulo:
+            item.update(estado="error", motivo="No se ha podido sacar el título del audiolibro.")
+            return item
+        datos = {"autor": b.autor or "Autor desconocido", "n": b.titulo, "serie": b.serie or None, "numero": self._numero(b.numero), "y": b.anio,
+                 "editorial": b.editorial or None, "parte": parte, "disco": disco, "fn": os.path.splitext(item["nombre"])[0], "ext": ext[1:]}
+        return self._con_formato(tarea, item, "audiolibro", datos, ext, b.confianza, "" if b.autor else "No se sabe quién lo escribió. Compruébalo.")
+
+    def _preparar_comic(self, tarea: dict, item: dict, ext: str, carpeta: str | None, forzar: dict | None) -> dict:
+        c = comics.identificar(item["origen"], item["nombre"], carpeta)
+        if forzar:
+            for campo in ("serie", "numero", "tomo", "autor"):
+                if campo in forzar:
+                    setattr(c, campo, str(forzar[campo] or "").strip())
+            c.confianza, c.fuente = 100, "a mano"
+        item["analisis"] = Analisis("comic", titulo=c.serie, anio=c.anio).a_dict()
+        rotulo = c.serie + (f" · tomo {c.tomo}" if c.tomo else "") + (f" · n.º {c.numero}" if c.numero else "")
+        item["coincidencia"] = {**c.a_dict(), "titulo": rotulo, "id": None, "tipo": "comic", "poster": None}
+        if not c.serie:
+            item.update(estado="error", motivo="No se ha podido sacar la serie del cómic.")
+            return item
+        datos = {"n": c.serie, "serie": c.serie, "numero": self._numero(c.numero), "tomo": self._numero(c.tomo), "t": c.titulo or None, "autor": c.autor or None,
+                 "y": c.anio, "editorial": c.editorial or None, "fn": os.path.splitext(item["nombre"])[0], "ext": ext[1:]}
+        return self._con_formato(tarea, item, "comic", datos, ext, c.confianza, "" if c.numero or c.tomo or c.anio else "No dice qué número es. Compruébalo.")
+
     def _libros_nuevos(self, rutas: list[str]):
         """Avisa a los lectores y deja buscada la portada de cada libro nuevo, para que la web la tenga al momento."""
         self.lectores.avisar(rutas)
@@ -808,7 +908,7 @@ class Motor:
             if not item.get("destino"):
                 raise operaciones.ErrorOperacion(item.get("motivo") or "Esta tarea no tiene carpeta para esto.")
             tipo = (item.get("analisis") or {}).get("tipo")
-            base = tarea.get("destino_iso") if origen.lower().endswith(EXT_ISO) else tarea.get("destino_libros") if tipo == "libro" \
+            base = tarea.get("destino_iso") if origen.lower().endswith(EXT_ISO) else tarea.get(PAPEL[tipo]) if tipo in PAPEL \
                 else self._base_destino(tarea, Analisis(**item["analisis"]))
             item["destino"] = nombres.ruta_libre(os.path.join(base, item["nombre"]))
             item.update(estado="listo", motivo="Con su nombre de siempre.")
@@ -898,7 +998,7 @@ class Motor:
                     mensajes.append("El enlace duro no era posible: " + (
                         "copiado." if modo_real == "copiar" else "movido, con acceso directo en Descargas."))
                 bajados = []
-                if tarea.get("descargar_subtitulos") and info.tipo not in ("musica", "libro"):
+                if tarea.get("descargar_subtitulos") and info.tipo not in ("musica", *PAPEL):
                     bajados, avisos_sub = self.bajar_subtitulos(destino, info, item.get("coincidencia") or {})
                     mensajes += avisos_sub
                     resumen["subtitulos"] = resumen.get("subtitulos", 0) + len(bajados)
@@ -929,7 +1029,7 @@ class Motor:
         for carpeta in carpetas_a_limpiar:
             operaciones.limpiar_restos(carpeta, tarea["origen"],
                                        (lambda r, n: bool(torrents.de(r, n))) if torrents else (lambda r, n: False))
-        libros_nuevos = [n["destino"] for n in novedades if n.get("tipo") == "libro" and n.get("destino")]
+        libros_nuevos = [n["destino"] for n in novedades if n.get("tipo") in PAPEL and n.get("destino")]
         if libros_nuevos:
             threading.Thread(target=self._libros_nuevos, args=(libros_nuevos,), daemon=True, name="lectores").start()
         try:
@@ -957,7 +1057,7 @@ class Motor:
     def subtitulos_de(self, id_operacion: int) -> dict:
         """Busca subtítulos para algo que ya está en la biblioteca."""
         op = self.historial.operacion(id_operacion)
-        if not op or op["estado"] != "hecho" or op["tipo"] == "musica" or not os.path.isfile(op["destino"] or ""):
+        if not op or op["estado"] != "hecho" or op["tipo"] in ("musica", *PAPEL) or not os.path.isfile(op["destino"] or ""):
             raise operaciones.ErrorOperacion("Ese vídeo ya no está en la biblioteca.")
         if not dentro_de_raices(op["destino"]):
             raise operaciones.ErrorOperacion("Ese vídeo está fuera de las carpetas permitidas.")
@@ -987,7 +1087,7 @@ class Motor:
         detalle["titulo"] = (c.get("artista_album") + " · " + c["album"] if c.get("artista_album") and c.get("album") else None) \
             if info.tipo == "musica" else detalle["titulo"]
         detalle["titulo"] = detalle["titulo"] or info.titulo or titulo
-        if c.get("id") and info.tipo not in ("musica", "libro") and (self.config.get("telegram_token") and self.config.get("aviso_ficha", True) or self.puente.conectado):
+        if c.get("id") and info.tipo not in ("musica", *PAPEL) and (self.config.get("telegram_token") and self.config.get("aviso_ficha", True) or self.puente.conectado):
             try:
                 detalle.update({k: v for k, v in self.fuente(c.get("fuente")).detalle(info.tipo, c["id"]).items() if v})
             except (ErrorFuente, ValueError) as e:

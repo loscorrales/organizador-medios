@@ -21,6 +21,9 @@ def main() -> None:
     log = logging.getLogger("organizador")
 
     config = Configuracion(DIR_CONFIG)
+    if os.environ.get("SIN_DOS_PASOS") == "1" and config.get("dos_pasos_secreto"):      # por si se pierde el móvil
+        config.actualizar({"dos_pasos_secreto": "", "dos_pasos_repuesto": []})
+        log.warning("Doble verificación quitada con SIN_DOS_PASOS. Quita ya esa variable y vuelve a activarla.")
     historial = Historial(os.path.join(DIR_CONFIG, "historial.db"))
     motor = Motor(config, historial)
     app = App(config, historial, motor, registro)

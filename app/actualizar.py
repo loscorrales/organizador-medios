@@ -80,7 +80,7 @@ class Actualizador:
     def actualizar(self) -> str:
         """Empieza a actualizar y contesta enseguida: el contenedor se reinicia a mitad."""
         if not self.configurado:
-            raise ErrorFuente("Conecta antes Portainer en Ajustes → Conexiones → Actualizar desde aquí.")
+            raise ErrorFuente("Conecta antes Portainer en Ajustes → Conexiones → Portainer.")
         if self.en_curso:
             return "Ya se está actualizando."
         self.en_curso, self.error, self.ultima = True, "", time.time()

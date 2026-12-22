@@ -24,6 +24,7 @@ duracion, huella = musica.AcoustID._fpcalc("/tmp/a.wav")
 print(duracion, huella[:30])
 assert duracion == 15 and len(huella) > 20
 PY
+docker exec prueba openssl version              # para el certificado del HTTPS
 # Un vídeo de verdad, para comprobar la resolución y los códecs.
 # Un repositorio ajeno caído (pasó con el de Microsoft) no debe tirar la prueba: se ignora y se instala lo que se pueda.
 sudo apt-get update -qq -o APT::Update::Error-Mode=any 2>/dev/null || sudo apt-get update -qq || true

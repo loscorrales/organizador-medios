@@ -37,6 +37,7 @@ AJUSTES_INICIALES = {
     "ds_recargar_solo": True,    # vuelve a cargar los torrents atascados sin preguntar
     "ocultar_carpetas": False,   # en Descargas, las que solo tienen accesos directos pasan a .enlaces
     "ds_dias_minimos": 7,        # lo que exige el tracker que compartas cada torrent; 0 = nada
+    "ds_ratio_minimo": 0,        # o hasta este ratio: el que lo alcanza ya no cuenta como H&R; 0 = solo el tiempo
     "telegram_botones": False,   # elegir desde Telegram lo que no se identifica; necesita un bot solo para esto
     "avisar_version": True,
     "pausar_sin_sitio": True,    # pausa las últimas descargas si no van a caber en su disco
@@ -82,6 +83,11 @@ AJUSTES_INICIALES = {
     "avisos_hora": "09:00",      # cuándo llega lo de «por la mañana»
     "avisos_bot": {},            # {tipo: «novedades» o «descargas»}: por qué bot llega cada aviso
     "version_avisada": "",
+    "pausa_hasta": 0,            # nada automático hasta esa hora
+    "https_activo": False,
+    "https_obligatorio": False,
+    "dos_pasos_secreto": "",
+    "dos_pasos_repuesto": [],    # huellas de los códigos de repuesto
     "portainer_url": "",
     "portainer_clave": "",
     "portainer_stack": "organizador-medios",
@@ -115,6 +121,10 @@ AJUSTES_INICIALES = {
     "formato_anime": PREDETERMINADOS["anime"],
     "formato_musica": PREDETERMINADOS["musica"],
     "formato_libro": PREDETERMINADOS["libro"],
+    "formato_audiolibro": PREDETERMINADOS["audiolibro"],
+    "formato_comic": PREDETERMINADOS["comic"],
+    "abs_url": "",               # Audiobookshelf
+    "abs_clave": "",
     "libros_internet": True,     # Open Library y Google Books completan lo que no dice el epub
     "isbndb_clave": "",
     "kavita_url": "", "kavita_clave": "", "komga_url": "", "komga_clave": "",
@@ -128,12 +138,12 @@ AJUSTES_INICIALES = {
 
 log = logging.getLogger("ajustes")
 SECRETOS = ("tmdb_clave", "tvdb_clave", "tvdb_pin", "omdb_clave", "acoustid_clave", "acoustid_usuario",
-            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "kavita_clave", "komga_clave", "smtp_contrasena", "portainer_clave", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
+            "opensubtitles_clave", "opensubtitles_contrasena", "isbndb_clave", "kavita_clave", "komga_clave", "abs_clave", "smtp_contrasena", "portainer_clave", "dos_pasos_secreto", "dos_pasos_repuesto", "telegram_token", "plex_token", "ds_contrasena", "ds_dispositivo", "gestor_contrasena")
 MODULOS = {"ordenar": "usar_ordenar", "torrents": "usar_torrents", "ficheros": "usar_archivos", "archivos": "archivos_avanzado", "discos": "usar_discos", "trackers": "usar_trackers", "registro": "usar_registro"}
-EXTRAS = ("4k", "iso", "libros", "anime", "musica", "subtitulos", "fuentes")
+EXTRAS = ("4k", "iso", "libros", "audiolibros", "comics", "anime", "musica", "subtitulos", "fuentes")
 DESTINOS = {"destino_peliculas": "de películas", "destino_peliculas_4k": "de películas 4K",
             "destino_series": "de series", "destino_anime": "de anime", "destino_musica": "de música", "destino_iso": "de discos ISO",
-            "destino_libros": "de libros"}
+            "destino_libros": "de libros", "destino_audiolibros": "de audiolibros", "destino_comics": "de cómics"}
 
 TAREA_INICIAL = {
     "nombre": "Nueva tarea",
@@ -146,6 +156,8 @@ TAREA_INICIAL = {
     "destino_musica": "",
     "destino_iso": "",           # los .iso de películas y series: Plex no los reproduce
     "destino_libros": "",        # epub, mobi, azw3…: «Autor/Título.epub»
+    "destino_audiolibros": "",   # .m4b y carpetas de .mp3
+    "destino_comics": "",        # .cbz y .cbr
     "solo_anime": False,         # todo lo que hay en el origen es anime
     "descargar_subtitulos": False,
     "modo": "mover",

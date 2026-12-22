@@ -153,7 +153,7 @@ antes de mover algo, pregunta al gestor si un torrent lo usa.
 
 ### Copias de seguridad
 
-En **Ajustes → Copias de seguridad**. Se guarda una por semana en `/config/copias`
+En **Ajustes → Seguridad → Copias de seguridad**. Se guarda una por semana en `/config/copias`
 y se conservan las 8 últimas. También puedes hacer una al momento, descargarla o
 restaurar un archivo en otra instalación.
 
@@ -227,7 +227,7 @@ torrent se para (se mira cada minuto), con aviso por Telegram:
 | Situación | Qué hace |
 |---|---|
 | Has movido la película a otro disco y el enlace se ha roto | La busca, comprueba el contenido con el `.torrent` y rehace el enlace. Si el disco se recorrió hace poco, puede tardar hasta 3 horas |
-| Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Gestor de torrents** |
+| Torrent atascado (*torrent duplicate*) | Lo vuelve a cargar, como mucho dos veces. Se desactiva en **Ajustes → Conexiones → Gestor de torrents** |
 | Has borrado de Descargas la carpeta o el acceso directo de un torrent que sigue en el gestor | Comprueba el contenido y rehace los accesos directos. Si quieres dejar de compartirlo, quítalo del gestor |
 | Torrent «finalizado» en Download Station con su archivo o acceso directo bien | Lo reanuda. Si sigue parado, lo vuelve a enlazar con su `.torrent`, de uno en uno y como mucho dos veces. Se desactiva en el mismo sitio |
 | Un torrent deja de compartir o el tracker lo borra | Solo avisa |
@@ -377,7 +377,7 @@ compartiéndose: esa no aparece aquí y no debes borrarla a mano.
 una única carpeta, `.enlaces`, y deja en su sitio un acceso directo a cada una, que
 File Station no enseña. El gestor las encuentra por el mismo camino, sin volver a
 cargar ni verificar nada. Las siguientes se ocultan solas; se desactiva en
-**Ajustes → Reglas y papelera**. No borres `.enlaces`.
+**Ajustes → Reglas y torrents → Reglas y papelera**. No borres `.enlaces`.
 
 Arriba aparece el espacio libre de cada disco y lo que falta por bajar.
 
@@ -437,7 +437,7 @@ Descargas y solo entonces se quita la de antes.
 
 Lo que quitas en Archivos, y lo que en Limpiar es copia única, se puede recuperar
 durante 7 días. Se queda en su mismo disco, en una carpeta oculta, y **ocupa espacio
-hasta que se vacía**. Los días se cambian en **Ajustes → Reglas y papelera**; con 0 se
+hasta que se vacía**. Los días se cambian en **Ajustes → Reglas y torrents → Reglas y papelera**; con 0 se
 borra en el momento.
 
 ### 4K y Mejorar calidad
@@ -526,7 +526,7 @@ La aplicación no borra nada de la biblioteca cuando desaparece una descarga, y
 ### Tiempo mínimo del tracker
 
 Muchos trackers privados exigen compartir cada torrent un número de días. Indícalo en
-**Ajustes → Gestor de torrents** (7 por defecto; 0 lo desactiva). Hasta cumplirlo, la
+**Ajustes → Conexiones → Gestor de torrents** (7 por defecto; 0 lo desactiva). Hasta cumplirlo, la
 aplicación no te deja quitar el torrent ni ofrece limpiar lo reciente de Descargas.
 
 El tiempo es el que cuenta el gestor. No afecta a los torrents que el tracker
@@ -540,7 +540,7 @@ destino. El porcentaje se cambia en **Ajustes → Avisos**. Solo avisa: no pausa
 
 ### Descargas despejada
 
-En **Ajustes → Dónde quedan los enlaces** puedes elegir `Descargas/Compartiendo`. Lo ya
+En **Ajustes → Reglas y torrents → Dónde quedan los enlaces** puedes elegir `Descargas/Compartiendo`. Lo ya
 ordenado pasa a esa carpeta y en Descargas solo queda lo que baja. Está desactivado por
 defecto.
 
@@ -550,7 +550,7 @@ los que ya tenías. Si uno no vuelve a compartir, se para y avisa.
 
 ### Trackers
 
-Opcional. Se enciende en **Ajustes → Trackers**. Mientras está apagado, no se consulta
+Opcional. Se enciende en **Ajustes → Conexiones → Trackers**. Mientras está apagado, no se consulta
 nada y todo lo relacionado desaparece de los menús. Al apagarlo se conservan los trackers y
 sus tiempos mínimos, que siguen protegiendo tus torrents.
 
@@ -577,18 +577,18 @@ peticiones de resiembra de los usuarios no están en la API de UNIT3D, pero pide
 
 ### Reglas
 
-En **Ajustes → Reglas y papelera**, de madrugada: analizar las películas nuevas y llevar
+En **Ajustes → Reglas y torrents → Reglas y papelera**, de madrugada: analizar las películas nuevas y llevar
 las 4K a su carpeta, si está en el mismo disco.
 
 ### Velocidad de subida
 
-Opcional y solo con Download Station, en **Ajustes → Avanzado → Velocidad de subida**: un
+Opcional y solo con Download Station, en **Ajustes → Reglas y torrents → Velocidad de subida**: un
 límite de día, otro de noche y otro mientras alguien ve Plex. La cuenta de DSM tiene que
 ser administradora.
 
 ### Modo familia
 
-Opcional, en **Ajustes → Avanzado**. Una página con los títulos que han ido llegando, sin
+Opcional, en **Ajustes → Reglas y torrents → Modo familia**. Una página con los títulos que han ido llegando, sin
 contraseña ni botones. Quien tenga la dirección puede verla: no la publiques en internet.
 
 ### Aviso si se cae
@@ -609,7 +609,7 @@ NAS entero no puede avisar.
 
 ### Libros
 
-Actívalo en **Ajustes → Extras → Libros** y elige su carpeta en la tarea. Ordena `.epub`,
+Actívalo en **Ajustes → Tipos de archivo → Libros** y elige su carpeta en la tarea. Ordena `.epub`,
 `.mobi`, `.azw3`, `.azw` y `.fb2`, y los `.pdf` cuyo nombre sigue la forma «Autor - Título»,
 como `Libros/Mikel Santiago/La isla de las últimas voces.epub`.
 
@@ -618,12 +618,12 @@ nombre («Santiago, Mikel - Título [id] (r1.2)»). Los archivos `EPL_…` sin e
 reconocen por dentro y quedan con `.epub`. Si no se sabe el autor, se pregunta antes de mover.
 
 Lo que el epub no dice (autor, año, editorial, tildes) se completa con Open Library y Google
-Books, que no piden clave, y con ISBNdb si pones tu clave en **Ajustes → Fuentes**. Si el epub
+Books, que no piden clave, y con ISBNdb si pones tu clave en **Ajustes → Nombres y fuentes**. Si el epub
 trae ISBN, se busca por él. Nunca cambia un libro por otro: solo acepta un resultado con el
 mismo título y autor. Goodreads, The StoryGraph, LibraryThing y WorldCat no dan acceso a
 particulares.
 
-El nombre se elige en **Ajustes → Nombres → Libros**, con `{autor}`, `{n}` (título), `{serie}`,
+El nombre se elige en **Ajustes → Nombres y fuentes → Cómo se llaman**, con `{autor}`, `{n}` (título), `{serie}`,
 `{numero}`, `{y}`, `{editorial}` e `{isbn}`.
 
 ### Lo que ya existe
@@ -637,6 +637,45 @@ la nueva o no volver a verla. Lo dudoso se puede mover con su nombre o ignorar.
 
 Con el interruptor **Discos** de Ajustes encendido aparece su menú: el espacio de cada disco,
 en cuántos días se llena y accesos a Limpiar Descargas, Papelera y Repartir.
+
+### Audiolibros, cómics y manga
+
+En **Ajustes → Tipos de archivo**; luego elige su carpeta en la tarea.
+
+- **Audiolibros**: los `.m4b` siempre; los `.mp3` y demás solo si lo dice su género o su carpeta («Audiolibro»,
+  «Audiobook»…). Ante la duda es música. Quedan como los quiere **Audiobookshelf**: `Autor/Serie/Título/Título - 01.mp3`.
+- **Cómics y manga**: `.cbz`, `.cbr`, `.cb7` y `.cbt`. Se lee el `ComicInfo.xml` que llevan dentro o, si no, el nombre
+  («Akira v03», «Watchmen 07 (1986)»). Quedan en `Serie/Serie v03.cbz`, para **Komga** y **Kavita**.
+
+Con su dirección y su clave en **Conexiones → Libros, cómics y audiolibros**, se les avisa al ordenar.
+
+### Protección contra H&R
+
+En el gestor de torrents (y, si quieres, distinto en cada tracker) pones los **días mínimos** y, si tu tracker lo
+admite, el **ratio** con el que ya queda libre. Hasta cumplirlo no se deja quitar el torrent, y se avisa si se para o
+si desaparece del gestor. En Torrents se ve lo que le falta a cada uno.
+
+### Cambiar de gestor de torrents
+
+En **Ajustes → Conexiones → Cambiar de gestor de torrents**, a qBittorrent, Transmission, Deluge, rTorrent o BiglyBT.
+De uno en uno: se comprueban los archivos con las huellas del `.torrent`, se pausa en el de antes, se añade en el nuevo y
+solo se sigue cuando ya comparte. Si no lo reconoce, vuelve a compartir en el de antes. No se mueve ni se borra ningún
+archivo, nunca comparte en los dos a la vez y se puede deshacer entero. El nuevo tiene que tener montadas las mismas
+carpetas. Comprueba antes que tu tracker admite ese programa.
+
+### Doble verificación y HTTPS
+
+Los dos son opcionales y están en **Ajustes → Seguridad**.
+
+- **Doble verificación**: un código de tu app (Google Authenticator, Authy…) además de la contraseña, con 8 códigos de
+  repuesto. Si pierdes el móvil y los códigos, arranca una vez el contenedor con `SIN_DOS_PASOS=1`.
+- **HTTPS**: en el mismo puerto, sin tocar el compose. Con un certificado de la app (el navegador avisa la primera vez) o
+  con el tuyo. `SIN_HTTPS=1` lo apaga si algo va mal.
+
+### Pausar todo, informe del mes y en el móvil
+
+**Pausar todo**, en Inicio, detiene lo automático de 1 hora a 1 semana; los torrents siguen compartiendo. El **informe del
+mes** está en Historial. En **Ajustes → Esta app → Ponerla en el móvil** se explica cómo instalarla con su icono.
 
 ### Reetiquetar a mano
 
@@ -656,13 +695,13 @@ del organizador.
 
 ### Actualizar desde la web
 
-En **Ajustes → Conexiones → Actualizar desde aquí** pones la dirección de Portainer y un token de acceso
+En **Ajustes → Conexiones → Portainer** pones la dirección de Portainer y un token de acceso
 (en Portainer: tu usuario → Access tokens). Cuando haya versión nueva, en Inicio sale **Actualizar ahora**: hace lo
 mismo que «Update the stack» con «Re-pull image». Si pones el stack del bot de descargas, se actualiza a la vez.
 
 ### Kavita, Komga y Calibre-Web
 
-En **Ajustes → Conexiones → Lector de libros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a
+En **Ajustes → Conexiones → Libros, cómics y audiolibros**. Al ordenar libros se pide a **Kavita** (con una *Auth Key*) y a
 **Komga** (con una *API Key*) que revisen su biblioteca. Con **Calibre-Web Automated** se deja una
 copia de cada libro en su carpeta de importación. En **Biblioteca → Libros** puedes mandar uno al
 lector por correo (Kindle, Kobo, PocketBook…) con tu servidor de correo; en Amazon, añade el
@@ -721,7 +760,7 @@ Opcional. Une la app con [bot-descargas](https://github.com/loscorrales/bot-desc
 sigue en su contenedor: él recibe tus enlaces y baja; el organizador le contesta si ya lo
 tienes, si cabe y cuándo está listo.
 
-1. **Ajustes → Bot de descargas → Conectar**.
+1. **Ajustes → Conexiones → Bot de descargas → Conectar**.
 2. Escríbele al bot la línea que aparece: `/conectar http://IP-DEL-NAS:8765`.
 3. Comprueba que el código es el mismo y pulsa **Permitir**.
 
@@ -740,7 +779,7 @@ organizador; si detecta que otro lo usa, los botones se apagan y te avisa.
 
 ### Gestor de torrents
 
-En **Ajustes → Gestor de torrents** se elige uno. La app le pregunta qué está a medias y qué
+En **Ajustes → Conexiones → Gestor de torrents** se elige uno. La app le pregunta qué está a medias y qué
 comparte, y con eso nunca corta un torrent.
 
 | Gestor | Dirección | Copia de los `.torrent` y «Compartiendo» |
@@ -797,7 +836,7 @@ interna de Docker (`http://172.17.0.1:5000`) y se guarda la que responda.
 - Funciones: `pad`, `upper`, `lower`, `upperInitial`, `space`, `replace`, `ascii`,
   `truncate`, `take`, `acronym` y `sortName`.
 
-La lista completa de variables está en **Ajustes → Nombres**. Se admiten las
+La lista completa de variables está en **Ajustes → Nombres y fuentes → Cómo se llaman**. Se admiten las
 habituales de FileBot, pero no expresiones Groovy.
 
 ## Seguridad
@@ -835,9 +874,9 @@ habituales de FileBot, pero no expresiones Groovy.
 | Al volver a compartir queda en pausa | El gestor estaba descargándolo de nuevo. Si lo reanudas, gastarás ratio |
 | El gestor no conecta | Revisa dirección y puerto. Si son correctos, permite en el cortafuegos de DSM la subred de Docker `172.16.0.0/255.240.0.0` |
 | No aparece ningún torrent | La cuenta de DSM no es la que los añadió |
-| Plex no acepta el token | **Ajustes → Plex → Conectar** |
+| Plex no acepta el token | **Ajustes → Conexiones → Plex → Conectar** |
 
-El registro está en **Ajustes → Avanzado → Registro** y en `docker logs organizador-medios`.
+El registro está en **el menú Registro** y en `docker logs organizador-medios`.
 
 ## Desarrollo
 

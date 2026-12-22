@@ -479,3 +479,29 @@ h3.grupo { font-size: 12.5px; }
 .fila-ree > .marcar { flex: 1; min-width: 0; }
 .fila-ree small { overflow-wrap: anywhere; }
 .fila-ree > .boton { flex: none; }
+
+/* Ajustes por categorías */
+.categorias { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.categoria { display: grid; gap: 4px; align-content: start; justify-items: start; padding: 16px; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--panel); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--sombra); }
+.categoria:hover { border-color: var(--acento); }
+.categoria b { font-weight: 650; margin-top: 6px; }
+.categoria small { color: var(--suave); font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.categoria small.ojo { color: var(--ambar); }
+.rejilla-horas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rejilla-horas .boton { justify-content: center; }
+.cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.cifra { padding: 12px 14px; border-radius: var(--radio); background: var(--panel-2); border: 1px solid var(--borde); }
+.cifra b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.cifra small { color: var(--suave); font-size: 12.5px; }
+.barras { display: grid; gap: 8px; }
+.barras > div { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; font-size: 13.5px; }
+.barras i { height: 8px; border-radius: 9px; background: var(--gris-suave); overflow: hidden; }
+.barras u { display: block; height: 100%; background: var(--acento); border-radius: 9px; }
+.qr { width: 200px; margin: 0 auto; border-radius: 10px; overflow: hidden; }
+.qr svg { display: block; width: 100%; height: auto; }
+.clave { overflow-wrap: anywhere; text-align: center; font-size: 14px; }
+.repuesto { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.repuesto code { text-align: center; padding: 8px; background: var(--panel-2); border-radius: 8px; }
+.pasos { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+#buscar-a { max-width: none; width: 100%; }
+a.boton { text-decoration: none; }

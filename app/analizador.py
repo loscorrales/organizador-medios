@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, asdict
 EXT_VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts",
              ".mpg", ".mpeg", ".webm"}
 EXT_ISO = ".iso"
-EXT_AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wma", ".wav", ".aiff", ".aif", ".ape", ".wv"}
+EXT_AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wma", ".wav", ".aiff", ".aif", ".ape", ".wv", ".m4b"}
 EXT_SUBTITULOS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"}
 # Tráilers y extras: por su carpeta o por cómo acaba su nombre, como los reconoce Plex. Un «S01E02» manda más.
 _CARPETA_EXTRA = re.compile(r"^(extras?|featurettes?|trailers?|tr[áa]ilers?|behind the scenes|deleted scenes|interviews|bonus|shorts|samples?|muestras?)$", re.I)
@@ -70,7 +70,7 @@ _FUENTES_VIDEO = [("BDRemux", r"bd-?remux|(?:blu-?ray|uhd).{0,12}remux|remux"), 
 
 @dataclass
 class Analisis:
-    tipo: str = "pelicula"            # "pelicula", "serie", "musica" o "libro"
+    tipo: str = "pelicula"            # "pelicula", "serie", "musica", "libro", "audiolibro" o "comic"
     titulo: str = ""
     anio: int | None = None
     temporada: int | None = None
