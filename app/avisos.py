@@ -15,7 +15,8 @@ MAX_FICHAS = 6      # más de estas, el resto va en un resumen
 
 
 class ErrorAviso(Exception):
-    pass
+    codigo: int | None = None
+    espera = 0          # segundos hasta poder reintentarlo; 0: no serviría de nada
 
 
 def _con_imagen(datos: dict, imagen: bytes) -> tuple[bytes, str]:
@@ -36,14 +37,18 @@ def _llamar(token: str, metodo: str, datos: dict, imagen: bytes | None = None, e
             respuesta = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         try:
-            detalle = json.loads(e.read().decode()).get("description", "")
+            cuerpo = json.loads(e.read().decode())
+            detalle, espera = cuerpo.get("description", ""), int((cuerpo.get("parameters") or {}).get("retry_after") or 30)
         except Exception:  # noqa: BLE001
-            detalle = ""
+            detalle, espera = "", 30
         error = ErrorAviso(f"Telegram rechazó el mensaje ({e.code}) {detalle}".strip())
         error.codigo = e.code
+        error.espera = espera if e.code == 429 or e.code >= 500 else 0
         raise error from None
     except (urllib.error.URLError, OSError, ValueError):
-        raise ErrorAviso("No se pudo conectar con Telegram. Revisa el token del bot.") from None
+        error = ErrorAviso("No se pudo conectar con Telegram. Revisa el token del bot.")
+        error.espera = 60
+        raise error from None
     if not respuesta.get("ok"):
         raise ErrorAviso("Telegram rechazó el mensaje.")
     return respuesta.get("result")
@@ -61,6 +66,8 @@ def telegram(token: str, chat: str, texto: str, foto: str | bytes | None = None,
                 return _llamar(token, "sendPhoto", datos, foto)
             return _llamar(token, "sendPhoto", {**datos, "photo": foto.replace("/t/p/w154/", "/t/p/w500/")})
         except ErrorAviso as e:
+            if e.espera:          # no es por la carátula: ahora no pasaría ni el texto
+                raise
             log.warning("La carátula no se pudo enviar (%s); va solo el texto.", e)
     _llamar(token, "sendMessage", {"chat_id": chat, "text": texto, "parse_mode": "HTML",
                                    "disable_web_page_preview": "true", **extra})

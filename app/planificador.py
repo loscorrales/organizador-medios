@@ -118,6 +118,7 @@ class Planificador(threading.Thread):
         ahora = ahora or time.time()
         self.motor.novedades.revisar_plex(ahora)
         self.motor.novedades.revisar_manana(ahora)
+        self.motor.novedades.revisar_cola(ahora)
         self.motor.puente.revisar(ahora)
         if self.motor.pausado_hasta or self.motor.mudanza.activa:      # ni vigilar: se arreglaría o se borraría algo a destiempo
             return None

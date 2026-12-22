@@ -1,5 +1,13 @@
 # Novedades
 
+## 2.31.1
+
+- Arreglado: **se perdían avisos de Telegram** cuando salían muchos seguidos o fallaba la conexión. Ahora esperan y se
+  reintentan, también tras reiniciar, y si se acumulan llegan varios en un solo mensaje
+- **Ayuda al ratio** y **Dejar de compartir** dicen el sitio que ganarías de verdad con cada torrent: los accesos a tu
+  biblioteca no ocupan
+- Arreglado: «¿Cuánto sitio quieres hacer?» elegía torrents que no liberaban nada
+
 ## 2.31.0
 
 - **Ajustes, nuevo**: por categorías, con el estado de cada una a la vista y un buscador

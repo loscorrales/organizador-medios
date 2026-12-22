@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import logging
 import os
+import stat
 import threading
 import time
 import urllib.parse
@@ -356,9 +357,20 @@ class Vigilante:
             if piden and semillas <= 20 or t.semillas is not None and semillas <= 1:
                 mantener.append({**x, "puntos": round((piden + (.5 if semillas <= 1 else 0)) / max(1, semillas) * min(4, t.tamano / 1e10 + .5), 3)})
             elif not piden and semillas >= MUCHAS_SEMILLAS and not self.pendiente(t):
-                sobran.append(x)
-        return {"mantener": sorted(mantener, key=lambda x: -x["puntos"])[:30], "sobran": sorted(sobran, key=lambda x: -x["tamano"])[:30], "unicas": unicas,
-                "ocupan": sum(x["tamano"] for x in sobran)}
+                sobran.append({**x, "libera": self._libera(t)})
+        return {"mantener": sorted(mantener, key=lambda x: -x["puntos"])[:30], "sobran": sorted(sobran, key=lambda x: (-x["libera"], -x["tamano"]))[:30], "total_sobran": len(sobran), "unicas": unicas,
+                "libera": sum(x["libera"] for x in sobran)}
+
+    def _libera(self, t: Torrent) -> int:
+        """Lo que de verdad ganarías: un acceso directo o un enlace duro a la biblioteca no ocupa nada."""
+        total = 0
+        for ruta, _ in self.rutas(t):
+            try:
+                e = os.lstat(ruta)
+            except OSError:
+                continue
+            total += e.st_size if stat.S_ISREG(e.st_mode) and e.st_nlink == 1 else 0
+        return total
 
     # ---- dejar de compartir ----------------------------------------------
     def soltables(self) -> list[dict]:
@@ -369,10 +381,8 @@ class Vigilante:
             if t.estado != "seeding" or t.tracker != "bien" or self.pendiente(t) or llevaba < MINIMO_SOLTAR or not t.tamano \
                     or t.subido < t.tamano or (t.semillas or 0) < MUCHAS_SEMILLAS:
                 continue
-            rutas = [r for r, _ in self.rutas(t)]
-            libera = sum(os.lstat(r).st_size for r in rutas if os.path.isfile(r) and not os.path.islink(r) and os.lstat(r).st_nlink == 1)
             salida.append({"id": t.id, "titulo": t.titulo, "tamano": t.tamano, "ratio": round(t.subido / t.tamano, 2), "semillas": t.semillas,
-                           "dias": llevaba // 86400, "libera": libera})
+                           "dias": llevaba // 86400, "libera": self._libera(t)})
         return sorted(salida, key=lambda x: (-x["libera"], -x["semillas"]))
 
     def soltar(self, ids: list[str]) -> dict:
