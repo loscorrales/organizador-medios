@@ -41,6 +41,7 @@ class Gestor:
     servicio = ""
     puerto = 0
     absoluto = True                       # las carpetas se dan con su ruta completa
+    puede_rapido = False                  # si admite añadir algo ya comprobado sin volver a leerlo entero
     da_torrent = False                    # si deja recuperar el .torrent de una tarea
     DURACION_LISTA = 20
     FRESCO = 4                        # segundos en que una lista recién pedida se da por fresca
@@ -182,7 +183,7 @@ class Gestor:
 
 
 class QBittorrent(Gestor):
-    servicio, puerto, da_torrent = "qBittorrent", 8080, True
+    servicio, puerto, da_torrent, puede_rapido = "qBittorrent", 8080, True, True
     ESTADOS = {"error": "error", "missingFiles": "error", "uploading": "seeding", "stalledUP": "seeding", "forcedUP": "seeding", "queuedUP": "seeding",
                "pausedUP": "finished", "stoppedUP": "finished", "checkingUP": "hash_checking", "checkingDL": "hash_checking", "checkingResumeData": "hash_checking",
                "queuedForChecking": "hash_checking", "moving": "finishing", "queuedDL": "waiting", "pausedDL": "paused", "stoppedDL": "paused"}
@@ -269,9 +270,9 @@ class QBittorrent(Gestor):
     def pausar(self, ids: list[str]) -> None:
         self._orden("stop", "pause", ids)
 
-    def anadir(self, torrent: bytes, destino: str) -> None:
+    def anadir(self, torrent: bytes, destino: str, rapido: bool = False) -> None:
         with self._turno:
-            campos = {"savepath": self.a_suya(destino), "autoTMM": "false", "paused": "false", "stopped": "false", "contentLayout": "Original", "skip_checking": "false"}
+            campos = {"savepath": self.a_suya(destino), "autoTMM": "false", "paused": "false", "stopped": "false", "contentLayout": "Original", "skip_checking": "true" if rapido else "false"}
             codigo, r = self._api("torrents/add", crudo=self._formulario(campos, "torrents", torrent), vale=(409, 415))
             self._olvidar()
             if codigo in (409, 415) or r.strip() == b"Fails.":
@@ -363,7 +364,7 @@ class BiglyBT(Transmission):
 
 
 class Deluge(Gestor):
-    servicio, puerto = "Deluge", 8112
+    servicio, puerto, puede_rapido = "Deluge", 8112, True
     ESTADOS = {"Seeding": "seeding", "Downloading": "downloading", "Checking": "hash_checking", "Allocating": "downloading", "Error": "error", "Moving": "finishing"}
     CAMPOS = ["hash", "name", "state", "total_wanted", "total_done", "total_uploaded", "download_payload_rate", "seeding_time", "time_added", "save_path", "download_location",
               "files", "file_progress", "file_priorities", "tracker_status", "trackers", "total_seeds", "is_finished", "message"]
@@ -447,9 +448,9 @@ class Deluge(Gestor):
     def quitar(self, id_: str) -> None:
         self._orden("core.remove_torrent", id_, False)
 
-    def anadir(self, torrent: bytes, destino: str) -> None:
+    def anadir(self, torrent: bytes, destino: str, rapido: bool = False) -> None:
         with self._turno:
-            r = self._rpc("core.add_torrent_file", "volver.torrent", base64.b64encode(torrent).decode(), {"download_location": self.a_suya(destino), "add_paused": False})
+            r = self._rpc("core.add_torrent_file", "volver.torrent", base64.b64encode(torrent).decode(), {"download_location": self.a_suya(destino), "add_paused": False, **({"seed_mode": True} if rapido else {})})
             self._olvidar()
             if not r:
                 raise ErrorFuente("Deluge no ha aceptado el .torrent. Quizá ya lo tiene.")

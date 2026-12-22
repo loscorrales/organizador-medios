@@ -17,6 +17,8 @@ import zipfile
 from email.message import EmailMessage
 
 from . import libros, operaciones
+from .analizador import EXT_AUDIO
+from .comics import EXT_COMIC
 from .red import ClienteJSON, ErrorFuente
 
 log = logging.getLogger("lectores")
@@ -60,9 +62,35 @@ class Lectores:
         v = valor or self.motor.config.get
         return Servidor(v("komga_url"), v("komga_clave"), "X-API-Key")
 
+    def _abs(self, valor=None) -> Servidor:
+        v = valor or self.motor.config.get
+        s = Servidor(v("abs_url"), v("abs_clave"), "Authorization")
+        s.clave = f"Bearer {s.clave}" if s.clave else ""
+        return s
+
+    def _avisar_abs(self) -> list[str]:
+        a = self._abs()
+        if not a.configurado:
+            return []
+        try:
+            r = a.pedir_json(a.url + "/api/libraries", cabeceras={a.cabecera: a.clave}, cache=False) or {}
+            for b in r.get("libraries") or []:
+                if isinstance(b, dict) and b.get("id") and b.get("mediaType", "book") == "book":
+                    a._post(f"/api/libraries/{b['id']}/scan")
+        except ErrorFuente as e:
+            return [f"Audiobookshelf: {e}"]
+        return []
+
     def avisar(self, nuevos: list[str]) -> list[str]:
-        """Tras ordenar libros. Devuelve los fallos, que también quedan en el registro."""
-        fallos = []
+        """Tras ordenar libros, cómics o audiolibros. Devuelve los fallos, que también quedan en el registro."""
+        fallos, audio = [], [r for r in nuevos if os.path.splitext(r)[1].lower() in EXT_AUDIO]
+        if audio:
+            fallos += self._avisar_abs()
+        nuevos = [r for r in nuevos if r not in audio]
+        if not nuevos:
+            for f in fallos:
+                log.warning("%s", f)
+            return fallos
         k = self._kavita()
         if k.configurado:
             try:
@@ -79,7 +107,7 @@ class Lectores:
                 fallos.append(f"Komga: {e}")
         carpeta = self.motor.config.get("cwa_carpeta")
         if carpeta and os.path.isdir(carpeta):
-            for ruta in nuevos:            # una copia: Calibre-Web Automated la importa y la borra de ahí
+            for ruta in (r for r in nuevos if os.path.splitext(r)[1].lower() not in EXT_COMIC):            # una copia: Calibre-Web Automated la importa y la borra de ahí
                 try:
                     shutil.copy2(ruta, os.path.join(carpeta, os.path.basename(ruta)))
                 except OSError as e:
@@ -92,6 +120,13 @@ class Lectores:
         """Con lo que hay escrito en el formulario, aunque aún no esté guardado."""
         if cual == "correo":
             return self.probar_correo(valor)
+        if cual == "abs":
+            s = self._abs(valor)
+            if not s.configurado:
+                raise ErrorFuente("Pon la dirección y la clave.")
+            s.servicio = "Audiobookshelf"
+            r = s.pedir_json(s.url + "/api/libraries", cabeceras={s.cabecera: s.clave}, cache=False) or {}
+            return f"Audiobookshelf responde: {len(r.get('libraries') or [])} bibliotecas."
         s = self._kavita(valor) if cual == "kavita" else self._komga(valor)
         if not s.configurado:
             raise ErrorFuente("Pon la dirección y la clave.")
@@ -135,7 +170,7 @@ class Lectores:
     def enviar(self, ruta: str) -> str:
         c = self.motor.config
         if not (c.get("smtp_servidor") and c.get("lector_correo") and c.get("smtp_remitente")):
-            raise operaciones.ErrorOperacion("Configura el correo en Ajustes → Lector de libros.")
+            raise operaciones.ErrorOperacion("Configura el correo en Ajustes → Conexiones → Libros, cómics y audiolibros.")
         if not self._es_suyo(ruta):
             raise operaciones.ErrorOperacion("Ese libro no está en tu carpeta de libros.")
         ext = os.path.splitext(ruta)[1].lower()

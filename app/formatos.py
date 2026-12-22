@@ -26,15 +26,17 @@ class SinDato(Exception):
 
 
 # variable → (descripción, tipos en los que sirve)
-P, S, M, L = "pelicula", "serie", "musica", "libro"
+P, S, M, L, A, C = "pelicula", "serie", "musica", "libro", "audiolibro", "comic"
 VARIABLES = {
-    "autor": ("Autor del libro", (L,)),
-    "serie": ("Serie a la que pertenece", (L,)),
-    "numero": ("Número dentro de la serie: 4", (L,)),
-    "editorial": ("Editorial", (L,)),
+    "autor": ("Autor del libro o del cómic", (L, A, C)),
+    "serie": ("Serie a la que pertenece", (L, A, C)),
+    "numero": ("Número dentro de la serie: 4", (L, A, C)),
+    "tomo": ("Tomo del cómic o manga: 3", (C,)),
+    "parte": ("Número del capítulo, si el audiolibro son varios archivos", (A,)),
+    "editorial": ("Editorial", (L, A, C)),
     "isbn": ("ISBN", (L,)),
-    "n": ("Título de la película, serie o libro (en música, artista del álbum)", (P, S, M, L)),
-    "y": ("Año", (P, S, M, L)),
+    "n": ("Título de la película, serie, libro o serie de cómic (en música, artista del álbum)", (P, S, M, L, A, C)),
+    "y": ("Año", (P, S, M, L, A, C)),
     "ny": ("Título y año: «Dune (2021)»", (P, S, M)),
     "original": ("Título original", (P, S)),
     "s": ("Temporada: 2", (S,)),
@@ -43,7 +45,7 @@ VARIABLES = {
     "e00": ("Episodio con dos cifras: 03", (S,)),
     "s00e00": ("S02E03 (o S01E01-E02)", (S,)),
     "sxe": ("2x03", (S,)),
-    "t": ("Título del episodio o de la canción", (S, M)),
+    "t": ("Título del episodio, de la canción o del número", (S, M, C)),
     "d": ("Fecha de emisión: 2023-04-12", (S,)),
     "absoluto": ("Número absoluto del episodio (anime)", (S,)),
     "carpeta_temporada": ("«Temporada 02», o «Especiales» en la 0", (S,)),
@@ -68,9 +70,9 @@ VARIABLES = {
     "artist": ("Artista de la canción", (M,)),
     "album": ("Álbum", (M,)),
     "pi": ("Número de pista", (M,)),
-    "disco": ("Número de disco, si el álbum tiene varios", (M,)),
-    "fn": ("Nombre original del archivo, sin extensión", (P, S, M)),
-    "ext": ("Extensión: mkv", (P, S, M)),
+    "disco": ("Número de disco, si hay varios", (M, A)),
+    "fn": ("Nombre original del archivo, sin extensión", (P, S, M, A, C)),
+    "ext": ("Extensión: mkv", (P, S, M, A, C)),
 }
 # Otros nombres admitidos: los de FileBot y en castellano.
 ALIAS = {
@@ -87,6 +89,8 @@ PREDETERMINADOS = {
     "anime": "{ny}/{carpeta_temporada}/{ny} - {s00e00}{' - '+t}",
     "musica": "{n}/{album}{' ('+y+')'}/{disco+'-'}{pi.pad(2)+' - '}{t}",
     "libro": "{autor}/{n}",
+    "audiolibro": "{autor}/{serie+'/'}{n}/{n}{' - '+disco}{' - '+parte.pad(2)}",
+    "comic": "{n}/{n}{' v'+tomo.pad(2)}{' '+numero.pad(3)}",
 }
 PLANTILLAS = {
     "pelicula": [
@@ -122,6 +126,16 @@ PLANTILLAS = {
         ("Autor / Serie / 04 - Título", "{autor}/{serie+'/'}{numero.pad(2)+' - '}{n}"),
         ("Autor / Título (año), como Calibre", "{autor}/{n}{' ('+y+')'}"),
         ("Autor - Título, sin carpetas", "{autor} - {n}"),
+    ],
+    "audiolibro": [
+        ("Autor / Serie / Título, como Audiobookshelf", PREDETERMINADOS["audiolibro"]),
+        ("Autor / Título, sin la serie", "{autor}/{n}/{n}{' - '+disco}{' - '+parte.pad(2)}"),
+        ("Autor / Serie / 04 - Título (año)", "{autor}/{serie+'/'}{numero.pad(2)+' - '}{n}{' ('+y+')'}/{n}{' - '+disco}{' - '+parte.pad(2)}"),
+    ],
+    "comic": [
+        ("Serie / Serie v01 001, para Komga y Kavita", PREDETERMINADOS["comic"]),
+        ("Serie (año) / Serie 001", "{n}{' ('+y+')'}/{n}{' v'+tomo.pad(2)}{' '+numero.pad(3)}"),
+        ("Editorial / Serie / Serie 001 - Título", "{editorial+'/'}{n}/{n}{' v'+tomo.pad(2)}{' '+numero.pad(3)}{' - '+t}"),
     ],
 }
 
@@ -357,6 +371,12 @@ EJEMPLOS = {
     "libro": [
         {"autor": "Mikel Santiago", "n": t, "serie": "Illumbe", "numero": n, "y": y, "editorial": "Ediciones B", "isbn": "9788466666497", "ext": "epub", "fn": f"Santiago, Mikel - {t}"}
         for n, t, y in ((1, "El mentiroso", 2020), (2, "En plena noche", 2021))],
+    "audiolibro": [
+        {"autor": "Mikel Santiago", "n": "El mentiroso", "serie": "Illumbe", "numero": 1, "y": 2020, "editorial": "Ediciones B", "parte": p, "ext": "mp3", "fn": f"Capítulo {p}"}
+        for p in (1, 2)],
+    "comic": [
+        {"n": "Akira", "serie": "Akira", "tomo": 3, "y": 1984, "autor": "Katsuhiro Otomo", "editorial": "Norma", "ext": "cbz", "fn": "Akira v03"},
+        {"n": "Watchmen", "serie": "Watchmen", "numero": 7, "y": 1986, "autor": "Alan Moore", "editorial": "ECC", "t": "Un hermano de los dragones", "ext": "cbz", "fn": "Watchmen 07 (1986)"}],
 }
 
 
@@ -372,7 +392,7 @@ def probar(tipo: str, texto: str) -> list[str]:
     rutas = ["/".join(formato.aplicar(e)) + "." + e["ext"] for e in EJEMPLOS[tipo]]
     if rutas[0] == rutas[1]:
         raise ErrorFormato("Dos archivos distintos quedarían con el mismo nombre. "
-                           + {"pelicula": "Añade {n} o {ny}.", "musica": "Añade {t} o {pi}.", "libro": "Añade {n}."}.get(tipo, "Añade {s00e00}."))
+                           + {"pelicula": "Añade {n} o {ny}.", "musica": "Añade {t} o {pi}.", "libro": "Añade {n}.", "audiolibro": "Añade {parte}.", "comic": "Añade {n} y {numero}."}.get(tipo, "Añade {s00e00}."))
     return rutas
 
 

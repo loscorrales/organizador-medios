@@ -9,6 +9,8 @@ import mimetypes
 import os
 import re
 import secrets
+import socket
+import ssl
 import threading
 import time
 import urllib.parse
@@ -16,7 +18,7 @@ import uuid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, acceso, libros, avisos, familia, formatos, mediainfo, novedades, operaciones, planificador
+from . import __version__, acceso, dos_pasos, libros, avisos, familia, formatos, mediainfo, novedades, operaciones, planificador
 from .configuracion import DESTINOS, EXTRAS, SECRETOS, Configuracion
 from .descargas import DownloadStation
 from .fuentes import TVDB, AniDB, OMDb
@@ -29,6 +31,7 @@ from .comparar import normalizar
 from .plex import Plex, limpiar_token, limpiar_url, nuevo_cliente
 from .red import ErrorFuente
 from .resembrar import TorrentNoValido
+from .seguro import Seguro
 from .subtitulos import OpenSubtitles, idiomas
 from .tmdb import TMDB
 from .torrents import FORMAS
@@ -52,7 +55,7 @@ def nombrar(datos, nombre: str):
     if isinstance(datos, str):
         return datos if datos.startswith("/") else datos.replace(NOMBRE_DS, nombre)
     if isinstance(datos, dict):
-        return {k: v if k == "gestores" else nombrar(v, nombre) for k, v in datos.items()}
+        return {k: v if k in ("gestores", "viejo", "nuevo") else nombrar(v, nombre) for k, v in datos.items()}
     return [nombrar(v, nombre) for v in datos] if isinstance(datos, list | tuple) else datos
 
 
@@ -138,6 +141,8 @@ class App:
     def __init__(self, config: Configuracion, historial: Historial, motor: Motor,
                  registro: RegistroEnMemoria | None = None):
         self.config, self.historial, self.motor = config, historial, motor
+        self.seguro = Seguro(config)
+        self._dos_pasos_nuevo, self._ultimo_codigo, self._turno_codigo = "", 0, threading.Lock()
         self.sesiones = acceso.Sesiones(os.path.join(config.carpeta, "sesiones.json"))
         self.registro = registro or RegistroEnMemoria()
         self.resultados: dict[str, dict] = {}
@@ -190,7 +195,7 @@ class App:
                 "torrents": self.motor.torrents.estado if usar["torrents"] and self.motor.gestor().configurado else None, "modulos": usar,
                 "avisos": self._avisos_configuracion(),
                 "nueva": self.motor.version.nueva, "actualizable": self.motor.actualizador.configurado, "actualizando": self.motor.actualizador.en_curso,
-                "error_actualizar": self.motor.actualizador.error, "avanzada": bool(self.config.get("vista_avanzada")), "packs": bool(self.config.get("temporadas_packs")), "tracker": self.motor.tracker().configurado,
+                "error_actualizar": self.motor.actualizador.error, "pausa": self.motor.pausado_hasta, "mudanza": self.motor.mudanza.activa, "avanzada": bool(self.config.get("vista_avanzada")), "packs": bool(self.config.get("temporadas_packs")), "tracker": self.motor.tracker().configurado,
                 "espacio": [self.motor.espacio.texto(d) for d in self.motor.espacio.ultimo if d["estado"] and usar["discos"]]}
 
     @staticmethod
@@ -324,6 +329,14 @@ class App:
         ("POST", r"/api/libros/enviar", "enviar_libro", True),
         ("GET", r"/api/libros/portada", "portada_libro", True),
         ("POST", r"/api/actualizar", "actualizar_app", True),
+        ("POST", r"/api/dos-pasos/(empezar|activar|quitar)", "dos_pasos", True),
+        ("GET", r"/api/https", "https_estado", True),
+        ("POST", r"/api/https/(encender|apagar|obligar|soltar|certificado|renovar)", "https_orden", True),
+        ("GET", r"/api/informe", "ver_informe", True),
+        ("GET", r"/api/torrents/ratio", "ayuda_ratio", True),
+        ("POST", r"/api/pausa", "pausa", True),
+        ("GET", r"/api/mudanza", "mudanza", True),
+        ("POST", r"/api/mudanza/(preparar|empezar|cambiar|deshacer|limpiar|olvidar)", "mudanza_orden", True),
         ("GET", r"/api/reetiquetar", "reetiquetar", True),
         ("POST", r"/api/reetiquetar/(mirar|aplicar|deshacer|corregir)", "reetiquetar_orden", True),
         ("GET", r"/api/buscar-todo", "buscar_todo", True),
@@ -339,7 +352,7 @@ class App:
         ("POST", r"/api/puente/(abrir|permitir|olvidar)", "puente_orden", True),
         # Para el bot de descargas, con su propia clave
         ("POST", r"/api/bot/emparejar", "bot_emparejar", False),
-        ("POST", r"/api/bot/(hola|consultar|seguir|novedades|quitar|avisos)", "bot_orden", False),
+        ("POST", r"/api/bot/(hola|consultar|seguir|novedades|quitar|avisos|boton)", "bot_orden", False),
     ]
 
     def estado(self, ctx, cuerpo, q):
@@ -375,8 +388,119 @@ class App:
             self.sesiones.fallo(ctx["ip"])
             time.sleep(0.8)
             raise ErrorHTTP(401, "Contraseña incorrecta.")
+        if secreto := self.config.get("dos_pasos_secreto"):
+            escrito = str(cuerpo.get("codigo") or "").strip()[:40]
+            if not escrito:
+                return {"falta_codigo": True}
+            if not self._codigo_vale(secreto, escrito):
+                self.sesiones.fallo(ctx["ip"])
+                time.sleep(0.8)
+                raise ErrorHTTP(401, "Ese código no vale. Prueba con el siguiente.")
         ctx["nueva_sesion"] = self.sesiones.crear()
         return {"ok": True}
+
+    # ---- doble verificación ------------------------------------------------
+    def _codigo_vale(self, secreto: str, escrito: str) -> bool:
+        with self._turno_codigo:
+            if cuenta := dos_pasos.comprobar(secreto, escrito, self._ultimo_codigo):
+                self._ultimo_codigo = cuenta
+                return True
+            guardados, h = list(self.config.get("dos_pasos_repuesto") or []), dos_pasos.huella(escrito)
+            if len(escrito) >= 10 and h in guardados:            # los de repuesto valen una sola vez
+                self.config.actualizar({"dos_pasos_repuesto": [x for x in guardados if x != h]})
+                log.info("Se ha entrado con un código de repuesto. Quedan %s.", len(guardados) - 1)
+                return True
+            return False
+
+    def dos_pasos(self, ctx, cuerpo, q, orden):
+        if self.sesiones.bloqueado(ctx["ip"]):
+            raise ErrorHTTP(429, "Demasiados intentos. Espera unos minutos.")
+        if orden == "empezar":
+            if not acceso.comprobar(str(cuerpo.get("contrasena") or ""), self.config.get("contrasena", "")):
+                self.sesiones.fallo(ctx["ip"])
+                raise ErrorHTTP(400, "La contraseña no es correcta.")
+            if self.config.get("dos_pasos_secreto"):
+                raise ErrorHTTP(409, "Ya está activada.")
+            self._dos_pasos_nuevo = dos_pasos.nuevo_secreto()
+            url = dos_pasos.direccion(self._dos_pasos_nuevo)
+            return {"secreto": self._dos_pasos_nuevo, "url": url, "qr": dos_pasos.qr_svg(url)}
+        if orden == "activar":
+            if not self._dos_pasos_nuevo:
+                raise ErrorHTTP(409, "Empieza otra vez.")
+            if not (cuenta := dos_pasos.comprobar(self._dos_pasos_nuevo, str(cuerpo.get("codigo") or ""))):
+                raise ErrorHTTP(400, "Ese código no coincide. Mira que el móvil tenga la hora automática y prueba con el siguiente.")
+            repuesto = dos_pasos.nuevos_de_repuesto()
+            self.config.actualizar({"dos_pasos_secreto": self._dos_pasos_nuevo, "dos_pasos_repuesto": [dos_pasos.huella(c) for c in repuesto]})
+            self._dos_pasos_nuevo, self._ultimo_codigo = "", cuenta
+            self.sesiones.cerrar_todas()                          # los demás aparatos tienen que volver a entrar
+            ctx["nueva_sesion"] = self.sesiones.crear()
+            log.info("Doble verificación activada")
+            return {"repuesto": repuesto}
+        secreto = self.config.get("dos_pasos_secreto")
+        if secreto and not self._codigo_vale(secreto, str(cuerpo.get("codigo") or "")):
+            self.sesiones.fallo(ctx["ip"])
+            raise ErrorHTTP(400, "Ese código no vale.")
+        self.config.actualizar({"dos_pasos_secreto": "", "dos_pasos_repuesto": []})
+        log.info("Doble verificación quitada")
+        return {"ok": True}
+
+    # ---- https ---------------------------------------------------------------
+    def https_estado(self, ctx, cuerpo, q):
+        return {**self.seguro.estado(), "cifrada": ctx["cifrada"]}
+
+    def https_orden(self, ctx, cuerpo, q, orden):
+        s, maquina = self.seguro, re.sub(r":\d+$", "", ctx["maquina"])
+        try:
+            if orden == "encender":
+                s.encender(maquina)
+            elif orden == "renovar":
+                s.crear(maquina)
+            elif orden == "certificado":
+                s.poner(str(cuerpo.get("certificado") or ""), str(cuerpo.get("clave") or ""))
+                s.encender(maquina)
+            elif orden == "obligar":
+                if not ctx["cifrada"]:                            # si no te funciona, te quedarías fuera
+                    raise ErrorHTTP(409, "Entra primero por https:// para comprobar que te funciona, y actívalo desde ahí.")
+                self.config.actualizar({"https_obligatorio": True})
+            else:
+                self.config.actualizar({"https_obligatorio": False, **({"https_activo": False} if orden == "apagar" else {})})
+        except operaciones.ErrorOperacion as e:
+            raise ErrorHTTP(400, str(e)) from e
+        return self.https_estado(ctx, cuerpo, q)
+
+    # ---- pausa, informe, ratio y mudanza ----------------------------------------
+    def pausa(self, ctx, cuerpo, q):
+        horas = self._entero(cuerpo.get("horas"), 0, 168)
+        self.config.actualizar({"pausa_hasta": time.time() + horas * 3600 if horas else 0})
+        log.info("Todo en pausa durante %s horas", horas) if horas else log.info("Fin de la pausa")
+        return {"hasta": self.motor.pausado_hasta}
+
+    def ver_informe(self, ctx, cuerpo, q):
+        return self.motor.informe.de(q.get("mes", ""))
+
+    def ayuda_ratio(self, ctx, cuerpo, q):
+        try:
+            return self.motor.torrents.ayuda_ratio()
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def mudanza(self, ctx, cuerpo, q):
+        try:
+            return self.motor.mudanza.estado()
+        except ErrorFuente as e:
+            raise ErrorHTTP(400, str(e)) from e
+
+    def mudanza_orden(self, ctx, cuerpo, q, orden):
+        m = self.motor.mudanza
+        try:
+            if orden == "preparar":
+                return m.preparar(str(cuerpo.get("gestor") or ""), str(cuerpo.get("url") or "").strip(), str(cuerpo.get("usuario") or ""), str(cuerpo.get("contrasena") or ""),
+                                  bool(cuerpo.get("sin_verificar")), self._rutas_escritas(str(cuerpo.get("rutas") or "")))
+            if orden == "empezar":
+                return {"cuantos": m.lanzar(bool(cuerpo.get("rapido", True)))}
+            return {"cuantos": getattr(m, orden)() or 0}
+        except (operaciones.ErrorOperacion, ErrorFuente) as e:
+            raise ErrorHTTP(409, str(e)) from e
 
     def salir(self, ctx, cuerpo, q):
         self.sesiones.cerrar(ctx["token"])
@@ -394,6 +518,16 @@ class App:
             "bot_conectado": self.motor.puente.conectado, "actualizador": self.motor.actualizador.estado(), "ritmo_ahora": self.motor.ritmo.aplicado, "ritmo_motivo": self.motor.ritmo.motivo, "ritmo_error": self.motor.ritmo.error}
 
     @staticmethod
+    def _decimal(valor, minimo: float, maximo: float) -> float:
+        try:
+            n = float(str(valor).replace(",", "."))
+        except ValueError:
+            raise ErrorHTTP(400, "Tiene que ser un número.") from None
+        if not minimo <= n <= maximo:
+            raise ErrorHTTP(400, f"Tiene que estar entre {minimo:g} y {maximo:g}.")
+        return round(n, 2)
+
+    @staticmethod
     def _entero(valor, minimo: int, maximo: int) -> int:
         try:
             return max(minimo, min(maximo, int(valor or 0)))
@@ -403,6 +537,8 @@ class App:
     def guardar_ajustes(self, ctx, cuerpo, q):
         cambios = {}
         for clave, valor in cuerpo.items():
+            if clave in ("dos_pasos_secreto", "dos_pasos_repuesto"):
+                continue                                         # solo con su contraseña y su código
             if clave in SECRETOS:
                 if valor is None:
                     cambios[clave] = ""
@@ -419,7 +555,7 @@ class App:
                 if valor not in FUENTES[clave]:
                     raise ErrorHTTP(400, "Esa fuente no sirve para ese tipo de archivo.")
                 cambios[clave] = valor
-            elif clave in ("formato_pelicula", "formato_serie", "formato_anime", "formato_musica", "formato_libro"):
+            elif clave in ("formato_pelicula", "formato_serie", "formato_anime", "formato_musica", "formato_libro", "formato_audiolibro", "formato_comic"):
                 tipo = clave.removeprefix("formato_")
                 try:
                     formatos.probar(tipo, str(valor or ""))
@@ -435,7 +571,7 @@ class App:
             elif clave == "avisos_bot":
                 v = valor if isinstance(valor, dict) else {}
                 cambios[clave] = {**(self.config.get("avisos_bot") or {}), **{t: c for t, c in v.items() if t in novedades.TIPOS and c in novedades.CANALES}}
-            elif clave in ("kavita_url", "komga_url", "portainer_url"):
+            elif clave in ("kavita_url", "komga_url", "abs_url", "portainer_url"):
                 cambios[clave] = limpiar_url(str(valor or ""))
             elif clave in ("smtp_servidor", "smtp_usuario", "smtp_remitente", "lector_correo", "cwa_carpeta"):
                 texto = str(valor or "").strip()[:300]
@@ -448,6 +584,8 @@ class App:
                 cambios[clave] = self._entero(valor, 1, 65535)
             elif clave == "subtitulos_idiomas":
                 cambios[clave] = ",".join(idiomas(str(valor or ""))) or "es"
+            elif clave == "ds_ratio_minimo":
+                cambios[clave] = self._decimal(valor, 0, 20)
             elif clave in ("ds_dias_minimos", "espacio_minimo", "papelera_dias"):
                 cambios[clave] = self._entero(valor, 0, {"ds_dias_minimos": 365, "papelera_dias": 60}.get(clave, 50))
             elif clave in ("ritmo_dia", "ritmo_noche", "ritmo_plex"):
@@ -573,7 +711,7 @@ class App:
                 return {"mensaje": self.motor.fuente("tvmaze").probar()}
             if servicio == "portainer":
                 return {"mensaje": self.motor.actualizador.probar(valor)}
-            if servicio in ("kavita", "komga", "correo"):
+            if servicio in ("kavita", "komga", "abs", "correo"):
                 try:
                     return {"mensaje": self.motor.lectores.probar(servicio, valor)}
                 except operaciones.ErrorOperacion as e:
@@ -594,6 +732,7 @@ class App:
                 self.config.actualizar({"ds_url": ds.url, "ds_usuario": ds.usuario, "ds_contrasena": ds.contrasena,
                                         "ds_dispositivo": ds.dispositivo, "ds_sin_verificar": bool(cuerpo.get("ds_sin_verificar")),
                                         "ds_dias_minimos": self._entero(cuerpo.get("ds_dias_minimos", self.config.get("ds_dias_minimos")), 0, 365),
+                                        "ds_ratio_minimo": self._decimal(cuerpo.get("ds_ratio_minimo", self.config.get("ds_ratio_minimo")) or 0, 0, 20),
                                         "ds_recargar_solo": bool(cuerpo.get("ds_recargar_solo", True))})
                 return {"mensaje": mensaje}
             if servicio != "plex":
@@ -1273,9 +1412,10 @@ class App:
             t.probar()
         except ErrorFuente as e:
             raise ErrorHTTP(400, str(e)) from e
-        dias = cuerpo.get("dias")
+        dias, ratio = cuerpo.get("dias"), cuerpo.get("ratio")
         nuevo = {"id": viejo["id"] if viejo else uuid.uuid4().hex[:6], "nombre": str(cuerpo.get("nombre") or "").strip()[:40] or t.maquina, "url": t.url,
-                 "token": t.token, "dias": None if dias in (None, "") else self._entero(dias, 0, 365)}
+                 "token": t.token, "dias": None if dias in (None, "") else self._entero(dias, 0, 365),
+                 "ratio": None if ratio in (None, "") else self._decimal(ratio, 0, 20)}
         self.config.actualizar({"trackers": [nuevo if x is viejo else x for x in lista] if viejo else [*lista, nuevo]})
         return {"mensaje": f"{nuevo['nombre']} conectado."}
 
@@ -1309,7 +1449,8 @@ class App:
             raise ErrorHTTP(400, str(e)) from e
         rutas = escritas or deducidas
         self.motor.cambiar_gestor({"gestor": cual, "gestor_url": g.url, "gestor_usuario": g.usuario, "gestor_contrasena": clave, "gestor_rutas": rutas,
-                                   "gestor_sin_verificar": sin_verificar, "ds_dias_minimos": self._entero(cuerpo.get("ds_dias_minimos", self.config.get("ds_dias_minimos")), 0, 365)})
+                                   "gestor_sin_verificar": sin_verificar, "ds_dias_minimos": self._entero(cuerpo.get("ds_dias_minimos", self.config.get("ds_dias_minimos")), 0, 365),
+                                   "ds_ratio_minimo": self._decimal(cuerpo.get("ds_ratio_minimo", self.config.get("ds_ratio_minimo")) or 0, 0, 20)})
         if not escritas and sin_ver:
             mensaje += f" No encuentro aquí sus carpetas: {', '.join(sin_ver[:3])}. Móntalas en este contenedor o escribe la equivalencia en «Más opciones»."
         return {"mensaje": mensaje, "rutas": rutas, "sin_ver": sin_ver}
@@ -1427,7 +1568,27 @@ def crear_manejador(app: App):
 
         def _token(self) -> str | None:
             galleta = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-            return galleta["sesion"].value if "sesion" in galleta else None
+            return galleta[self._galleta].value if self._galleta in galleta else None
+
+        @property
+        def _cifrada(self) -> bool:
+            return isinstance(self.connection, ssl.SSLSocket)
+
+        @property
+        def _galleta(self) -> str:
+            return "sesion_s" if self._cifrada else "sesion"      # una «Secure» no se puede cambiar desde http
+
+        def _a_https(self, ruta: str) -> bool:
+            """Con el HTTPS obligatorio, lo que llega sin cifrar se manda allí. El bot y las comprobaciones siguen igual."""
+            if self._cifrada or not app.seguro.obligatorio or ruta == "/api/estado" or ruta.startswith("/api/bot/"):
+                return False
+            maquina = self.headers.get("Host", "")
+            self.close_connection = True
+            if self.command in ("GET", "HEAD") and not ruta.startswith("/api/") and re.fullmatch(r"[\w.:\[\]-]{1,255}", maquina):
+                self._enviar(307, b"", "text/plain", {"Location": f"https://{maquina}{ruta if ruta.startswith('/') and not ruta.startswith('//') else '/'}", "Cache-Control": "no-store"})
+            else:
+                self._json(403, {"error": "Entra por https://"})
+            return True
 
         def _enviar(self, codigo: int, cuerpo: bytes, tipo: str, extra: dict | None = None):
             self.send_response(codigo)
@@ -1478,6 +1639,8 @@ def crear_manejador(app: App):
 
         def _atender(self):
             url = urllib.parse.urlsplit(self.path)
+            if self._a_https(url.path):
+                return None
             if not url.path.startswith("/api/"):
                 if self.command in ("GET", "HEAD"):
                     if url.path.startswith("/familia/"):
@@ -1489,7 +1652,8 @@ def crear_manejador(app: App):
                 token = self._token()
             except cookies.CookieError:
                 token = None
-            ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token), "autoriza": self.headers.get("Authorization", "")}
+            ctx = {"ip": self.client_address[0], "token": token, "sesion_valida": app.sesiones.valida(token), "autoriza": self.headers.get("Authorization", ""),
+                   "cifrada": self._cifrada, "maquina": self.headers.get("Host", "")}
             for metodo, patron, funcion, requiere in rutas:
                 m = patron.match(url.path)
                 if not m or metodo != self.command:
@@ -1527,10 +1691,10 @@ def crear_manejador(app: App):
                             app.olvidar_vistas()
                     extra = {}
                     if ctx.get("nueva_sesion"):
-                        extra["Set-Cookie"] = (f"sesion={ctx['nueva_sesion']}; Path=/; HttpOnly; SameSite=Strict; "
+                        extra["Set-Cookie"] = (f"{self._galleta}={ctx['nueva_sesion']}; Path=/; HttpOnly; SameSite=Strict; {'Secure; ' if self._cifrada else ''}"
                                                f"Max-Age={acceso.DURACION_SESION}")
                     if ctx.get("borrar_sesion"):
-                        extra["Set-Cookie"] = "sesion=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+                        extra["Set-Cookie"] = f"{self._galleta}=; Path=/; HttpOnly; SameSite=Strict; {'Secure; ' if self._cifrada else ''}Max-Age=0"
                     if isinstance(respuesta, Imagen):
                         return self._enviar(200, respuesta.contenido, respuesta.tipo, {"Cache-Control": "private, max-age=86400"})
                     if isinstance(respuesta, Descarga):
@@ -1559,8 +1723,9 @@ class Servidor(ThreadingHTTPServer):
     """Un hilo por conexión, con un tope para que nadie agote la memoria."""
     daemon_threads = True
 
-    def __init__(self, *args):
+    def __init__(self, *args, seguro=None):
         super().__init__(*args)
+        self.seguro = seguro
         self._huecos = threading.BoundedSemaphore(MAX_CONEXIONES)
 
     def process_request(self, request, client_address):
@@ -1578,9 +1743,20 @@ class Servidor(ThreadingHTTPServer):
         finally:
             self._huecos.release()
 
+    def finish_request(self, request, client_address):
+        """El primer byte dice si viene cifrada (22). Se mira aquí, en su hilo, para que nadie haga esperar a los demás."""
+        contexto = self.seguro.contexto() if self.seguro else None
+        if not contexto:
+            return super().finish_request(request, client_address)
+        request.settimeout(15)
+        if request.recv(1, socket.MSG_PEEK) != b"\x16":
+            return super().finish_request(request, client_address)
+        with contexto.wrap_socket(request, server_side=True) as cifrada:
+            return super().finish_request(cifrada, client_address)
+
     def handle_error(self, request, client_address):
         log.debug("Conexión cortada por %s", client_address[0])
 
 
 def crear_servidor(app: App, host: str = "0.0.0.0", puerto: int = 8765) -> ThreadingHTTPServer:
-    return Servidor((host, puerto), crear_manejador(app))
+    return Servidor((host, puerto), crear_manejador(app), seguro=app.seguro)

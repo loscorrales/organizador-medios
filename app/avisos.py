@@ -104,7 +104,7 @@ def ficha(grupo: list[dict]) -> str:
     """Texto de la ficha. Cada elemento: tipo, detalle, temporada, episodios, titulo_episodio, media, tamano, modo."""
     e = lambda t: html.escape(str(t))  # noqa: E731
     h, d, m = grupo[0], grupo[0]["detalle"], grupo[0].get("media") or {}
-    emoji = {"pelicula": "🎬", "serie": "📺", "musica": "🎵", "libro": "📚"}.get(h["tipo"], "📁")
+    emoji = {"pelicula": "🎬", "serie": "📺", "musica": "🎵", "libro": "📚", "audiolibro": "🎧", "comic": "💥"}.get(h["tipo"], "📁")
     lineas = [f"{emoji} <b>{e(d.get('titulo') or '')}</b>" + (f" ({d['anio']})" if d.get("anio") else "")]
     if h["tipo"] == "serie":
         numeros = sorted({n for x in grupo for n in x.get("episodios") or []})
@@ -117,6 +117,8 @@ def ficha(grupo: list[dict]) -> str:
             lineas.append(f"Temporada {h.get('temporada')} · {len(numeros)} episodios ({tramos})")
     elif h["tipo"] == "musica":
         lineas.append(f"{len(grupo)} canciones" if len(grupo) > 1 else e(h.get("cancion") or ""))
+    elif h["tipo"] in ("audiolibro", "comic") and len(grupo) > 1:
+        lineas.append(f"{len(grupo)} {'partes' if h['tipo'] == 'audiolibro' else 'números'}")
     datos = [f"⭐ {d['nota']:.1f}".replace(".", ",") if d.get("nota") else "", e(d.get("genero") or ""),
              f"{d.get('minutos') or m.get('minutos')} min" if d.get("minutos") or m.get("minutos") else ""]
     if any(datos):

@@ -241,7 +241,7 @@ class Coleccion:
         self.motor.mover._cabe(carpeta, tamano)
         destino = self.motor.torrents._destino_ds(carpeta)
         if not destino:
-            raise operaciones.ErrorOperacion("No se puede saber cómo se llama Descargas en Download Station. Escríbelo en Ajustes → Gestor de torrents → Más opciones.")
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama Descargas en Download Station. Escríbelo en Ajustes → Conexiones → Gestor de torrents → Más opciones.")
         return destino
 
     def anadir(self, datos: bytes, tamano: int = 0) -> str:

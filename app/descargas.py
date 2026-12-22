@@ -98,6 +98,7 @@ class Torrent:
 
 class DownloadStation(ClienteJSON):
     servicio = "Download Station"
+    puede_rapido = False
     absoluto = False                  # sus carpetas van sin el volumen: «Datos/Descargas»
     da_torrent = True
     DURACION_LISTA = 20

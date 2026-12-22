@@ -157,6 +157,17 @@ class Historial:
     def anotar_cambio(self, tipo: str, antes: str, ahora: str, tamano: int) -> int:
         return self._ejecutar("INSERT INTO cambios (fecha, tipo, antes, ahora, tamano) VALUES (?,?,?,?,?)", (time.time(), tipo, antes, ahora, tamano))
 
+    def entre(self, desde: float, hasta: float) -> list[dict]:
+        return self._filas("SELECT tipo, COUNT(*) AS cuantos, COALESCE(SUM(tamano), 0) AS tamano FROM operaciones WHERE estado = 'hecho' AND fecha >= ? AND fecha < ? "
+                           "GROUP BY tipo ORDER BY tamano DESC", (desde, hasta))
+
+    def titulos_entre(self, desde: float, hasta: float) -> list[str]:
+        return [x["titulo"] for x in self._filas("SELECT titulo, MAX(id) AS n FROM operaciones WHERE estado = 'hecho' AND titulo IS NOT NULL AND fecha >= ? AND fecha < ? "
+                                                 "GROUP BY titulo ORDER BY n DESC LIMIT 60", (desde, hasta))]
+
+    def meses(self) -> list[str]:
+        return [x["mes"] for x in self._filas("SELECT DISTINCT strftime('%Y-%m', fecha, 'unixepoch', 'localtime') AS mes FROM operaciones WHERE estado = 'hecho'", ())]
+
     def cambios(self, limite: int = 100) -> list[dict]:
         return self._filas("SELECT * FROM cambios ORDER BY id DESC LIMIT ?", (limite,))
 

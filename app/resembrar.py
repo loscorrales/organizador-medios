@@ -133,3 +133,18 @@ class Ficha:
                 if bien is False:
                     distintos.add(i)
         return rutas, distintos
+
+
+def huella_info(datos: bytes) -> str:
+    """La huella que identifica al torrent: es su nombre en todos los gestores menos Download Station."""
+    try:
+        i = 1
+        while datos[i:i + 1] != b"e":
+            clave, i = _leer(datos, i)
+            desde = i
+            _, i = _leer(datos, i)
+            if clave == b"info":
+                return hashlib.sha1(datos[desde:i], usedforsecurity=False).hexdigest()
+    except (ValueError, IndexError):
+        pass
+    raise TorrentNoValido("Ese archivo no es un .torrent válido.")

@@ -1,5 +1,21 @@
 # Novedades
 
+## 2.31.0
+
+- **Ajustes, nuevo**: por categorías, con el estado de cada una a la vista y un buscador
+- **Cambiar de gestor de torrents** sin dejar de compartir: de uno en uno, comprobando cada uno, y se puede deshacer
+- **Protección contra H&R**: por días y, si quieres, por ratio, también en cada tracker. Avisa si un torrent se para o se
+  quita antes de cumplir
+- **Ayuda al ratio**, en Torrents: cuáles te conviene mantener y cuáles ya no aportan
+- **Audiolibros** (.m4b y carpetas de .mp3, para Audiobookshelf) y **cómics y manga** (.cbz, .cbr, para Komga y Kavita)
+- **Doble verificación** y **HTTPS** en el mismo puerto, los dos opcionales
+- **Pausar todo**, de una hora a una semana
+- **Informe del mes**, en Historial: lo añadido, lo borrado, el espacio y el ratio
+- **En el móvil** como una app, con accesos a Torrents, Archivos y Biblioteca
+- **Series**: «Buscar todo» mira en tu tracker todas las temporadas incompletas de una vez
+- Los libros, audiolibros y cómics se corrigen con sus propios datos, no buscando películas
+- Arreglado: los botones de los avisos no respondían en el bot de descargas
+
 ## 2.30.0
 
 - **Reetiquetar**, en Archivos → Organizar, al lado de Nombres en bloque: eliges carpetas o archivos, dices qué son

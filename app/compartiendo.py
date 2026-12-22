@@ -33,8 +33,9 @@ class Compartiendo:
             with open(self.ruta, encoding="utf-8") as f:
                 datos = json.load(f)
             self.previos, self.error = dict(datos.get("previos") or {}), str(datos.get("error") or "")
+            self.subidos = dict(datos.get("subidos") or {})
         except (OSError, ValueError, AttributeError):
-            self.previos, self.error = {}, ""
+            self.previos, self.error, self.subidos = {}, "", {}
 
     @property
     def activo(self) -> bool:
@@ -42,7 +43,7 @@ class Compartiendo:
 
     def _guardar(self) -> None:
         with open(self.ruta + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"previos": self.previos, "error": self.error}, f, ensure_ascii=False)
+            json.dump({"previos": self.previos, "error": self.error, "subidos": self.subidos}, f, ensure_ascii=False)
         os.replace(self.ruta + ".tmp", self.ruta)
 
     def apuntar(self, titulo: str, segundos: int) -> None:
@@ -54,6 +55,19 @@ class Compartiendo:
         """Lo que llevaba en total, al recuperarlo de una copia."""
         self.previos[titulo] = max(self.previos.get(titulo, 0), segundos)
         self._guardar()
+
+    def apuntar_subido(self, titulo: str, cuanto: int) -> None:
+        """Lo subido en otro gestor: cuenta para el ratio que pide el tracker."""
+        self.subidos[titulo] = max(self.subidos.get(titulo, 0), cuanto)
+        self._guardar()
+
+    def apuntar_menos(self, titulo: str, segundos: int, subido: int) -> None:
+        self.previos[titulo], self.subidos[titulo] = min(self.previos.get(titulo, 0), segundos), min(self.subidos.get(titulo, 0), subido)
+        self._guardar()
+
+    def olvidar_subido(self, titulo: str) -> None:
+        if self.subidos.pop(titulo, None) is not None:
+            self._guardar()
 
     def reintentar(self) -> None:
         self.error = ""

@@ -43,6 +43,8 @@ class Vigilante:
         self._previos: dict[str, str] = {}
         self._reintentos: dict[str, int] = {}
         self._avisados: set[str] = set()
+        self._en_riesgo: dict[str, int] = {}
+        self._perdidos: set[str] = set()
         self._discos: tuple[float, dict[int, list[str]]] = (0, {})
         self._titulos: tuple[float, dict[tuple, str]] = (-1, {})
         self._arreglados: set[str] = set()
@@ -217,13 +219,22 @@ class Vigilante:
         suyos = {dominio(m) for m in t.maquinas}
         return next((x for x in self.motor.config.get("trackers", []) if dominio(urllib.parse.urlsplit(x["url"]).hostname or "") in suyos), None)
 
+    def minimos(self, t: Torrent) -> tuple[int, float]:
+        """(días, ratio) que exige su tracker para no contar como H&R. El de cada tracker manda sobre el general."""
+        suyo = self.tracker_de(t) or {}
+        c = self.motor.config
+        dias = suyo["dias"] if suyo.get("dias") is not None else c.get("ds_dias_minimos", 7)
+        ratio = suyo["ratio"] if suyo.get("ratio") is not None else c.get("ds_ratio_minimo", 0)
+        return int(dias or 0), float(ratio or 0)
+
     def pendiente(self, t: Torrent) -> int:
-        """Segundos que faltan para cumplir el tiempo mínimo del tracker. Si ya lo ha borrado, nada."""
-        suyo = self.tracker_de(t)
-        dias = suyo["dias"] if suyo and suyo.get("dias") is not None else self.motor.config.get("ds_dias_minimos", 7)
-        minimo = int(dias or 0) * 86400
+        """Segundos que faltan para cumplir el tiempo mínimo del tracker (protección contra H&R).
+        Nada si ya lo ha borrado el tracker o si ha llegado al ratio que le libra."""
+        dias, ratio = self.minimos(t)
+        if t.tracker == "borrado" or not t.bajado_entero or (ratio and t.tamano and (t.subido + self.motor.compartiendo.subidos.get(t.titulo, 0)) / t.tamano >= ratio):
+            return 0
         llevaba = self.motor.compartiendo.previos.get(t.titulo, 0)
-        return 0 if t.tracker == "borrado" or not t.bajado_entero else max(0, minimo - t.compartido - llevaba)
+        return max(0, dias * 86400 - t.compartido - llevaba)
 
     def _situacion(self, t: Torrent, d: dict, historial: dict, discos: dict[int, list[str]]) -> dict:
         """¿Tienes el archivo de ese torrent? {estado, donde}, para decidir con conocimiento si quitarlo.
@@ -332,6 +343,22 @@ class Vigilante:
                     except OSError as e:
                         log.warning("No se pudo quitar %s: %s", ruta, e.strerror)
         return {"hechos": hechos, "errores": errores[:20]}
+
+    def ayuda_ratio(self) -> dict:
+        """Cuáles te suben el ratio (los piden y sois pocos) y cuáles ya no aportan: han cumplido, nadie los pide y sobran semillas."""
+        mantener, sobran, unicas = [], [], 0
+        for t in self.motor.gestor().torrents():
+            if t.estado != "seeding" or t.tracker != "bien" or not t.tamano:
+                continue
+            semillas, piden = t.semillas or 0, max(0, t.piden)
+            x = {"id": t.id, "titulo": t.titulo, "tamano": t.tamano, "semillas": t.semillas, "piden": piden, "ratio": round(t.subido / t.tamano, 2)}
+            unicas += t.semillas is not None and semillas <= 1
+            if piden and semillas <= 20 or t.semillas is not None and semillas <= 1:
+                mantener.append({**x, "puntos": round((piden + (.5 if semillas <= 1 else 0)) / max(1, semillas) * min(4, t.tamano / 1e10 + .5), 3)})
+            elif not piden and semillas >= MUCHAS_SEMILLAS and not self.pendiente(t):
+                sobran.append(x)
+        return {"mantener": sorted(mantener, key=lambda x: -x["puntos"])[:30], "sobran": sorted(sobran, key=lambda x: -x["tamano"])[:30], "unicas": unicas,
+                "ocupan": sum(x["tamano"] for x in sobran)}
 
     # ---- dejar de compartir ----------------------------------------------
     def soltables(self) -> list[dict]:
@@ -507,7 +534,7 @@ class Vigilante:
             raise operaciones.ErrorOperacion(motivo)
         destino = self._destino_ds(carpeta)
         if not destino:
-            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station. Escríbelo en Ajustes → Gestor de torrents → Más opciones.")
+            raise operaciones.ErrorOperacion("No se puede saber cómo se llama esa carpeta en Download Station. Escríbelo en Ajustes → Conexiones → Gestor de torrents → Más opciones.")
 
         def trabajo() -> dict:
             for i, archivo in rutas.items():
@@ -893,6 +920,22 @@ class Vigilante:
             self.avisos_gestor.append(f"La subida está limitada a {tope} KB/s para todos los torrents juntos. {donde}, sube la velocidad de carga.")
         return self.avisos_gestor
 
+    @staticmethod
+    def _cuanto_falta(segundos: int) -> str:
+        dias = segundos / 86400
+        return f"{round(dias)} días" if dias >= 1.5 else f"{max(1, round(segundos / 3600))} horas"
+
+    def _desaparecidos(self, datos: dict) -> list[str]:
+        """Los que se han quitado del gestor (a mano o desde otro programa) antes de cumplir: H&R casi seguro.
+
+        Se miran por el título, porque al volver a cargar uno cambia su número, y se espera a la vuelta siguiente."""
+        ahora = {t["titulo"]: t for g in ("compartiendo", "descargando", "problemas") for t in datos[g]}
+        faltan = {t: p for t, p in self._en_riesgo.items() if t not in ahora}
+        seguros, self._perdidos = [t for t in faltan if t in self._perdidos], {t for t in faltan if t not in self._perdidos}
+        self._en_riesgo = {**{t: x["pendiente"] for t, x in ahora.items() if x.get("pendiente")}, **{t: faltan[t] for t in self._perdidos}}
+        return [f"🛡 H&R: «{t}» se ha quitado del gestor de torrents y aún le faltaban {self._cuanto_falta(faltan[t])} para cumplir "
+                "con el tracker. Si fue sin querer, vuelve a añadirlo y que termine." for t in seguros]
+
     def vigilar(self) -> list[str]:
         """Arregla lo seguro y devuelve los avisos nuevos."""
         if not self._turno.acquire(blocking=False):
@@ -942,6 +985,11 @@ class Vigilante:
                     and self._reintentos.get(id_, 0) < MAX_REINTENTOS:
                 self._reintentos[id_] = self._reintentos.get(id_, 0) + 1
                 reanudar.append(id_)
+            elif id_ not in self._avisados and t["pendiente"] and t["estado"] in ("paused", "finished") and antes in ("seeding", None) \
+                    and not t["faltan"] and t["tracker"] != "borrado":
+                self._avisados.add(id_)                        # parado a mano o por Download Station antes de cumplir
+                mensajes.append(Parado(f"🛡 H&R: «{t['titulo']}» está parado y aún le faltan {self._cuanto_falta(t['pendiente'])} para cumplir "
+                                       "con el tracker. Si no lo reanudas, puede contar como H&R.", id_))
             elif id_ not in self._avisados and antes == "seeding" and t["estado"] != "paused":
                 self._avisados.add(id_)
                 motivo = "le falta algún archivo en Descargas" if t["faltan"] else \
@@ -951,6 +999,7 @@ class Vigilante:
         for t in datos["compartiendo"]:
             self._reintentos.pop(t["id"], None)
             self._avisados.discard(t["id"])
+        mensajes += self._desaparecidos(datos)
         self._trackers = {t["id"]: t["tracker"] for g in ("compartiendo", "descargando", "problemas") for t in datos[g] if t["tracker"]}
         self._previos = {t["id"]: t["estado"] for g in ("compartiendo", "descargando", "problemas") for t in datos[g]}
         if reanudar:

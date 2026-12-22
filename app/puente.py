@@ -73,7 +73,7 @@ class Puente:
         if self.vale(clave):
             return {"conectado": True}
         if self.motor.reloj() >= self.abierto:
-            raise operaciones.ErrorOperacion("Abre antes Ajustes → Bot de descargas en el organizador y pulsa «Conectar».")
+            raise operaciones.ErrorOperacion("Abre antes Ajustes → Conexiones → Bot de descargas en el organizador y pulsa «Conectar».")
         self.pide = {"huella": huella(clave), "codigo": codigo(clave), "nombre": str(nombre or "Bot")[:40]}
         return {"conectado": False, "codigo": self.pide["codigo"]}
 

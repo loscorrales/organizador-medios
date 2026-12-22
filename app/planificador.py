@@ -94,6 +94,8 @@ class Planificador(threading.Thread):
         """Lanza las tareas que tocan. Devuelve los id ejecutados."""
         ahora = ahora if ahora is not None else time.time()
         lanzadas = []
+        if self.motor.pausado_hasta or self.motor.mudanza.activa:
+            return lanzadas
         for tarea in self.config.tareas() if self.config.modulos()["ordenar"] else []:
             momento = proxima(tarea, self.historial.ultima_programada(tarea["id"]), ahora)
             if momento is None or momento > ahora:
@@ -117,6 +119,8 @@ class Planificador(threading.Thread):
         self.motor.novedades.revisar_plex(ahora)
         self.motor.novedades.revisar_manana(ahora)
         self.motor.puente.revisar(ahora)
+        if self.motor.pausado_hasta or self.motor.mudanza.activa:      # ni vigilar: se arreglaría o se borraría algo a destiempo
+            return None
         if self.config.modulos()["lite"]:
             return self._lo_justo(ahora)
         try:
@@ -175,6 +179,7 @@ class Planificador(threading.Thread):
                     self.motor.estadisticas.revisar(ahora)
                 except OSError as e:
                     log.info("Estadísticas: %s", e)
+            self._seguro(lambda: self.motor.informe.revisar(ahora))
         self.motor.resumen.revisar(ahora)
         self.motor.version.revisar(ahora)
         self._avisar_version()
